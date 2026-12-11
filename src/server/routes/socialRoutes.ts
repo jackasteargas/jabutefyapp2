@@ -1,0 +1,1707 @@
+import type { Express, Response } from 'express';
+import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '../../db/index.ts';
+import {
+  commentReactions,
+  comments,
+  friendships,
+  groupMembers,
+  groups,
+  hiddenPosts,
+  mediaAssets,
+  postDrafts,
+  postMedia,
+  postReactions,
+  posts,
+  savedPosts,
+  stories,
+  storyViews,
+  userBlocks,
+  users,
+} from '../../db/schema.ts';
+import { optionalAuth, requireAuth, type AuthRequest } from '../auth.ts';
+import {
+  canCommentOnAuthorPost,
+  canViewFriendsList,
+  canViewPost,
+  getBlockedUserIds,
+  getFriendIds,
+  sanitizeUserPublic,
+} from '../privacy.ts';
+import { createNotification, hydratePosts, isSafeMediaOrHttpUrl } from '../helpers.ts';
+import { broadcastAll, broadcastToAdmins, getOnlineUserIds } from '../ws.ts';
+import {
+  classifyPostTargetType,
+  evaluateContentFilters,
+  recordModerationHits,
+} from '../moderation.ts';
+
+export function registerSocialRoutes(app: Express) {
+  // ---------------- USERS & PROFILES ----------------
+  app.get('/api/users/suggestions', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    try {
+      const [friendIds, blockedIds, allRelations, candidates] = await Promise.all([
+        getFriendIds(me.id),
+        getBlockedUserIds(me.id),
+        db
+          .select()
+          .from(friendships)
+          .where(or(eq(friendships.requesterId, me.id), eq(friendships.addresseeId, me.id))),
+        db
+          .select()
+          .from(users)
+          .where(and(eq(users.status, 'active'), ne(users.id, me.id)))
+          .orderBy(desc(users.createdAt))
+          .limit(30),
+      ]);
+
+      const relatedIds = new Set<number>([me.id]);
+      for (const rel of allRelations) {
+        relatedIds.add(rel.requesterId);
+        relatedIds.add(rel.addresseeId);
+      }
+
+      const onlineSet = getOnlineUserIds();
+      const filtered = candidates.filter((u) => !relatedIds.has(u.id) && !blockedIds.has(u.id));
+
+      const results = await Promise.all(
+        filtered.slice(0, 8).map(async (u) => {
+          const theirFriends = await getFriendIds(u.id);
+          let mutualCount = 0;
+          for (const fid of theirFriends) {
+            if (friendIds.has(fid)) mutualCount++;
+          }
+          return {
+            ...sanitizeUserPublic(u, onlineSet),
+            mutualCount,
+          };
+        })
+      );
+
+      return res.json({ suggestions: results });
+    } catch (err) {
+      console.error('Suggestions query failed:', err);
+      return res.status(500).json({ error: 'Failed to load friend suggestions' });
+    }
+  });
+
+  app.get('/api/users/birthdays', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    try {
+      const friendIds = await getFriendIds(me.id);
+      if (friendIds.size === 0) return res.json({ birthdays: [] });
+
+      const friends = await db
+        .select()
+        .from(users)
+        .where(and(inArray(users.id, Array.from(friendIds)), eq(users.status, 'active')));
+
+      const today = new Date();
+      const todayMonth = today.getMonth() + 1;
+      const todayDay = today.getDate();
+      const onlineSet = getOnlineUserIds();
+
+      const birthdays = friends
+        .filter((u) => {
+          if (!u.dateOfBirth) return false;
+          const parts = u.dateOfBirth.split('-').map(Number);
+          if (parts.length !== 3) return false;
+          return parts[1] === todayMonth && Math.abs(parts[2] - todayDay) <= 7;
+        })
+        .map((u) => ({
+          ...sanitizeUserPublic(u, onlineSet),
+          dateOfBirth: u.dateOfBirth,
+          isToday:
+            Number(u.dateOfBirth!.split('-')[1]) === todayMonth &&
+            Number(u.dateOfBirth!.split('-')[2]) === todayDay,
+        }));
+
+      return res.json({ birthdays });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load birthdays' });
+    }
+  });
+
+  app.get('/api/users/:username', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const username = req.params.username.toLowerCase();
+    const viewer = req.currentUser || null;
+    try {
+      const found = await db
+        .select()
+        .from(users)
+        .where(and(eq(users.username, username), eq(users.status, 'active')))
+        .limit(1);
+      const target = found[0];
+      if (!target) return res.status(404).json({ error: 'Profile not found' });
+
+      const [viewerBlocked, viewerFriends, targetFriends] = await Promise.all([
+        viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+        viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+        getFriendIds(target.id),
+      ]);
+
+      if (viewerBlocked.has(target.id)) {
+        return res.status(404).json({ error: 'Profile not accessible' });
+      }
+
+      let friendshipStatus: 'self' | 'friends' | 'outgoing' | 'incoming' | 'none' = 'none';
+      if (viewer) {
+        if (viewer.id === target.id) {
+          friendshipStatus = 'self';
+        } else {
+          const relRows = await db
+            .select()
+            .from(friendships)
+            .where(
+              or(
+                and(eq(friendships.requesterId, viewer.id), eq(friendships.addresseeId, target.id)),
+                and(eq(friendships.requesterId, target.id), eq(friendships.addresseeId, viewer.id))
+              )
+            )
+            .limit(1);
+          const rel = relRows[0];
+          if (rel) {
+            if (rel.status === 'accepted') friendshipStatus = 'friends';
+            else if (rel.status === 'pending') {
+              friendshipStatus = rel.requesterId === viewer.id ? 'outgoing' : 'incoming';
+            }
+          }
+        }
+      }
+
+      let mutualCount = 0;
+      if (viewer && viewer.id !== target.id) {
+        for (const fid of targetFriends) {
+          if (viewerFriends.has(fid)) mutualCount++;
+        }
+      }
+
+      const onlineSet = getOnlineUserIds();
+      const canSeeFriends = canViewFriendsList(
+        viewer?.id ?? null,
+        target,
+        viewerFriends,
+        viewerBlocked
+      );
+
+      let friendsList: ReturnType<typeof sanitizeUserPublic>[] = [];
+      if (canSeeFriends && targetFriends.size > 0) {
+        const friendRows = await db
+          .select()
+          .from(users)
+          .where(and(inArray(users.id, Array.from(targetFriends)), eq(users.status, 'active')));
+        friendsList = friendRows.map((f) => sanitizeUserPublic(f, onlineSet));
+      }
+
+      const pendingFollowersRows = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(friendships)
+        .where(and(eq(friendships.addresseeId, target.id), eq(friendships.status, 'pending')));
+      const followerCount = targetFriends.size + (pendingFollowersRows[0]?.count || 0);
+
+      return res.json({
+        profile: {
+          ...sanitizeUserPublic(target, onlineSet),
+          location: target.location,
+          workplace: target.workplace,
+          education: target.education,
+          website: target.website,
+          joinedAt: target.createdAt.toISOString(),
+          friendsCount: targetFriends.size,
+          followerCount,
+          mutualCount,
+          friendshipStatus,
+          canViewFriends: canSeeFriends,
+          canSendFriendRequest:
+            target.privacyFriendRequests === 'everyone' || mutualCount > 0,
+        },
+        friends: friendsList,
+      });
+    } catch (err) {
+      console.error('Load profile failed:', err);
+      return res.status(500).json({ error: 'Failed to load profile' });
+    }
+  });
+
+  // ---------------- FRIENDSHIPS & BLOCKS ----------------
+  app.get('/api/friends', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    try {
+      const [rels, blockedIds] = await Promise.all([
+        db
+          .select()
+          .from(friendships)
+          .where(or(eq(friendships.requesterId, me.id), eq(friendships.addresseeId, me.id)))
+          .orderBy(desc(friendships.updatedAt)),
+        getBlockedUserIds(me.id),
+      ]);
+
+      const userIds = Array.from(
+        new Set(rels.flatMap((r) => [r.requesterId, r.addresseeId]).filter((id) => id !== me.id))
+      );
+      const userRows =
+        userIds.length > 0
+          ? await db.select().from(users).where(and(inArray(users.id, userIds), eq(users.status, 'active')))
+          : [];
+      const onlineSet = getOnlineUserIds();
+      const userMap = new Map(userRows.map((u) => [u.id, sanitizeUserPublic(u, onlineSet)]));
+
+      const friends: ReturnType<typeof sanitizeUserPublic>[] = [];
+      const incoming: Array<ReturnType<typeof sanitizeUserPublic> & { requestedAt: string }> = [];
+      const outgoing: Array<ReturnType<typeof sanitizeUserPublic> & { requestedAt: string }> = [];
+
+      for (const rel of rels) {
+        const otherId = rel.requesterId === me.id ? rel.addresseeId : rel.requesterId;
+        if (blockedIds.has(otherId)) continue;
+        const other = userMap.get(otherId);
+        if (!other) continue;
+        if (rel.status === 'accepted') {
+          friends.push(other);
+        } else if (rel.status === 'pending') {
+          if (rel.addresseeId === me.id) {
+            incoming.push({ ...other, requestedAt: rel.createdAt.toISOString() });
+          } else {
+            outgoing.push({ ...other, requestedAt: rel.createdAt.toISOString() });
+          }
+        }
+      }
+
+      return res.json({ friends, incoming, outgoing });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load friends' });
+    }
+  });
+
+  app.post('/api/friends/request', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const targetUserId = Number(req.body?.targetUserId);
+    if (!Number.isInteger(targetUserId) || targetUserId === me.id) {
+      return res.status(400).json({ error: 'Invalid target user' });
+    }
+
+    try {
+      const [targetRows, blockedIds] = await Promise.all([
+        db
+          .select()
+          .from(users)
+          .where(and(eq(users.id, targetUserId), eq(users.status, 'active')))
+          .limit(1),
+        getBlockedUserIds(me.id),
+      ]);
+      const target = targetRows[0];
+      if (!target || blockedIds.has(target.id)) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+
+      if (target.privacyFriendRequests === 'friends_of_friends') {
+        const [myFriends, theirFriends] = await Promise.all([
+          getFriendIds(me.id),
+          getFriendIds(target.id),
+        ]);
+        const hasMutual = Array.from(myFriends).some((fid) => theirFriends.has(fid));
+        if (!hasMutual) {
+          return res.status(403).json({
+            error: 'This member only accepts friend requests from friends of friends',
+          });
+        }
+      }
+
+      const existing = await db
+        .select()
+        .from(friendships)
+        .where(
+          or(
+            and(eq(friendships.requesterId, me.id), eq(friendships.addresseeId, targetUserId)),
+            and(eq(friendships.requesterId, targetUserId), eq(friendships.addresseeId, me.id))
+          )
+        )
+        .limit(1);
+
+      if (existing.length > 0) {
+        const rel = existing[0];
+        if (rel.status === 'accepted') {
+          return res.status(409).json({ error: 'Already friends' });
+        }
+        if (rel.status === 'pending') {
+          if (rel.requesterId === targetUserId) {
+            // Auto-accept mutual request
+            await db
+              .update(friendships)
+              .set({ status: 'accepted', updatedAt: new Date() })
+              .where(eq(friendships.id, rel.id));
+            return res.json({ status: 'friends' });
+          }
+          return res.status(409).json({ error: 'Friend request already sent' });
+        }
+        await db
+          .update(friendships)
+          .set({
+            requesterId: me.id,
+            addresseeId: targetUserId,
+            status: 'pending',
+            updatedAt: new Date(),
+          })
+          .where(eq(friendships.id, rel.id));
+      } else {
+        await db.insert(friendships).values({
+          requesterId: me.id,
+          addresseeId: targetUserId,
+          status: 'pending',
+        });
+      }
+
+      await createNotification({
+        recipientId: targetUserId,
+        actorId: me.id,
+        type: 'friend_request',
+        entityType: 'user',
+        entityId: me.id,
+        message: `${me.firstName || me.username} sent you a friend request`,
+        dedupeKey: `friend_req_${me.id}_${targetUserId}`,
+      });
+
+      return res.status(201).json({ status: 'outgoing' });
+    } catch {
+      return res.status(500).json({ error: 'Failed to send friend request' });
+    }
+  });
+
+  app.post('/api/friends/respond', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const schema = z.object({
+      requesterId: z.number().int().positive(),
+      action: z.enum(['accept', 'reject']),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid response payload' });
+
+    try {
+      const rel = await db
+        .select()
+        .from(friendships)
+        .where(
+          and(
+            eq(friendships.requesterId, parsed.data.requesterId),
+            eq(friendships.addresseeId, me.id),
+            eq(friendships.status, 'pending')
+          )
+        )
+        .limit(1);
+
+      if (rel.length === 0) {
+        return res.status(404).json({ error: 'Pending friend request not found' });
+      }
+
+      const nextStatus = parsed.data.action === 'accept' ? 'accepted' : 'rejected';
+      await db
+        .update(friendships)
+        .set({ status: nextStatus, updatedAt: new Date() })
+        .where(eq(friendships.id, rel[0].id));
+
+      if (nextStatus === 'accepted') {
+        await createNotification({
+          recipientId: parsed.data.requesterId,
+          actorId: me.id,
+          type: 'friend_accepted',
+          entityType: 'user',
+          entityId: me.id,
+          message: `${me.firstName || me.username} accepted your friend request`,
+          dedupeKey: `friend_acc_${me.id}_${parsed.data.requesterId}`,
+        });
+      }
+
+      return res.json({ status: nextStatus === 'accepted' ? 'friends' : 'none' });
+    } catch {
+      return res.status(500).json({ error: 'Failed to respond to friend request' });
+    }
+  });
+
+  app.delete('/api/friends/:userId', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const otherId = Number(req.params.userId);
+    if (!Number.isInteger(otherId)) return res.status(400).json({ error: 'Invalid user ID' });
+
+    try {
+      await db
+        .delete(friendships)
+        .where(
+          or(
+            and(eq(friendships.requesterId, me.id), eq(friendships.addresseeId, otherId)),
+            and(eq(friendships.requesterId, otherId), eq(friendships.addresseeId, me.id))
+          )
+        );
+      return res.json({ status: 'none' });
+    } catch {
+      return res.status(500).json({ error: 'Failed to remove friendship' });
+    }
+  });
+
+  app.get('/api/blocks', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    try {
+      const rows = await db
+        .select()
+        .from(userBlocks)
+        .where(eq(userBlocks.blockerId, me.id));
+      const ids = rows.map((r) => r.blockedId);
+      const blockedUsers =
+        ids.length > 0 ? await db.select().from(users).where(inArray(users.id, ids)) : [];
+      return res.json({ blocked: blockedUsers.map((u) => sanitizeUserPublic(u)) });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load blocked users' });
+    }
+  });
+
+  app.post('/api/blocks/:userId', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const targetId = Number(req.params.userId);
+    if (!Number.isInteger(targetId) || targetId === me.id) {
+      return res.status(400).json({ error: 'Invalid user ID' });
+    }
+    try {
+      await db
+        .insert(userBlocks)
+        .values({ blockerId: me.id, blockedId: targetId })
+        .onConflictDoNothing();
+      await db
+        .delete(friendships)
+        .where(
+          or(
+            and(eq(friendships.requesterId, me.id), eq(friendships.addresseeId, targetId)),
+            and(eq(friendships.requesterId, targetId), eq(friendships.addresseeId, me.id))
+          )
+        );
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to block user' });
+    }
+  });
+
+  app.delete('/api/blocks/:userId', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const targetId = Number(req.params.userId);
+    if (!Number.isInteger(targetId)) return res.status(400).json({ error: 'Invalid user ID' });
+    try {
+      await db
+        .delete(userBlocks)
+        .where(and(eq(userBlocks.blockerId, me.id), eq(userBlocks.blockedId, targetId)));
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to unblock user' });
+    }
+  });
+
+  // ---------------- POSTS & NEWS FEED ----------------
+  app.get('/api/posts/feed', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const viewer = req.currentUser || null;
+    const filter = String(req.query.filter || 'home');
+    const rawTag = String(req.query.tag || '').trim().replace(/^#/, '').toLowerCase();
+    const limit = Math.min(Math.max(Number(req.query.limit) || 15, 1), 40);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+
+    try {
+      const [friendIds, blockedIds, hiddenRows, savedRows, myGroupRows, allGroupRows] =
+        await Promise.all([
+          viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+          viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+          viewer
+            ? db.select().from(hiddenPosts).where(eq(hiddenPosts.userId, viewer.id))
+            : Promise.resolve([]),
+          viewer
+            ? db.select().from(savedPosts).where(eq(savedPosts.userId, viewer.id))
+            : Promise.resolve([]),
+          viewer
+            ? db
+                .select()
+                .from(groupMembers)
+                .where(and(eq(groupMembers.userId, viewer.id), eq(groupMembers.status, 'active')))
+            : Promise.resolve([]),
+          db.select({ id: groups.id, privacy: groups.privacy }).from(groups),
+        ]);
+
+      const hiddenSet = new Set(hiddenRows.map((h) => h.postId));
+      const savedSet = new Set(savedRows.map((s) => s.postId));
+      const memberGroupSet = new Set(myGroupRows.map((g) => g.groupId));
+      const groupPrivacyMap = new Map(allGroupRows.map((g) => [g.id, g.privacy]));
+
+      const baseConditions = [
+        eq(posts.isDeleted, false),
+        ne(posts.moderationStatus, 'hidden'),
+        ne(posts.moderationStatus, 'removed'),
+      ];
+      if (filter === 'videos') {
+        baseConditions.push(eq(posts.postType, 'video'));
+      }
+
+      const candidateLimit = filter === 'videos' ? Math.min(Math.max(offset + limit + 16, 40), 120) : 120;
+      const candidatePosts = await db
+        .select()
+        .from(posts)
+        .where(and(...baseConditions))
+        .orderBy(desc(posts.createdAt))
+        .limit(candidateLimit);
+
+      const authorIds = Array.from(new Set(candidatePosts.map((p) => p.authorId)));
+      const authorRows =
+        authorIds.length > 0
+          ? await db.select().from(users).where(inArray(users.id, authorIds))
+          : [];
+      const authorMap = new Map(authorRows.map((a) => [a.id, a]));
+
+      let visible = candidatePosts.filter((p) => {
+        if (hiddenSet.has(p.id)) return false;
+        const author = authorMap.get(p.authorId);
+        if (!author || author.status !== 'active') return false;
+        const groupPrivacy = p.groupId ? groupPrivacyMap.get(p.groupId) : undefined;
+        const isMember = p.groupId ? memberGroupSet.has(p.groupId) : false;
+        return canViewPost({
+          viewerId: viewer?.id ?? null,
+          authorId: p.authorId,
+          audience: p.audience,
+          authorPrivacyPosts: author.privacyPosts,
+          friendIds,
+          blockedIds,
+          isGroupMember: isMember,
+          groupPrivacy,
+        });
+      });
+
+      if (filter === 'friends' && viewer) {
+        visible = visible.filter((p) => friendIds.has(p.authorId) || p.authorId === viewer.id);
+      } else if (filter === 'saved' && viewer) {
+        visible = visible.filter((p) => savedSet.has(p.id));
+      } else if (filter === 'videos') {
+        visible = visible.filter((p) => p.postType === 'video');
+      } else if (filter === 'memories' && viewer) {
+        const now = new Date();
+        visible = visible.filter((p) => {
+          if (p.authorId !== viewer.id) return false;
+          const ageHours = (now.getTime() - p.createdAt.getTime()) / 3_600_000;
+          return ageHours >= 24;
+        });
+      } else if (filter === 'suggested' && viewer) {
+        visible = visible.filter(
+          (p) => !friendIds.has(p.authorId) && p.authorId !== viewer.id && p.audience === 'public'
+        );
+      }
+
+      if (rawTag && /^[a-z0-9_]{1,50}$/i.test(rawTag)) {
+        const tagRe = new RegExp(`(?:^|[^a-zA-Z0-9_])#${rawTag}(?:[^a-zA-Z0-9_]|$)`, 'i');
+        visible = visible.filter((p) => tagRe.test(p.content));
+      }
+
+      let paged;
+      let totalCount = visible.length;
+      if (filter === 'home') {
+        const hydrated = await hydratePosts(visible, viewer?.id ?? null);
+        totalCount = hydrated.length;
+        // Scalable ranking: relationship + recency + engagement
+        const now = Date.now();
+        hydrated.sort((a, b) => {
+          const score = (post: (typeof hydrated)[number]) => {
+            const hoursOld = Math.max(0.1, (now - new Date(post.createdAt).getTime()) / 3_600_000);
+            const recencyScore = 48 / (hoursOld + 2);
+            const relationScore =
+              viewer && post.authorId === viewer.id
+                ? 10
+                : friendIds.has(post.authorId)
+                  ? 14
+                  : 2;
+            const engagementScore = post.totalReactions * 1.5 + post.commentCount * 2.5;
+            return relationScore + recencyScore + engagementScore;
+          };
+          return score(b) - score(a);
+        });
+        paged = hydrated.slice(offset, offset + limit);
+      } else {
+        // Chronological tabs (including videos) slice before hydrating related metadata
+        const pageSlice = visible.slice(offset, offset + limit);
+        paged = await hydratePosts(pageSlice, viewer?.id ?? null);
+      }
+      return res.json({
+        posts: paged,
+        hasMore: offset + limit < totalCount,
+        nextOffset: offset + paged.length,
+      });
+    } catch (err) {
+      console.error('Feed load failed:', err);
+      return res.status(500).json({ error: 'Failed to load news feed' });
+    }
+  });
+
+  app.get('/api/hashtags/trending', optionalAuth, async (_req: AuthRequest, res: Response) => {
+    try {
+      const recent = await db
+        .select({ content: posts.content, audience: posts.audience })
+        .from(posts)
+        .where(eq(posts.isDeleted, false))
+        .orderBy(desc(posts.createdAt))
+        .limit(150);
+
+      const counts = new Map<string, number>();
+      for (const row of recent) {
+        if (row.audience === 'only_me') continue;
+        const matches = row.content.match(/(?:^|\s)(#[a-zA-Z0-9_]{2,50})/g) || [];
+        const uniqueInPost = new Set(matches.map((m) => m.trim().toLowerCase()));
+        for (const tag of uniqueInPost) {
+          counts.set(tag, (counts.get(tag) || 0) + 1);
+        }
+      }
+
+      const hashtags = Array.from(counts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 12)
+        .map(([tag, count]) => ({ tag, count }));
+
+      return res.json({ hashtags });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load trending hashtags' });
+    }
+  });
+
+  app.get('/api/posts/user/:userId', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const targetUserId = Number(req.params.userId);
+    const viewer = req.currentUser || null;
+    if (!Number.isInteger(targetUserId)) return res.status(400).json({ error: 'Invalid user ID' });
+
+    try {
+      const [targetRows, friendIds, blockedIds] = await Promise.all([
+        db
+          .select()
+          .from(users)
+          .where(and(eq(users.id, targetUserId), eq(users.status, 'active')))
+          .limit(1),
+        viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+        viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+      ]);
+      const target = targetRows[0];
+      if (!target || blockedIds.has(target.id)) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+
+      const rows = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.authorId, targetUserId), eq(posts.isDeleted, false)))
+        .orderBy(desc(posts.createdAt))
+        .limit(50);
+
+      const visible = rows.filter((p) =>
+        canViewPost({
+          viewerId: viewer?.id ?? null,
+          authorId: target.id,
+          audience: p.audience,
+          authorPrivacyPosts: target.privacyPosts,
+          friendIds,
+          blockedIds,
+        })
+      );
+
+      const hydrated = await hydratePosts(visible, viewer?.id ?? null);
+      return res.json({ posts: hydrated });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load profile posts' });
+    }
+  });
+
+  app.get('/api/posts/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const postId = Number(req.params.id);
+    const viewer = req.currentUser || null;
+    if (!Number.isInteger(postId) || postId <= 0) {
+      return res.status(400).json({ error: 'Invalid post ID' });
+    }
+
+    try {
+      const postRows = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.id, postId), eq(posts.isDeleted, false)))
+        .limit(1);
+      const targetPost = postRows[0];
+      if (!targetPost) {
+        return res.status(404).json({ error: 'Post not found' });
+      }
+
+      const [authorRows, friendIds, blockedIds, groupRows, myMembership] = await Promise.all([
+        db
+          .select()
+          .from(users)
+          .where(and(eq(users.id, targetPost.authorId), eq(users.status, 'active')))
+          .limit(1),
+        viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+        viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+        targetPost.groupId
+          ? db.select({ privacy: groups.privacy }).from(groups).where(eq(groups.id, targetPost.groupId)).limit(1)
+          : Promise.resolve([]),
+        viewer && targetPost.groupId
+          ? db
+              .select()
+              .from(groupMembers)
+              .where(
+                and(
+                  eq(groupMembers.groupId, targetPost.groupId),
+                  eq(groupMembers.userId, viewer.id),
+                  eq(groupMembers.status, 'active')
+                )
+              )
+              .limit(1)
+          : Promise.resolve([]),
+      ]);
+
+      const author = authorRows[0];
+      if (!author) {
+        return res.status(404).json({ error: 'Post not found' });
+      }
+
+      const allowed = canViewPost({
+        viewerId: viewer?.id ?? null,
+        authorId: targetPost.authorId,
+        audience: targetPost.audience,
+        authorPrivacyPosts: author.privacyPosts,
+        friendIds,
+        blockedIds,
+        isGroupMember: myMembership.length > 0,
+        groupPrivacy: groupRows[0]?.privacy,
+      });
+
+      if (!allowed) {
+        return res.status(403).json({ error: 'You do not have access to this post' });
+      }
+
+      const hydrated = await hydratePosts([targetPost], viewer?.id ?? null);
+      if (!hydrated[0]) {
+        return res.status(404).json({ error: 'Post not found' });
+      }
+      return res.json({ post: hydrated[0] });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load post' });
+    }
+  });
+
+  const createPostSchema = z.object({
+    content: z.string().max(5000).optional().default(''),
+    audience: z.enum(['public', 'friends', 'only_me']).optional().default('public'),
+    location: z.string().max(120).optional().default(''),
+    linkUrl: z.string().max(500).optional().default(''),
+    linkTitle: z.string().max(200).optional().default(''),
+    groupId: z.number().int().positive().nullable().optional(),
+    pageId: z.number().int().positive().nullable().optional(),
+    eventId: z.number().int().positive().nullable().optional(),
+    sharedPostId: z.number().int().positive().nullable().optional(),
+    media: z
+      .array(
+        z.object({
+          mediaId: z.number().int().positive().nullable().optional(),
+          url: z
+            .string()
+            .min(1)
+            .max(500)
+            .refine(isSafeMediaOrHttpUrl, 'Media URL must be a valid media path or http(s) URL'),
+          thumbnailUrl: z
+            .string()
+            .max(500)
+            .refine(isSafeMediaOrHttpUrl, 'Thumbnail URL must be a valid media path or http(s) URL')
+            .optional()
+            .default(''),
+          mediaType: z.enum(['image', 'video']),
+          caption: z.string().max(300).optional().default(''),
+          durationSec: z.number().int().min(0).max(86400).optional().default(0),
+          width: z.number().int().min(0).max(16384).optional().default(0),
+          height: z.number().int().min(0).max(16384).optional().default(0),
+          allowDownloads: z.boolean().optional().default(true),
+          subtitles: z
+            .array(
+              z.object({
+                lang: z.string().min(1).max(16),
+                label: z.string().min(1).max(60),
+                url: z
+                  .string()
+                  .min(1)
+                  .max(500)
+                  .refine(isSafeMediaOrHttpUrl, 'Subtitle URL must be valid'),
+              })
+            )
+            .max(10)
+            .optional()
+            .default([]),
+        })
+      )
+      .max(10)
+      .optional()
+      .default([]),
+  });
+
+  app.post('/api/posts', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const parsed = createPostSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid post payload' });
+    }
+    const data = parsed.data;
+    if (
+      !data.content.trim() &&
+      data.media.length === 0 &&
+      !data.sharedPostId &&
+      !data.linkUrl.trim()
+    ) {
+      return res.status(400).json({ error: 'Post cannot be empty' });
+    }
+    if (data.linkUrl.trim() && !/^https?:\/\//i.test(data.linkUrl.trim())) {
+      return res.status(400).json({ error: 'Link URL must start with http:// or https://' });
+    }
+
+    try {
+      if (data.groupId) {
+        const membership = await db
+          .select()
+          .from(groupMembers)
+          .where(
+            and(
+              eq(groupMembers.groupId, data.groupId),
+              eq(groupMembers.userId, me.id),
+              eq(groupMembers.status, 'active')
+            )
+          )
+          .limit(1);
+        if (membership.length === 0) {
+          return res.status(403).json({ error: 'Join this group before posting inside it' });
+        }
+      }
+
+      let postType = 'text';
+      if (data.sharedPostId) postType = 'shared';
+      else if (data.media.some((m) => m.mediaType === 'video')) postType = 'video';
+      else if (data.media.length > 1) postType = 'multi_image';
+      else if (data.media.length === 1) postType = 'image';
+      else if (data.linkUrl.trim()) postType = 'link';
+
+      const filterTargetType = classifyPostTargetType(postType, data.media);
+      const evaluation = await evaluateContentFilters({
+        targetType: filterTargetType,
+        content: data.content.trim(),
+        linkUrl: data.linkUrl.trim(),
+        linkTitle: data.linkTitle.trim(),
+        media: data.media,
+        authorId: me.id,
+      });
+
+      if (evaluation.decision === 'block_upload') {
+        broadcastToAdmins('admin:filter_triggered', {
+          targetType: filterTargetType,
+          targetId: 0,
+          decision: 'block_upload',
+          reason: evaluation.reason,
+          severity: evaluation.matchedRules[0]?.severity || 'high',
+        });
+        return res.status(403).json({
+          error: `Upload blocked by automated moderation: ${evaluation.reason}`,
+        });
+      }
+
+      const [created] = await db
+        .insert(posts)
+        .values({
+          authorId: me.id,
+          groupId: data.groupId ?? null,
+          pageId: data.pageId ?? null,
+          eventId: data.eventId ?? null,
+          sharedPostId: data.sharedPostId ?? null,
+          postType,
+          content: data.content.trim(),
+          linkUrl: data.linkUrl.trim(),
+          linkTitle: data.linkTitle.trim(),
+          location: data.location.trim(),
+          audience: data.audience,
+          moderationStatus: evaluation.moderationStatus,
+          moderationReason: evaluation.reason,
+          isDeleted: evaluation.decision === 'auto_delete',
+        })
+        .returning();
+
+      if (evaluation.matchedRules.length > 0) {
+        await recordModerationHits({
+          targetType: filterTargetType,
+          targetId: created.id,
+          authorId: me.id,
+          evaluation,
+        });
+      }
+
+      broadcastToAdmins('admin:content_created', {
+        id: created.id,
+        targetType: filterTargetType,
+        authorId: me.id,
+        moderationStatus: evaluation.moderationStatus,
+      });
+
+      if (data.media.length > 0) {
+        await db.insert(postMedia).values(
+          data.media.map((m, idx) => ({
+            postId: created.id,
+            mediaId: m.mediaId ?? null,
+            url: m.url,
+            thumbnailUrl: m.thumbnailUrl || '',
+            mediaType: m.mediaType,
+            caption: m.caption,
+            durationSec: m.durationSec ?? 0,
+            width: m.width ?? 0,
+            height: m.height ?? 0,
+            allowDownloads: m.allowDownloads ?? true,
+            subtitlesJson: JSON.stringify(m.subtitles ?? []),
+            sortOrder: idx,
+          }))
+        );
+        for (const m of data.media) {
+          if (m.mediaId && m.thumbnailUrl) {
+            await db
+              .update(mediaAssets)
+              .set({ thumbnailUrl: m.thumbnailUrl })
+              .where(and(eq(mediaAssets.id, m.mediaId), eq(mediaAssets.ownerId, me.id)))
+              .catch(() => {});
+          }
+        }
+      }
+
+      if (data.sharedPostId) {
+        const origRows = await db
+          .select()
+          .from(posts)
+          .where(eq(posts.id, data.sharedPostId))
+          .limit(1);
+        if (origRows[0]) {
+          await createNotification({
+            recipientId: origRows[0].authorId,
+            actorId: me.id,
+            type: 'share',
+            entityType: 'post',
+            entityId: created.id,
+            message: `${me.firstName || me.username} shared your post`,
+            dedupeKey: `share_${me.id}_${created.id}`,
+          });
+        }
+      }
+
+      const [hydrated] = await hydratePosts([created], me.id);
+      return res.status(201).json({ post: hydrated });
+    } catch (err) {
+      console.error('Create post failed:', err);
+      return res.status(500).json({ error: 'Failed to create post' });
+    }
+  });
+
+  app.patch('/api/posts/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId)) return res.status(400).json({ error: 'Invalid post ID' });
+
+    const schema = z.object({
+      content: z.string().min(1).max(5000).optional(),
+      audience: z.enum(['public', 'friends', 'only_me']).optional(),
+      location: z.string().max(120).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid update data' });
+
+    try {
+      const existing = await db.select().from(posts).where(eq(posts.id, postId)).limit(1);
+      if (!existing[0] || existing[0].isDeleted) {
+        return res.status(404).json({ error: 'Post not found' });
+      }
+      if (existing[0].authorId !== me.id && me.role !== 'admin') {
+        return res.status(403).json({ error: 'Only the author can edit this post' });
+      }
+      const [updated] = await db
+        .update(posts)
+        .set({ ...parsed.data, updatedAt: new Date() })
+        .where(eq(posts.id, postId))
+        .returning();
+      const [hydrated] = await hydratePosts([updated], me.id);
+      return res.json({ post: hydrated });
+    } catch {
+      return res.status(500).json({ error: 'Failed to update post' });
+    }
+  });
+
+  app.delete('/api/posts/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId)) return res.status(400).json({ error: 'Invalid post ID' });
+    try {
+      const existing = await db.select().from(posts).where(eq(posts.id, postId)).limit(1);
+      if (!existing[0] || existing[0].isDeleted) {
+        return res.status(404).json({ error: 'Post not found' });
+      }
+      if (existing[0].authorId !== me.id && me.role !== 'admin' && me.role !== 'moderator') {
+        return res.status(403).json({ error: 'Not authorized to delete this post' });
+      }
+      await db.update(posts).set({ isDeleted: true, updatedAt: new Date() }).where(eq(posts.id, postId));
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to delete post' });
+    }
+  });
+
+  app.post('/api/posts/:id/view', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const viewer = req.currentUser || null;
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId)) return res.status(400).json({ error: 'Invalid post ID' });
+    try {
+      const existingRows = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.id, postId), eq(posts.isDeleted, false)))
+        .limit(1);
+      const targetPost = existingRows[0];
+      if (!targetPost) return res.status(404).json({ error: 'Post not found' });
+
+      if (targetPost.audience !== 'public') {
+        const [authorRows, friendIds, blockedIds, groupRows, membershipRows] = await Promise.all([
+          db.select().from(users).where(eq(users.id, targetPost.authorId)).limit(1),
+          viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+          viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+          targetPost.groupId
+            ? db.select({ privacy: groups.privacy }).from(groups).where(eq(groups.id, targetPost.groupId)).limit(1)
+            : Promise.resolve([]),
+          viewer && targetPost.groupId
+            ? db
+                .select()
+                .from(groupMembers)
+                .where(
+                  and(
+                    eq(groupMembers.groupId, targetPost.groupId),
+                    eq(groupMembers.userId, viewer.id),
+                    eq(groupMembers.status, 'active')
+                  )
+                )
+                .limit(1)
+            : Promise.resolve([]),
+        ]);
+        const allowed = canViewPost({
+          viewerId: viewer?.id ?? null,
+          authorId: targetPost.authorId,
+          audience: targetPost.audience,
+          authorPrivacyPosts: authorRows[0]?.privacyPosts || 'friends',
+          friendIds,
+          blockedIds,
+          isGroupMember: membershipRows.length > 0,
+          groupPrivacy: groupRows[0]?.privacy,
+        });
+        if (!allowed) return res.status(403).json({ error: 'Not authorized to view this post' });
+      }
+
+      const [updated] = await db
+        .update(posts)
+        .set({ viewCount: sql`${posts.viewCount} + 1` })
+        .where(and(eq(posts.id, postId), eq(posts.isDeleted, false)))
+        .returning({ viewCount: posts.viewCount });
+      if (!updated) return res.status(404).json({ error: 'Post not found' });
+      broadcastAll('post:view', { postId, viewCount: updated.viewCount });
+      return res.json({ viewCount: updated.viewCount });
+    } catch {
+      return res.status(500).json({ error: 'Failed to record view' });
+    }
+  });
+
+  // ---------------- REACTIONS, SAVE, HIDE ----------------
+  app.post('/api/posts/:id/react', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const postId = Number(req.params.id);
+    const schema = z.object({
+      type: z.enum(['like', 'love', 'care', 'haha', 'wow', 'sad', 'angry']),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!Number.isInteger(postId) || !parsed.success) {
+      return res.status(400).json({ error: 'Invalid reaction' });
+    }
+
+    try {
+      const postRows = await db.select().from(posts).where(eq(posts.id, postId)).limit(1);
+      const post = postRows[0];
+      if (!post || post.isDeleted) return res.status(404).json({ error: 'Post not found' });
+
+      const existing = await db
+        .select()
+        .from(postReactions)
+        .where(and(eq(postReactions.postId, postId), eq(postReactions.userId, me.id)))
+        .limit(1);
+
+      let myReaction: string | null = parsed.data.type;
+      if (existing.length > 0 && existing[0].type === parsed.data.type) {
+        await db.delete(postReactions).where(eq(postReactions.id, existing[0].id));
+        myReaction = null;
+      } else if (existing.length > 0) {
+        await db
+          .update(postReactions)
+          .set({ type: parsed.data.type })
+          .where(eq(postReactions.id, existing[0].id));
+      } else {
+        await db.insert(postReactions).values({
+          postId,
+          userId: me.id,
+          type: parsed.data.type,
+        });
+        await createNotification({
+          recipientId: post.authorId,
+          actorId: me.id,
+          type: 'reaction',
+          entityType: 'post',
+          entityId: post.id,
+          message: `${me.firstName || me.username} reacted (${parsed.data.type}) to your post`,
+          dedupeKey: `react_${me.id}_post_${post.id}`,
+        });
+      }
+
+      const allReactions = await db
+        .select()
+        .from(postReactions)
+        .where(eq(postReactions.postId, postId));
+      const reactionCounts: Record<string, number> = {};
+      for (const r of allReactions) {
+        reactionCounts[r.type] = (reactionCounts[r.type] || 0) + 1;
+      }
+
+      return res.json({
+        myReaction,
+        reactionCounts,
+        totalReactions: allReactions.length,
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to react to post' });
+    }
+  });
+
+  app.post('/api/posts/:id/save', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId)) return res.status(400).json({ error: 'Invalid post ID' });
+    try {
+      const existing = await db
+        .select()
+        .from(savedPosts)
+        .where(and(eq(savedPosts.postId, postId), eq(savedPosts.userId, me.id)))
+        .limit(1);
+      if (existing.length > 0) {
+        await db.delete(savedPosts).where(eq(savedPosts.id, existing[0].id));
+        return res.json({ isSaved: false });
+      }
+      await db.insert(savedPosts).values({ postId, userId: me.id });
+      return res.json({ isSaved: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to toggle save' });
+    }
+  });
+
+  app.post('/api/posts/:id/hide', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId)) return res.status(400).json({ error: 'Invalid post ID' });
+    try {
+      await db
+        .insert(hiddenPosts)
+        .values({ postId, userId: me.id })
+        .onConflictDoNothing();
+      return res.json({ hidden: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to hide post' });
+    }
+  });
+
+  // ---------------- COMMENTS ----------------
+  app.get('/api/posts/:id/comments', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const postId = Number(req.params.id);
+    const viewer = req.currentUser || null;
+    if (!Number.isInteger(postId)) return res.status(400).json({ error: 'Invalid post ID' });
+
+    try {
+      const rows = await db
+        .select()
+        .from(comments)
+        .where(and(eq(comments.postId, postId), eq(comments.isDeleted, false)))
+        .orderBy(comments.createdAt);
+
+      if (rows.length === 0) return res.json({ comments: [] });
+
+      const authorIds = Array.from(new Set(rows.map((c) => c.authorId)));
+      const commentIds = rows.map((c) => c.id);
+      const onlineSet = getOnlineUserIds();
+
+      const [authorRows, reactionRows] = await Promise.all([
+        db.select().from(users).where(inArray(users.id, authorIds)),
+        db.select().from(commentReactions).where(inArray(commentReactions.commentId, commentIds)),
+      ]);
+
+      const authorMap = new Map(authorRows.map((u) => [u.id, sanitizeUserPublic(u, onlineSet)]));
+      const reactCountMap = new Map<number, number>();
+      const myReactSet = new Set<number>();
+      for (const r of reactionRows) {
+        reactCountMap.set(r.commentId, (reactCountMap.get(r.commentId) || 0) + 1);
+        if (viewer && r.userId === viewer.id) myReactSet.add(r.commentId);
+      }
+
+      return res.json({
+        comments: rows.map((c) => ({
+          id: c.id,
+          postId: c.postId,
+          parentId: c.parentId,
+          content: c.content,
+          createdAt: c.createdAt.toISOString(),
+          updatedAt: c.updatedAt.toISOString(),
+          author: authorMap.get(c.authorId),
+          reactionCount: reactCountMap.get(c.id) || 0,
+          myReaction: myReactSet.has(c.id),
+        })),
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load comments' });
+    }
+  });
+
+  app.post('/api/posts/:id/comments', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const postId = Number(req.params.id);
+    const schema = z.object({
+      content: z.string().min(1).max(2000),
+      parentId: z.number().int().positive().nullable().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!Number.isInteger(postId) || !parsed.success) {
+      return res.status(400).json({ error: 'Invalid comment' });
+    }
+
+    try {
+      const postRows = await db.select().from(posts).where(eq(posts.id, postId)).limit(1);
+      const post = postRows[0];
+      if (!post || post.isDeleted) return res.status(404).json({ error: 'Post not found' });
+
+      const [authorRows, friendIds, blockedIds] = await Promise.all([
+        db.select().from(users).where(eq(users.id, post.authorId)).limit(1),
+        getFriendIds(me.id),
+        getBlockedUserIds(me.id),
+      ]);
+      const postAuthor = authorRows[0];
+      if (!postAuthor || !canCommentOnAuthorPost(me.id, postAuthor, friendIds, blockedIds)) {
+        return res.status(403).json({ error: 'Author privacy restricts commenting on this post' });
+      }
+
+      const commentEval = await evaluateContentFilters({
+        targetType: 'comment',
+        content: parsed.data.content.trim(),
+        authorId: me.id,
+      });
+
+      if (commentEval.decision === 'block_upload') {
+        broadcastToAdmins('admin:filter_triggered', {
+          targetType: 'comment',
+          targetId: 0,
+          decision: 'block_upload',
+          reason: commentEval.reason,
+          severity: commentEval.matchedRules[0]?.severity || 'high',
+        });
+        return res.status(403).json({
+          error: `Comment blocked by automated moderation: ${commentEval.reason}`,
+        });
+      }
+
+      const [created] = await db
+        .insert(comments)
+        .values({
+          postId,
+          authorId: me.id,
+          parentId: parsed.data.parentId ?? null,
+          content: parsed.data.content.trim(),
+          moderationStatus: commentEval.moderationStatus,
+          moderationReason: commentEval.reason,
+          isDeleted: commentEval.decision === 'auto_delete',
+        })
+        .returning();
+
+      if (commentEval.matchedRules.length > 0) {
+        await recordModerationHits({
+          targetType: 'comment',
+          targetId: created.id,
+          authorId: me.id,
+          evaluation: commentEval,
+        });
+      }
+
+      broadcastToAdmins('admin:comment_created', {
+        id: created.id,
+        postId,
+        authorId: me.id,
+        moderationStatus: commentEval.moderationStatus,
+      });
+
+      await createNotification({
+        recipientId: post.authorId,
+        actorId: me.id,
+        type: 'comment',
+        entityType: 'post',
+        entityId: post.id,
+        message: `${me.firstName || me.username} commented on your post`,
+        dedupeKey: `comment_${created.id}`,
+      });
+
+      if (parsed.data.parentId) {
+        const parentRows = await db
+          .select()
+          .from(comments)
+          .where(eq(comments.id, parsed.data.parentId))
+          .limit(1);
+        if (parentRows[0] && parentRows[0].authorId !== post.authorId) {
+          await createNotification({
+            recipientId: parentRows[0].authorId,
+            actorId: me.id,
+            type: 'comment_reply',
+            entityType: 'post',
+            entityId: post.id,
+            message: `${me.firstName || me.username} replied to your comment`,
+            dedupeKey: `reply_${created.id}`,
+          });
+        }
+      }
+
+      return res.status(201).json({
+        comment: {
+          id: created.id,
+          postId: created.postId,
+          parentId: created.parentId,
+          content: created.content,
+          createdAt: created.createdAt.toISOString(),
+          updatedAt: created.updatedAt.toISOString(),
+          author: sanitizeUserPublic(me, getOnlineUserIds()),
+          reactionCount: 0,
+          myReaction: false,
+        },
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to create comment' });
+    }
+  });
+
+  app.patch('/api/comments/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const commentId = Number(req.params.id);
+    const content = String(req.body?.content || '').trim();
+    if (!Number.isInteger(commentId) || !content) {
+      return res.status(400).json({ error: 'Invalid comment update' });
+    }
+    try {
+      const existing = await db.select().from(comments).where(eq(comments.id, commentId)).limit(1);
+      if (!existing[0] || existing[0].isDeleted) {
+        return res.status(404).json({ error: 'Comment not found' });
+      }
+      if (existing[0].authorId !== me.id) {
+        return res.status(403).json({ error: 'Only author can edit comment' });
+      }
+      const [updated] = await db
+        .update(comments)
+        .set({ content, updatedAt: new Date() })
+        .where(eq(comments.id, commentId))
+        .returning();
+      return res.json({ comment: updated });
+    } catch {
+      return res.status(500).json({ error: 'Failed to update comment' });
+    }
+  });
+
+  app.delete('/api/comments/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const commentId = Number(req.params.id);
+    if (!Number.isInteger(commentId)) return res.status(400).json({ error: 'Invalid comment ID' });
+    try {
+      const existing = await db.select().from(comments).where(eq(comments.id, commentId)).limit(1);
+      if (!existing[0] || existing[0].isDeleted) {
+        return res.status(404).json({ error: 'Comment not found' });
+      }
+      if (existing[0].authorId !== me.id && me.role !== 'admin') {
+        return res.status(403).json({ error: 'Not authorized to delete comment' });
+      }
+      await db.update(comments).set({ isDeleted: true }).where(eq(comments.id, commentId));
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to delete comment' });
+    }
+  });
+
+  app.post('/api/comments/:id/react', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const commentId = Number(req.params.id);
+    if (!Number.isInteger(commentId)) return res.status(400).json({ error: 'Invalid comment ID' });
+    try {
+      const existing = await db
+        .select()
+        .from(commentReactions)
+        .where(and(eq(commentReactions.commentId, commentId), eq(commentReactions.userId, me.id)))
+        .limit(1);
+      if (existing.length > 0) {
+        await db.delete(commentReactions).where(eq(commentReactions.id, existing[0].id));
+      } else {
+        await db.insert(commentReactions).values({ commentId, userId: me.id, type: 'like' });
+      }
+      const all = await db
+        .select()
+        .from(commentReactions)
+        .where(eq(commentReactions.commentId, commentId));
+      return res.json({
+        reactionCount: all.length,
+        myReaction: existing.length === 0,
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to react to comment' });
+    }
+  });
+
+  // ---------------- STORIES ----------------
+  app.get('/api/stories', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const viewer = req.currentUser || null;
+    try {
+      const now = new Date();
+      const [activeStories, friendIds, blockedIds] = await Promise.all([
+        db
+          .select()
+          .from(stories)
+          .where(gt(stories.expiresAt, now))
+          .orderBy(desc(stories.createdAt))
+          .limit(60),
+        viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+        viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+      ]);
+
+      const visible = activeStories.filter((s) => {
+        if (blockedIds.has(s.authorId)) return false;
+        if (viewer && s.authorId === viewer.id) return true;
+        if (s.privacy === 'public') return true;
+        return viewer !== null && friendIds.has(s.authorId);
+      });
+
+      if (visible.length === 0) return res.json({ stories: [] });
+
+      const authorIds = Array.from(new Set(visible.map((s) => s.authorId)));
+      const storyIds = visible.map((s) => s.id);
+      const onlineSet = getOnlineUserIds();
+
+      const [authorRows, viewRows] = await Promise.all([
+        db.select().from(users).where(inArray(users.id, authorIds)),
+        db.select().from(storyViews).where(inArray(storyViews.storyId, storyIds)),
+      ]);
+      const authorMap = new Map(authorRows.map((u) => [u.id, sanitizeUserPublic(u, onlineSet)]));
+      const viewCountMap = new Map<number, number>();
+      const viewedByMe = new Set<number>();
+      for (const v of viewRows) {
+        viewCountMap.set(v.storyId, (viewCountMap.get(v.storyId) || 0) + 1);
+        if (viewer && v.viewerId === viewer.id) viewedByMe.add(v.storyId);
+      }
+
+      return res.json({
+        stories: visible.map((s) => ({
+          id: s.id,
+          authorId: s.authorId,
+          author: authorMap.get(s.authorId),
+          mediaUrl: s.mediaUrl,
+          mediaType: s.mediaType,
+          caption: s.caption,
+          textOverlay: s.textOverlay,
+          bgColor: s.bgColor,
+          privacy: s.privacy,
+          expiresAt: s.expiresAt.toISOString(),
+          createdAt: s.createdAt.toISOString(),
+          viewCount: viewCountMap.get(s.id) || 0,
+          viewedByMe: viewedByMe.has(s.id),
+        })),
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load stories' });
+    }
+  });
+
+  app.post('/api/stories', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const schema = z.object({
+      mediaUrl: z
+        .string()
+        .max(500)
+        .refine(isSafeMediaOrHttpUrl, 'Story media URL must be a valid media path or http(s) URL')
+        .optional()
+        .default(''),
+      mediaType: z.enum(['image', 'video', 'text']).optional().default('text'),
+      caption: z.string().max(300).optional().default(''),
+      textOverlay: z.string().max(240).optional().default(''),
+      bgColor: z.string().max(30).optional().default('#1877F2'),
+      privacy: z.enum(['public', 'friends']).optional().default('friends'),
+      expiresHours: z.number().int().min(1).max(72).optional().default(24),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid story payload' });
+    if (!parsed.data.mediaUrl && !parsed.data.textOverlay.trim() && !parsed.data.caption.trim()) {
+      return res.status(400).json({ error: 'Story requires media or text' });
+    }
+
+    try {
+      const expiresAt = new Date(Date.now() + parsed.data.expiresHours * 3_600_000);
+      const [created] = await db
+        .insert(stories)
+        .values({
+          authorId: me.id,
+          mediaUrl: parsed.data.mediaUrl,
+          mediaType: parsed.data.mediaType,
+          caption: parsed.data.caption.trim(),
+          textOverlay: parsed.data.textOverlay.trim(),
+          bgColor: parsed.data.bgColor,
+          privacy: parsed.data.privacy,
+          expiresAt,
+        })
+        .returning();
+
+      return res.status(201).json({
+        story: {
+          ...created,
+          author: sanitizeUserPublic(me, getOnlineUserIds()),
+          expiresAt: created.expiresAt.toISOString(),
+          createdAt: created.createdAt.toISOString(),
+          viewCount: 0,
+          viewedByMe: false,
+        },
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to create story' });
+    }
+  });
+
+  app.post('/api/stories/:id/view', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const storyId = Number(req.params.id);
+    if (!Number.isInteger(storyId)) return res.status(400).json({ error: 'Invalid story ID' });
+    try {
+      await db
+        .insert(storyViews)
+        .values({ storyId, viewerId: me.id })
+        .onConflictDoNothing();
+      return res.json({ viewed: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to record story view' });
+    }
+  });
+
+  app.get('/api/stories/:id/viewers', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const storyId = Number(req.params.id);
+    if (!Number.isInteger(storyId)) return res.status(400).json({ error: 'Invalid story ID' });
+    try {
+      const storyRows = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
+      if (!storyRows[0] || storyRows[0].authorId !== me.id) {
+        return res.status(403).json({ error: 'Only story author can inspect viewers' });
+      }
+      const views = await db
+        .select()
+        .from(storyViews)
+        .where(eq(storyViews.storyId, storyId))
+        .orderBy(desc(storyViews.viewedAt));
+      const viewerIds = views.map((v) => v.viewerId);
+      const viewerUsers =
+        viewerIds.length > 0 ? await db.select().from(users).where(inArray(users.id, viewerIds)) : [];
+      const onlineSet = getOnlineUserIds();
+      const map = new Map(viewerUsers.map((u) => [u.id, sanitizeUserPublic(u, onlineSet)]));
+      return res.json({
+        viewers: views.map((v) => ({
+          user: map.get(v.viewerId),
+          viewedAt: v.viewedAt.toISOString(),
+        })),
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load story viewers' });
+    }
+  });
+
+  app.delete('/api/stories/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const storyId = Number(req.params.id);
+    if (!Number.isInteger(storyId)) return res.status(400).json({ error: 'Invalid story ID' });
+    try {
+      const existing = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
+      if (!existing[0]) return res.status(404).json({ error: 'Story not found' });
+      if (existing[0].authorId !== me.id && me.role !== 'admin') {
+        return res.status(403).json({ error: 'Not authorized' });
+      }
+      await db.delete(stories).where(eq(stories.id, storyId));
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to delete story' });
+    }
+  });
+
+  app.get('/api/drafts', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const mode =
+      req.query.mode === 'video' || req.query.mode === 'reel' ? String(req.query.mode) : 'post';
+    try {
+      const rows = await db
+        .select()
+        .from(postDrafts)
+        .where(and(eq(postDrafts.userId, me.id), eq(postDrafts.mode, mode)))
+        .limit(1);
+      return res.json({ draft: rows[0] || null });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load draft' });
+    }
+  });
+
+  app.put('/api/drafts', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const schema = z.object({
+      mode: z.enum(['post', 'video', 'reel']).default('post'),
+      title: z.string().max(300).default(''),
+      content: z.string().max(10_000).default(''),
+      audience: z.string().max(30).default('friends'),
+      location: z.string().max(200).default(''),
+      feeling: z.string().max(120).default(''),
+      linkUrl: z.string().max(1000).default(''),
+      mediaJson: z.string().max(50_000).default('[]'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid draft payload' });
+    }
+    try {
+      const [saved] = await db
+        .insert(postDrafts)
+        .values({
+          userId: me.id,
+          ...parsed.data,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [postDrafts.userId, postDrafts.mode],
+          set: {
+            title: parsed.data.title,
+            content: parsed.data.content,
+            audience: parsed.data.audience,
+            location: parsed.data.location,
+            feeling: parsed.data.feeling,
+            linkUrl: parsed.data.linkUrl,
+            mediaJson: parsed.data.mediaJson,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      return res.json({ draft: saved });
+    } catch {
+      return res.status(500).json({ error: 'Failed to save draft' });
+    }
+  });
+
+  app.delete('/api/drafts', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const mode =
+      req.query.mode === 'video' || req.query.mode === 'reel' ? String(req.query.mode) : 'post';
+    try {
+      await db
+        .delete(postDrafts)
+        .where(and(eq(postDrafts.userId, me.id), eq(postDrafts.mode, mode)));
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to clear draft' });
+    }
+  });
+}

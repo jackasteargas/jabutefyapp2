@@ -1,0 +1,236 @@
+import { useAppStore } from '../store/useAppStore';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function apiFetch<T = unknown>(
+  path: string,
+  options: RequestInit & { tokenOverride?: string } = {}
+): Promise<T> {
+  const token = options.tokenOverride ?? useAppStore.getState().token;
+  const headers = new Headers(options.headers);
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const method = (options.method || 'GET').toUpperCase();
+  const isRead = method === 'GET' || method === 'HEAD';
+  const controller = isRead ? new AbortController() : null;
+  let timedOut = false;
+  let timeoutId: number | null = null;
+  const externalSignal = options.signal;
+  const handleExternalAbort = () => controller?.abort();
+
+  if (controller) {
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener('abort', handleExternalAbort, { once: true });
+      }
+    }
+    timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 12_000);
+  }
+
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(path, {
+      ...options,
+      headers,
+      signal: controller ? controller.signal : options.signal,
+    });
+    text = await res.text();
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError('Request timed out. Please try again.', 408);
+    }
+    throw err;
+  } finally {
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
+    if (externalSignal && controller) {
+      externalSignal.removeEventListener('abort', handleExternalAbort);
+    }
+  }
+  let parsed: any = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { error: text };
+    }
+  }
+
+  if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/api/auth/')) {
+      useAppStore.getState().openAuthModal('Sign in to continue');
+    }
+    throw new ApiError(parsed?.error || `Request failed (${res.status})`, res.status);
+  }
+  return parsed as T;
+}
+
+export async function uploadMediaWithProgress(
+  file: File,
+  onProgress?: (pct: number) => void,
+  signal?: AbortSignal
+): Promise<{ id: number; kind: 'image' | 'video' | 'file'; url: string; mimeType: string }> {
+  if (signal?.aborted) {
+    throw new DOMException('Upload cancelled', 'AbortError');
+  }
+
+  // Try direct Cloudflare R2 presigned upload first (required for >4.5MB files on Vercel)
+  try {
+    const presign = await apiFetch<{
+      mode: 'r2_presigned' | 'direct';
+      uploadUrl?: string;
+      objectKey?: string;
+      publicUrl?: string;
+      resolvedMime?: string;
+    }>('/api/media/presign', {
+      method: 'POST',
+      body: JSON.stringify({
+        filename: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+      }),
+      signal,
+    });
+
+    if (presign.mode === 'r2_presigned' && presign.uploadUrl && presign.objectKey && presign.publicUrl && presign.resolvedMime) {
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const cleanup = () => {
+          if (signal) signal.removeEventListener('abort', onAbort);
+        };
+        const onAbort = () => {
+          xhr.abort();
+          cleanup();
+          reject(new DOMException('Upload cancelled', 'AbortError'));
+        };
+        if (signal) {
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
+        xhr.open('PUT', presign.uploadUrl!);
+        xhr.timeout = 300_000;
+        xhr.setRequestHeader('Content-Type', presign.resolvedMime!);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && onProgress) {
+            onProgress(Math.min(98, Math.round((ev.loaded / ev.total) * 100)));
+          }
+        };
+        xhr.onload = () => {
+          cleanup();
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve();
+          } else {
+            reject(new Error(`Direct R2 upload failed (${xhr.status})`));
+          }
+        };
+        xhr.ontimeout = () => {
+          cleanup();
+          reject(new Error('Upload timed out. Check your connection and try again.'));
+        };
+        xhr.onerror = () => {
+          cleanup();
+          reject(new Error('Network error during direct storage upload (check R2 CORS)'));
+        };
+        xhr.send(file);
+      });
+
+      const completed = await apiFetch<{
+        id: number;
+        kind: 'image' | 'video' | 'file';
+        url: string;
+        mimeType: string;
+      }>('/api/media/complete', {
+        method: 'POST',
+        body: JSON.stringify({
+          objectKey: presign.objectKey,
+          publicUrl: presign.publicUrl,
+          mimeType: presign.resolvedMime,
+          sizeBytes: file.size,
+        }),
+        signal,
+      });
+      if (onProgress) onProgress(100);
+      return completed;
+    }
+  } catch (err) {
+    if ((err as DOMException)?.name === 'AbortError') throw err;
+    // Fall back to direct server upload if presign is unavailable
+  }
+
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Upload cancelled', 'AbortError'));
+      return;
+    }
+    const token = useAppStore.getState().token;
+    const xhr = new XMLHttpRequest();
+    const cleanup = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      xhr.abort();
+      cleanup();
+      reject(new DOMException('Upload cancelled', 'AbortError'));
+    };
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    xhr.open('POST', '/api/media/upload');
+    xhr.timeout = 300_000;
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && onProgress) {
+        onProgress(Math.round((ev.loaded / ev.total) * 100));
+      }
+    };
+    xhr.onload = () => {
+      cleanup();
+      if (xhr.status === 413) {
+        reject(new Error('File is too large. Please keep uploads under 150MB.'));
+        return;
+      }
+      try {
+        const data = JSON.parse(xhr.responseText || '{}');
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data);
+        } else {
+          reject(new Error(data.error || `Upload failed (${xhr.status})`));
+        }
+      } catch {
+        reject(new Error(`Upload failed (${xhr.status || 'server error'})`));
+      }
+    };
+    xhr.ontimeout = () => {
+      cleanup();
+      reject(new Error('Upload timed out. Check your connection and try a smaller file.'));
+    };
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error('Network error during upload'));
+    };
+    xhr.onabort = () => {
+      cleanup();
+    };
+    const form = new FormData();
+    form.append('file', file);
+    xhr.send(form);
+  });
+}

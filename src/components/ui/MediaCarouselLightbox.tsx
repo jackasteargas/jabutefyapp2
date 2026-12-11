@@ -1,0 +1,718 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import {
+  AnimatedHeartIcon,
+  Avatar,
+  SmoothImage,
+  SocialBookmarkIcon,
+  SocialCommentIcon,
+  SocialHeartIcon,
+  SocialShareIcon,
+  formatCompactCount,
+  formatRelativeTime,
+} from './Primitives';
+import { AutoPlayVideo } from './AutoPlayVideo';
+import { CommentThread, type ThreadComment } from './CommentThread';
+import type { SelfUser } from '../../store/useAppStore';
+import { useAppStore } from '../../store/useAppStore';
+import { RichText } from './RichText';
+
+export interface MediaSlideItem {
+  id: number;
+  url: string;
+  thumbnailUrl?: string;
+  mediaType: string;
+  caption: string;
+}
+
+export interface HeartBurstPoint {
+  id: number;
+  xPct: number;
+  yPct: number;
+  rotDeg: number;
+}
+
+export function DoubleTapHeartOverlay({ bursts }: { bursts: HeartBurstPoint[] }) {
+  if (bursts.length === 0) return null;
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+      {bursts.map((b) => (
+        <React.Fragment key={b.id}>
+          <span
+            style={{ left: `${b.xPct}%`, top: `${b.yPct}%` }}
+            className="animate-heart-burst-ring absolute h-16 w-16 rounded-full border-[3px] border-[#F33E58]/80"
+            aria-hidden="true"
+          />
+          <span
+            style={
+              {
+                left: `${b.xPct}%`,
+                top: `${b.yPct}%`,
+                '--burst-rot': `${b.rotDeg}deg`,
+              } as React.CSSProperties
+            }
+            className="animate-heart-burst absolute drop-shadow-[0_6px_20px_rgba(243,62,88,0.58)]"
+          >
+            <svg className="h-[82px] w-[82px] text-[#F33E58]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+            </svg>
+          </span>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+const DOUBLE_TAP_WINDOW_MS = 250;
+const SINGLE_TAP_DELAY_MS = 215;
+const STREAK_WINDOW_MS = 380;
+const MAX_TAP_DRIFT_PX = 42;
+
+export function useDoubleTapHeart(onHeart: () => void) {
+  const [bursts, setBursts] = useState<HeartBurstPoint[]>([]);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const streakUntilRef = useRef(0);
+  const singleTapTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
+    };
+  }, []);
+
+  const triggerBurst = useCallback(
+    (clientX?: number, clientY?: number, target?: HTMLElement | null) => {
+      let xPct = 50;
+      let yPct = 50;
+      if (clientX !== undefined && clientY !== undefined && target) {
+        const rect = target.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          xPct = Math.max(14, Math.min(86, ((clientX - rect.left) / rect.width) * 100));
+          yPct = Math.max(14, Math.min(86, ((clientY - rect.top) / rect.height) * 100));
+        }
+      }
+      const rotDeg = Math.round((Math.random() - 0.5) * 26);
+      const id = Date.now() + Math.random();
+      setBursts((prev) => [...prev.slice(-4), { id, xPct, yPct, rotDeg }]);
+      window.setTimeout(() => {
+        setBursts((prev) => prev.filter((b) => b.id !== id));
+      }, 760);
+      onHeart();
+    },
+    [onHeart]
+  );
+
+  // Supports touch double-tap, desktop double-click, and rapid 3+ tap love streaks
+  // without colliding with opposite-edge taps or single-tap lightbox open.
+  const handleMediaClick = useCallback(
+    (e: React.MouseEvent<HTMLElement>, onSingleTap: () => void) => {
+      const now = Date.now();
+      const targetEl = e.currentTarget;
+      const cx = e.clientX;
+      const cy = e.clientY;
+
+      if (now < streakUntilRef.current) {
+        if (singleTapTimerRef.current) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        streakUntilRef.current = now + STREAK_WINDOW_MS;
+        lastTapRef.current = null;
+        triggerBurst(cx, cy, targetEl);
+        return;
+      }
+
+      const prev = lastTapRef.current;
+      const isCloseTap =
+        prev !== null &&
+        now - prev.time < DOUBLE_TAP_WINDOW_MS &&
+        Math.hypot(cx - prev.x, cy - prev.y) <= MAX_TAP_DRIFT_PX;
+
+      if (isCloseTap) {
+        if (singleTapTimerRef.current) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        lastTapRef.current = null;
+        streakUntilRef.current = now + STREAK_WINDOW_MS;
+        triggerBurst(cx, cy, targetEl);
+        return;
+      }
+
+      lastTapRef.current = { time: now, x: cx, y: cy };
+      if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = window.setTimeout(() => {
+        singleTapTimerRef.current = null;
+        onSingleTap();
+      }, SINGLE_TAP_DELAY_MS);
+    },
+    [triggerBurst]
+  );
+
+  return { bursts, triggerBurst, handleMediaClick };
+}
+
+export function FeedMediaCarousel({
+  media,
+  onOpenLightbox,
+  onOpenVideo,
+  onDoubleTapHeart,
+  onVideoRealView,
+  videoStateRef,
+}: {
+  media: MediaSlideItem[];
+  onOpenLightbox: (startIndex: number) => void;
+  onOpenVideo?: (item: MediaSlideItem) => void;
+  onDoubleTapHeart: () => void;
+  onVideoRealView?: () => void;
+  videoStateRef?: React.MutableRefObject<{ currentTime: number; paused: boolean; muted: boolean }>;
+}) {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const { bursts, handleMediaClick } = useDoubleTapHeart(onDoubleTapHeart);
+
+  const count = media.length;
+  const safeIdx = Math.min(activeIdx, Math.max(0, count - 1));
+
+  const goTo = (nextIdx: number) => {
+    const clamped = Math.max(0, Math.min(count - 1, nextIdx));
+    setActiveIdx(clamped);
+    if (trackRef.current) {
+      trackRef.current.scrollTo({
+        left: clamped * trackRef.current.clientWidth,
+        behavior: 'smooth',
+      });
+    }
+  };
+
+  const handleScrollSync = () => {
+    const el = trackRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    const idx = Math.round(el.scrollLeft / el.clientWidth);
+    if (idx !== activeIdx && idx >= 0 && idx < count) {
+      setActiveIdx(idx);
+    }
+  };
+
+  if (count === 1) {
+    const item = media[0];
+    if (item.mediaType === 'video') {
+      return (
+        <div className="mt-2.5 overflow-hidden bg-black">
+          <AutoPlayVideo
+            src={item.url}
+            poster={item.thumbnailUrl || undefined}
+            accent="blue"
+            videoStateRef={videoStateRef}
+            onRealView={onVideoRealView}
+            onClickVideo={onOpenVideo ? () => onOpenVideo(item) : undefined}
+            className="max-h-[560px]"
+            videoClassName="max-h-[560px] object-contain"
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className="relative mt-2.5 cursor-pointer touch-manipulation overflow-hidden select-none"
+        onClick={(e) => handleMediaClick(e, () => onOpenLightbox(0))}
+      >
+        <SmoothImage
+          src={item.url}
+          alt={item.caption || 'Post photo'}
+          className="max-h-[580px] min-h-[200px] w-full object-cover"
+        />
+        <DoubleTapHeartOverlay bursts={bursts} />
+      </div>
+    );
+  }
+
+  // Multi-media Instagram-style swipeable horizontal carousel
+  return (
+    <div
+      data-no-swipe="true"
+      className="group relative mt-2.5 overflow-hidden bg-black select-none"
+      onTouchStart={(e) => {
+        const t = e.touches[0];
+        touchStartRef.current = { x: t.clientX, y: t.clientY };
+      }}
+      onTouchEnd={(e) => {
+        if (!touchStartRef.current) return;
+        const t = e.changedTouches[0];
+        const dx = t.clientX - touchStartRef.current.x;
+        const dy = t.clientY - touchStartRef.current.y;
+        touchStartRef.current = null;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (dx < 0 && safeIdx < count - 1) goTo(safeIdx + 1);
+          else if (dx > 0 && safeIdx > 0) goTo(safeIdx - 1);
+        }
+      }}
+    >
+      {/* Top-right slide counter (e.g. 1 / 4) */}
+      <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-black/65 px-2.5 py-0.5 text-[11.5px] font-bold font-mono-tabular text-white backdrop-blur-xs">
+        {safeIdx + 1} / {count}
+      </span>
+
+      <div
+        ref={trackRef}
+        onScroll={handleScrollSync}
+        className="flex snap-x snap-mandatory overflow-x-auto no-scrollbar"
+      >
+        {media.map((m, idx) => (
+          <div
+            key={m.id}
+            className="relative aspect-[4/4.3] max-h-[540px] w-full shrink-0 snap-center bg-black"
+          >
+            {m.mediaType === 'image' ? (
+              <div
+                onClick={(e) => handleMediaClick(e, () => onOpenLightbox(idx))}
+                className="h-full w-full cursor-pointer touch-manipulation"
+              >
+                <SmoothImage
+                  src={m.url}
+                  alt={m.caption || `Photo ${idx + 1}`}
+                  wrapperClassName="h-full bg-black"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            ) : (
+              <AutoPlayVideo
+                src={m.url}
+                poster={m.thumbnailUrl || undefined}
+                accent="blue"
+                videoStateRef={videoStateRef}
+                onRealView={onVideoRealView}
+                onClickVideo={onOpenVideo ? () => onOpenVideo(m) : undefined}
+                className="h-full w-full"
+                videoClassName="h-full w-full object-contain"
+              />
+            )}
+          </div>
+        ))}
+      </div>
+
+      <DoubleTapHeartOverlay bursts={bursts} />
+
+      {/* Desktop prev / next carousel buttons */}
+      {safeIdx > 0 && (
+        <button
+          type="button"
+          aria-label="Previous slide"
+          onClick={(e) => {
+            e.stopPropagation();
+            goTo(safeIdx - 1);
+          }}
+          className="absolute left-2.5 top-1/2 z-20 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity hover:bg-black/80 group-hover:opacity-100 sm:flex"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+      )}
+      {safeIdx < count - 1 && (
+        <button
+          type="button"
+          aria-label="Next slide"
+          onClick={(e) => {
+            e.stopPropagation();
+            goTo(safeIdx + 1);
+          }}
+          className="absolute right-2.5 top-1/2 z-20 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity hover:bg-black/80 group-hover:opacity-100 sm:flex"
+        >
+          <ChevronRight className="h-5 w-5" />
+        </button>
+      )}
+
+      {/* Pagination dots */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex items-center justify-center gap-1.5">
+        {media.map((m, idx) => (
+          <button
+            key={m.id}
+            type="button"
+            aria-label={`Go to slide ${idx + 1}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              goTo(idx);
+            }}
+            className={`pointer-events-auto h-1.5 rounded-full transition-all ${
+              idx === safeIdx ? 'w-4 bg-white shadow' : 'w-1.5 bg-white/55'
+            }`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function MediaLightboxModal({
+  open,
+  onClose,
+  media,
+  initialIndex = 0,
+  author,
+  createdAt,
+  content,
+  localReaction,
+  localTotal,
+  localSaved,
+  commentCount,
+  commentsList,
+  commentsLoading,
+  isSubmittingComment,
+  currentUser,
+  onToggleLove,
+  onToggleSave,
+  onOpenShare,
+  onNavigateProfile,
+  onAddComment,
+  onReactComment,
+  onUpdateComment,
+  onDeleteComment,
+  postId,
+  postAuthorId,
+}: {
+  open: boolean;
+  onClose: () => void;
+  media: MediaSlideItem[];
+  initialIndex?: number;
+  author: { id: number; username: string; fullName: string; avatarUrl: string };
+  createdAt: string;
+  content: string;
+  localReaction: string | null;
+  localTotal: number;
+  localSaved: boolean;
+  commentCount: number;
+  commentsList: ThreadComment[];
+  commentsLoading: boolean;
+  isSubmittingComment: boolean;
+  currentUser: SelfUser | null;
+  onToggleLove: () => void;
+  onToggleSave: () => void;
+  onOpenShare: () => void;
+  onNavigateProfile: (username: string) => void;
+  onAddComment: (content: string, parentId: number | null) => void;
+  onReactComment: (commentId: number) => void;
+  onUpdateComment: (id: number, content: string) => void;
+  onDeleteComment: (id: number) => void;
+  postId: number;
+  postAuthorId: number;
+}) {
+  const navigate = useAppStore((s) => s.navigate);
+  const [idx, setIdx] = useState(initialIndex);
+  const [commentsDrawer, setCommentsDrawer] = useState(false);
+  const [likeBurstKey, setLikeBurstKey] = useState(0);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const ensureLove = useCallback(() => {
+    if (currentUser) {
+      setLikeBurstKey((k) => k + 1);
+      if (localReaction !== 'love') {
+        onToggleLove();
+      }
+    }
+  }, [currentUser, localReaction, onToggleLove]);
+
+  const { bursts, triggerBurst } = useDoubleTapHeart(ensureLove);
+  const lastTapRef = useRef(0);
+
+  useEffect(() => {
+    if (open) {
+      setIdx(Math.max(0, Math.min(media.length - 1, initialIndex)));
+      setCommentsDrawer(false);
+    }
+  }, [open, initialIndex, media.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowRight') setIdx((v) => Math.min(media.length - 1, v + 1));
+      else if (e.key === 'ArrowLeft') setIdx((v) => Math.max(0, v - 1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, media.length, onClose]);
+
+  if (!open || media.length === 0) return null;
+  const active = media[idx] || media[0];
+
+  return (
+    <div
+      data-no-swipe="true"
+      className="fixed inset-0 z-50 flex flex-col bg-black text-white lg:flex-row"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {/* Left / Main Fullscreen Photo & Video Stage */}
+      <div
+        className="relative flex min-h-0 flex-1 flex-col justify-between bg-black"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          touchStartRef.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          if (!touchStartRef.current) return;
+          const t = e.changedTouches[0];
+          const dx = t.clientX - touchStartRef.current.x;
+          const dy = t.clientY - touchStartRef.current.y;
+          touchStartRef.current = null;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+            if (dx < 0) setIdx((v) => Math.min(media.length - 1, v + 1));
+            else setIdx((v) => Math.max(0, v - 1));
+          }
+        }}
+      >
+        {/* Top Overlay Bar */}
+        <div className="z-20 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent px-3 py-3 sm:px-5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close lightbox"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onNavigateProfile(author.username);
+              }}
+              className="flex items-center gap-2.5 text-left min-w-0"
+            >
+              <Avatar src={author.avatarUrl} name={author.fullName} size="sm" />
+              <div className="min-w-0">
+                <p className="truncate text-[14px] font-bold text-white">{author.fullName}</p>
+                <p className="text-[11.5px] text-white/70">{formatRelativeTime(createdAt)}</p>
+              </div>
+            </button>
+          </div>
+
+          {media.length > 1 && (
+            <span className="rounded-full bg-white/15 px-3 py-1 text-[12px] font-bold font-mono-tabular">
+              {idx + 1} / {media.length}
+            </span>
+          )}
+        </div>
+
+        {/* Centered Slide */}
+        <div
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-2"
+          onClick={(e) => {
+            if (active.mediaType !== 'image') return;
+            const now = Date.now();
+            if (now - lastTapRef.current < 280) {
+              lastTapRef.current = 0;
+              triggerBurst(e.clientX, e.clientY, e.currentTarget);
+            } else {
+              lastTapRef.current = now;
+            }
+          }}
+        >
+          {active.mediaType === 'image' ? (
+            <img
+              key={active.id}
+              src={active.url}
+              alt={active.caption || 'Photo'}
+              referrerPolicy="no-referrer"
+              draggable={false}
+              className="h-auto w-auto max-h-full max-w-full select-none rounded-2xl object-contain"
+            />
+          ) : (
+            <video
+              key={active.id}
+              src={active.url}
+              poster={active.thumbnailUrl || undefined}
+              controls
+              autoPlay
+              playsInline
+              className="h-auto w-auto max-h-full max-w-full rounded-2xl object-contain"
+            />
+          )}
+
+          <DoubleTapHeartOverlay bursts={bursts} />
+
+          {media.length > 1 && idx > 0 && (
+            <button
+              type="button"
+              aria-label="Previous photo"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIdx((v) => Math.max(0, v - 1));
+              }}
+              className="absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs hover:bg-black/80"
+            >
+              <ChevronLeft className="h-6 w-6" />
+            </button>
+          )}
+          {media.length > 1 && idx < media.length - 1 && (
+            <button
+              type="button"
+              aria-label="Next photo"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIdx((v) => Math.min(media.length - 1, v + 1));
+              }}
+              className="absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs hover:bg-black/80"
+            >
+              <ChevronRight className="h-6 w-6" />
+            </button>
+          )}
+        </div>
+
+        {/* Bottom Scrim: Caption + Action Strip */}
+        <div className="z-20 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pb-4 pt-6">
+          {content && (
+            <p className="mb-3 line-clamp-2 max-w-2xl text-[14px] leading-snug text-white/95">
+              <RichText
+                text={content}
+                hashtagClassName="font-medium text-[#60A5FA] hover:underline"
+                onHashtagClick={(tag) => {
+                  onClose();
+                  navigate('search', { searchQuery: tag });
+                }}
+              />
+            </p>
+          )}
+
+          {media.length > 1 && (
+            <div className="mb-3 flex items-center justify-center gap-1.5">
+              {media.map((m, i) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-label={`Slide ${i + 1}`}
+                  onClick={() => setIdx(i)}
+                  className={`h-1.5 rounded-full transition-all ${
+                    i === idx ? 'w-4 bg-white' : 'w-1.5 bg-white/40'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between border-t border-white/15 pt-3">
+            <div className="flex items-center gap-6">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!currentUser) {
+                    useAppStore.getState().openAuthModal('Sign in to react to posts');
+                    return;
+                  }
+                  if (!localReaction) setLikeBurstKey((k) => k + 1);
+                  onToggleLove();
+                }}
+                aria-label={localReaction ? 'Unlike post' : 'Like post'}
+                title={localTotal > 0 ? `${formatCompactCount(localTotal)} likes` : 'Like'}
+                className={`inline-flex items-center justify-center gap-1.5 transition-transform active:scale-90 ${
+                  localReaction ? 'text-[#F33E58]' : 'text-white'
+                }`}
+              >
+                <AnimatedHeartIcon
+                  filled={Boolean(localReaction)}
+                  burstKey={likeBurstKey}
+                  className="h-[23px] w-[23px]"
+                />
+                {localTotal > 0 && (
+                  <span className="text-[13px] font-semibold font-mono-tabular">
+                    {formatCompactCount(localTotal)}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCommentsDrawer((v) => !v)}
+                aria-label="Comments"
+                title={commentCount > 0 ? `${formatCompactCount(commentCount)} comments` : 'Comment'}
+                className="inline-flex items-center justify-center text-white transition-transform active:scale-90 lg:hidden"
+              >
+                <SocialCommentIcon filled={commentsDrawer} className="h-[22px] w-[22px]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!currentUser) {
+                    useAppStore.getState().openAuthModal('Sign in to share posts');
+                    return;
+                  }
+                  onOpenShare();
+                }}
+                aria-label="Share post"
+                title="Share"
+                className="inline-flex items-center justify-center text-white transition-transform active:scale-90"
+              >
+                <SocialShareIcon className="h-[22px] w-[22px]" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!currentUser) {
+                  useAppStore.getState().openAuthModal('Sign in to save posts');
+                  return;
+                }
+                onToggleSave();
+              }}
+              aria-label={localSaved ? 'Remove bookmark' : 'Save post'}
+              title={localSaved ? 'Saved' : 'Save'}
+              className="text-white transition-transform active:scale-90"
+            >
+              <SocialBookmarkIcon filled={localSaved} className="h-[22px] w-[22px]" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Desktop Right Comments Rail OR Mobile Slide-up Drawer */}
+      <aside
+        className={`${
+          commentsDrawer
+            ? 'fixed inset-x-0 bottom-0 z-30 flex h-[68dvh] flex-col rounded-t-2xl'
+            : 'hidden'
+        } border-l border-white/10 bg-white text-[#050505] dark:bg-[#1C1D1E] dark:text-[#E4E6EB] lg:static lg:flex lg:h-full lg:w-[370px] lg:rounded-none`}
+      >
+        <div className="flex items-center justify-between border-b border-[#E4E6EB] px-4 py-3 dark:border-[#3E4042]">
+          <h3 className="text-[15px] font-bold">
+            Comments{' '}
+            <span className="font-normal font-mono-tabular text-[#65676B] dark:text-[#B0B3B8]">
+              {formatCompactCount(commentsList.length)}
+            </span>
+          </h3>
+          <button
+            type="button"
+            onClick={() => setCommentsDrawer(false)}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F0F2F5] lg:hidden dark:bg-[#3A3B3C]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-4">
+          <CommentThread
+            comments={commentsList}
+            isLoading={commentsLoading}
+            postAuthorId={postAuthorId}
+            postAuthorUsername={author.username}
+            currentUser={currentUser}
+            onNavigateProfile={(uname) => {
+              onClose();
+              onNavigateProfile(uname);
+            }}
+            onAddComment={onAddComment}
+            isSubmitting={isSubmittingComment}
+            onReactComment={onReactComment}
+            onUpdateComment={onUpdateComment}
+            onDeleteComment={onDeleteComment}
+            inputId={`lightbox-comment-${postId}`}
+            compact
+          />
+        </div>
+      </aside>
+    </div>
+  );
+}

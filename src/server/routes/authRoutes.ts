@@ -1,0 +1,361 @@
+import crypto from 'crypto';
+import type { Express, Response } from 'express';
+import { eq, or } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '../../db/index.ts';
+import { userPreferences, users } from '../../db/schema.ts';
+import {
+  hashPassword,
+  loadUserPermissions,
+  verifyPassword,
+  signSessionToken,
+  requireAuth,
+  rateLimit,
+  type AuthRequest,
+} from '../auth.ts';
+import { sanitizeSelfUser } from '../privacy.ts';
+import { isSafeMediaOrHttpUrl } from '../helpers.ts';
+
+const registerSchema = z.object({
+  email: z.string().email().max(180),
+  password: z.string().min(8).max(128),
+  username: z
+    .string()
+    .min(3)
+    .max(30)
+    .regex(/^[a-zA-Z0-9_]+$/, 'Username may only contain letters, numbers, and underscores'),
+  firstName: z.string().min(1).max(60),
+  lastName: z.string().max(60).optional().default(''),
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
+});
+
+const loginSchema = z.object({
+  identifier: z.string().min(1).max(180),
+  password: z.string().min(1).max(128),
+});
+
+const updateProfileSchema = z.object({
+  firstName: z.string().min(1).max(60).optional(),
+  lastName: z.string().max(60).optional(),
+  username: z
+    .string()
+    .min(3)
+    .max(30)
+    .regex(/^[a-zA-Z0-9_]+$/)
+    .optional(),
+  bio: z.string().max(500).optional(),
+  avatarUrl: z
+    .string()
+    .max(500)
+    .refine(isSafeMediaOrHttpUrl, 'Avatar URL must be a valid media path or http(s) URL')
+    .optional(),
+  coverUrl: z
+    .string()
+    .max(500)
+    .refine(isSafeMediaOrHttpUrl, 'Cover URL must be a valid media path or http(s) URL')
+    .optional(),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  location: z.string().max(120).optional(),
+  workplace: z.string().max(120).optional(),
+  education: z.string().max(120).optional(),
+  website: z.string().max(200).optional(),
+  privacyPosts: z.enum(['public', 'friends', 'only_me']).optional(),
+  privacyFriendRequests: z.enum(['everyone', 'friends_of_friends']).optional(),
+  privacyFriendsList: z.enum(['public', 'friends', 'only_me']).optional(),
+  privacySearchable: z.boolean().optional(),
+  privacyComments: z.enum(['everyone', 'friends']).optional(),
+  showOnlineStatus: z.boolean().optional(),
+  notifyLikes: z.boolean().optional(),
+  notifyComments: z.boolean().optional(),
+  notifyFriendRequests: z.boolean().optional(),
+  notifyMessages: z.boolean().optional(),
+});
+
+export function registerAuthRoutes(app: Express) {
+  app.get('/api/auth/check-username', async (req, res: Response) => {
+    const username = String(req.query.username || '').trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,30}$/.test(username)) {
+      return res.json({ available: false, reason: 'Use 3–30 letters, numbers, or underscores' });
+    }
+    try {
+      const existing = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.username, username))
+        .limit(1);
+      return res.json({ available: existing.length === 0 });
+    } catch {
+      return res.status(500).json({ error: 'Unable to check username availability' });
+    }
+  });
+
+  app.post('/api/auth/register', rateLimit(10, 60_000), async (req, res: Response) => {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data' });
+    }
+
+    const email = parsed.data.email.trim().toLowerCase();
+    const username = parsed.data.username.trim().toLowerCase();
+
+    try {
+      const existing = await db
+        .select({ id: users.id, email: users.email, username: users.username })
+        .from(users)
+        .where(or(eq(users.email, email), eq(users.username, username)));
+
+      if (existing.length > 0) {
+        const conflict = existing[0].email === email ? 'Email is already registered' : 'Username is already taken';
+        return res.status(409).json({ error: conflict });
+      }
+
+      const anyUser = await db.select({ id: users.id }).from(users).limit(1);
+      const isInitialAdmin = anyUser.length === 0 || email === 'jackasteargas@gmail.com';
+      const uid = `local:${crypto.randomUUID()}`;
+
+      const [created] = await db
+        .insert(users)
+        .values({
+          uid,
+          email,
+          username,
+          passwordHash: hashPassword(parsed.data.password),
+          firstName: parsed.data.firstName.trim(),
+          lastName: parsed.data.lastName.trim(),
+          dateOfBirth: parsed.data.dateOfBirth ?? null,
+          role: isInitialAdmin ? 'super_admin' : 'user',
+          status: 'active',
+          emailVerified: false,
+        })
+        .returning();
+
+      const token = signSessionToken(created.id, created.uid);
+      const perms = await loadUserPermissions(created);
+      return res.status(201).json({
+        token,
+        user: { ...sanitizeSelfUser(created), ...perms },
+      });
+    } catch (err) {
+      console.error('Registration failed:', err);
+      return res.status(500).json({ error: 'Registration failed. Please try again.' });
+    }
+  });
+
+  app.post('/api/auth/login', rateLimit(20, 60_000), async (req, res: Response) => {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Valid email or username and password are required' });
+    }
+    const identifier = parsed.data.identifier.trim().toLowerCase();
+
+    try {
+      const found = await db
+        .select()
+        .from(users)
+        .where(or(eq(users.email, identifier), eq(users.username, identifier)))
+        .limit(1);
+
+      const user = found[0];
+      if (!user || !user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
+        return res.status(401).json({ error: 'Invalid credentials' });
+      }
+      if (user.status === 'suspended') {
+        return res.status(403).json({ error: 'Your account has been suspended' });
+      }
+      if (user.status === 'deleted') {
+        return res.status(403).json({ error: 'This account has been deactivated' });
+      }
+
+      await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, user.id));
+      const token = signSessionToken(user.id, user.uid);
+      const perms = await loadUserPermissions(user);
+      return res.json({
+        token,
+        user: { ...sanitizeSelfUser(user), ...perms },
+      });
+    } catch (err) {
+      console.error('Login failed:', err);
+      return res.status(500).json({ error: 'Login failed. Please try again.' });
+    }
+  });
+
+  app.post('/api/auth/supabase-sync', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!req.currentUser) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const perms = await loadUserPermissions(req.currentUser);
+    return res.json({ user: { ...sanitizeSelfUser(req.currentUser), ...perms } });
+  });
+
+  app.get('/api/auth/me', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!req.currentUser) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const perms = await loadUserPermissions(req.currentUser);
+    return res.json({ user: { ...sanitizeSelfUser(req.currentUser), ...perms } });
+  });
+
+  app.patch('/api/auth/me', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
+    const parsed = updateProfileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid profile update' });
+    }
+
+    const updates = { ...parsed.data } as Record<string, unknown>;
+    if (typeof updates.username === 'string') {
+      const normalized = updates.username.toLowerCase();
+      if (normalized !== req.currentUser.username) {
+        const clash = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.username, normalized))
+          .limit(1);
+        if (clash.length > 0) {
+          return res.status(409).json({ error: 'Username is already taken' });
+        }
+      }
+      updates.username = normalized;
+    }
+
+    if (typeof updates.website === 'string' && updates.website.trim() !== '') {
+      const url = updates.website.trim();
+      if (!/^https?:\/\//i.test(url)) {
+        return res.status(400).json({ error: 'Website URL must start with http:// or https://' });
+      }
+    }
+
+    try {
+      const [updated] = await db
+        .update(users)
+        .set({ ...updates, updatedAt: new Date() })
+        .where(eq(users.id, req.currentUser.id))
+        .returning();
+      return res.json({ user: sanitizeSelfUser(updated) });
+    } catch (err) {
+      console.error('Update profile failed:', err);
+      return res.status(500).json({ error: 'Failed to update profile' });
+    }
+  });
+
+  app.post('/api/auth/verify-email', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
+    try {
+      const [updated] = await db
+        .update(users)
+        .set({ emailVerified: true, updatedAt: new Date() })
+        .where(eq(users.id, req.currentUser.id))
+        .returning();
+      return res.json({ user: sanitizeSelfUser(updated) });
+    } catch {
+      return res.status(500).json({ error: 'Failed to verify email' });
+    }
+  });
+
+  app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
+    const schema = z.object({
+      currentPassword: z.string().optional(),
+      newPassword: z.string().min(8).max(128),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters' });
+    }
+
+    if (req.currentUser.passwordHash) {
+      if (
+        !parsed.data.currentPassword ||
+        !verifyPassword(parsed.data.currentPassword, req.currentUser.passwordHash)
+      ) {
+        return res.status(400).json({ error: 'Current password is incorrect' });
+      }
+    }
+
+    try {
+      await db
+        .update(users)
+        .set({ passwordHash: hashPassword(parsed.data.newPassword), updatedAt: new Date() })
+        .where(eq(users.id, req.currentUser.id));
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to update password' });
+    }
+  });
+
+  app.delete('/api/auth/me', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
+    try {
+      await db
+        .update(users)
+        .set({
+          status: 'deleted',
+          bio: '',
+          avatarUrl: '',
+          coverUrl: '',
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, req.currentUser.id));
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to delete account' });
+    }
+  });
+
+  app.get('/api/auth/preferences', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
+    try {
+      const rows = await db
+        .select()
+        .from(userPreferences)
+        .where(eq(userPreferences.userId, req.currentUser.id))
+        .limit(1);
+      return res.json({ preferences: rows[0] || null });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load preferences' });
+    }
+  });
+
+  app.patch('/api/auth/preferences', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
+    const schema = z.object({
+      darkMode: z.boolean().optional(),
+      playbackSpeed: z.string().max(10).optional(),
+      preferredQuality: z.string().max(16).optional(),
+      autoplay: z.boolean().optional(),
+      ambientMode: z.boolean().optional(),
+      subtitlesEnabled: z.boolean().optional(),
+      subtitleLang: z.string().max(32).optional(),
+      volume: z.string().max(16).optional(),
+      muted: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid preferences payload' });
+    }
+    try {
+      const [updated] = await db
+        .insert(userPreferences)
+        .values({
+          userId: req.currentUser.id,
+          ...parsed.data,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: userPreferences.userId,
+          set: {
+            ...parsed.data,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      return res.json({ preferences: updated });
+    } catch {
+      return res.status(500).json({ error: 'Failed to save preferences' });
+    }
+  });
+}

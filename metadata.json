@@ -1,0 +1,6 @@
+{
+  "name": "jabutefy",
+  "description": "Connect with friends, watch videos and reels, and join communities, groups, and events on jabutefy.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
