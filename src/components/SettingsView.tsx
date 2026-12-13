@@ -63,8 +63,16 @@ export function SettingsView() {
   const deleteAccountMutation = useMutation({
     mutationFn: () => apiFetch('/api/auth/me', { method: 'DELETE' }),
     onSuccess: async () => {
-      await supabase?.auth.signOut().catch(() => {});
+      await Promise.allSettled([
+        supabase?.auth.signOut(),
+        fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        }),
+      ]);
       signOutState();
+      queryClient.clear();
     },
   });
 

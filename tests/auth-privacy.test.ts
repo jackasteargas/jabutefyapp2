@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  extractAuthToken,
   hashPassword,
+  parseCookies,
+  verifyCookieCsrf,
   verifyPassword,
   signSessionToken,
   verifySessionToken,
 } from '../src/server/auth.ts';
+import type { Request } from 'express';
 import {
   canCommentOnAuthorPost,
   canViewFriendsList,
@@ -74,6 +78,50 @@ describe('Authentication & Token Security', () => {
   it('rejects expired session tokens', () => {
     const expired = signSessionToken(10, 'local:exp', -10);
     expect(verifySessionToken(expired)).toBeNull();
+  });
+
+  it('extracts Bearer tokens and HttpOnly session cookies accurately', () => {
+    const token = signSessionToken(7, 'local:cookie', 3600);
+    expect(parseCookies(`foo=bar; kith_session=${encodeURIComponent(token)}`)).toEqual({
+      foo: 'bar',
+      kith_session: token,
+    });
+
+    const bearerReq = {
+      headers: { authorization: `Bearer ${token}`, cookie: 'kith_session=other' },
+    } as unknown as Request;
+    expect(extractAuthToken(bearerReq)).toEqual({ token, source: 'bearer' });
+
+    const cookieReq = {
+      headers: { cookie: `kith_session=${encodeURIComponent(token)}` },
+    } as unknown as Request;
+    expect(extractAuthToken(cookieReq)).toEqual({ token, source: 'cookie' });
+  });
+
+  it('enforces CSRF protection for cookie-authenticated state mutations', () => {
+    const blocked = {
+      method: 'POST',
+      headers: { host: 'app.example.com', origin: 'https://evil.example.com' },
+    } as unknown as Request;
+    expect(verifyCookieCsrf(blocked)).toBe(false);
+
+    const sameOrigin = {
+      method: 'POST',
+      headers: { host: 'app.example.com', origin: 'https://app.example.com' },
+    } as unknown as Request;
+    expect(verifyCookieCsrf(sameOrigin)).toBe(true);
+
+    const customHeader = {
+      method: 'DELETE',
+      headers: { 'x-requested-with': 'XMLHttpRequest' },
+    } as unknown as Request;
+    expect(verifyCookieCsrf(customHeader)).toBe(true);
+
+    const safeGet = {
+      method: 'GET',
+      headers: {},
+    } as unknown as Request;
+    expect(verifyCookieCsrf(safeGet)).toBe(true);
   });
 });
 

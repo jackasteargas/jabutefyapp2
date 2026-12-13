@@ -15,7 +15,18 @@ import path from 'path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from './auth.ts';
+import {
+  clearSessionCookie,
+  extractAuthToken,
+  hashPassword,
+  setMockUserResolver,
+  setSessionCookie,
+  signSessionToken,
+  verifyCookieCsrf,
+  verifyPassword,
+  verifySessionToken,
+  type DbUser,
+} from './auth.ts';
 import { isSafeMediaOrHttpUrl, slugify, type FollowStatus } from './helpers.ts';
 import { ADMIN_PERMISSIONS } from './permissions.ts';
 
@@ -232,6 +243,8 @@ interface MockPlaylist {
 
 interface MockRequest extends Request {
   mockUser?: MockUser | null;
+  mockAuthSource?: 'bearer' | 'cookie' | null;
+  mockCookieCsrfFailed?: boolean;
 }
 
 const IMG = {
@@ -1696,23 +1709,41 @@ export function registerDevMockRoutes(app: Express) {
     );
   };
 
-  const attachMockUser = (req: MockRequest, _res: Response, next: NextFunction) => {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  setMockUserResolver((userId, uid) => {
+    const u = users.find((candidate) => candidate.id === userId && candidate.uid === uid && candidate.status === 'active');
+    if (!u) return null;
+    return {
+      ...u,
+      updatedAt: u.lastSeenAt,
+    } as unknown as DbUser;
+  });
+
+  const attachMockUser = (req: MockRequest, res: Response, next: NextFunction) => {
+    const { token, source } = extractAuthToken(req);
+    req.mockAuthSource = source;
     if (token) {
       const payload = verifySessionToken(token);
       if (payload) {
-        req.mockUser = findUser(payload.userId) || null;
-        if (req.mockUser) {
+        const matched = findUser(payload.userId);
+        if (matched && matched.uid === payload.uid) {
+          req.mockUser = matched;
           req.mockUser.lastSeenAt = new Date();
           req.mockUser.isOnline = true;
+          if (source === 'cookie' && !verifyCookieCsrf(req)) {
+            req.mockCookieCsrfFailed = true;
+          }
         }
+      } else if (source === 'cookie') {
+        clearSessionCookie(res);
       }
     }
     next();
   };
 
   const requireMockAuth = (req: MockRequest, res: Response, next: NextFunction) => {
+    if (req.mockCookieCsrfFailed) {
+      return res.status(403).json({ error: 'Cross-site request blocked' });
+    }
     if (!req.mockUser) {
       return res.status(401).json({ error: 'Authentication required' });
     }
@@ -1722,6 +1753,37 @@ export function registerDevMockRoutes(app: Express) {
   app.use('/api', attachMockUser);
 
   // ---------------- AUTH ----------------
+  app.get('/api/auth/providers', (_req, res) => {
+    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+    const supabaseAnon = (
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      ''
+    ).trim();
+    return res.json({
+      googleEnabled: Boolean(supabaseUrl && supabaseAnon),
+      mockMode: true,
+    });
+  });
+
+  app.get('/api/auth/session', (req: MockRequest, res) => {
+    if (!req.mockUser) {
+      return res.json({ authenticated: false, token: null, user: null });
+    }
+    const token = signSessionToken(req.mockUser.id, req.mockUser.uid);
+    return res.json({
+      authenticated: true,
+      token,
+      user: toSelfUser(req.mockUser),
+    });
+  });
+
+  app.post('/api/auth/logout', (_req, res) => {
+    clearSessionCookie(res);
+    return res.json({ success: true });
+  });
+
   app.get('/api/auth/check-username', (req, res) => {
     const username = String(req.query.username || '').trim().toLowerCase();
     if (!/^[a-z0-9_]{3,30}$/.test(username)) {
@@ -1793,6 +1855,7 @@ export function registerDevMockRoutes(app: Express) {
     users.push(created);
     seedStarterGraphForUser(created);
     const token = signSessionToken(created.id, created.uid);
+    setSessionCookie(res, token);
     return res.status(201).json({ token, user: toSelfUser(created) });
   });
 
@@ -1811,12 +1874,19 @@ export function registerDevMockRoutes(app: Express) {
     );
     if (!found || !found.passwordHash || !verifyPassword(parsed.data.password, found.passwordHash)) {
       return res.status(401).json({
-        error: 'Invalid credentials. In dev mock mode, register a new account first (memory resets on restart).',
+        error: 'Invalid credentials. In preview mode, please create a new account to sign in.',
       });
+    }
+    if (found.status === 'suspended') {
+      return res.status(403).json({ error: 'Your account has been suspended' });
+    }
+    if (found.status === 'deleted') {
+      return res.status(403).json({ error: 'This account has been deactivated' });
     }
     found.isOnline = true;
     found.lastSeenAt = new Date();
     const token = signSessionToken(found.id, found.uid);
+    setSessionCookie(res, token);
     return res.json({ token, user: toSelfUser(found) });
   });
 
@@ -1868,8 +1938,8 @@ export function registerDevMockRoutes(app: Express) {
     if (newPassword.length < 8) {
       return res.status(400).json({ error: 'New password must be at least 8 characters' });
     }
-    if (!me.passwordHash || !verifyPassword(currentPassword, me.passwordHash)) {
-      return res.status(401).json({ error: 'Current password is incorrect' });
+    if (me.passwordHash && !verifyPassword(currentPassword, me.passwordHash)) {
+      return res.status(400).json({ error: 'Current password is incorrect' });
     }
     me.passwordHash = hashPassword(newPassword);
     return res.json({ success: true });
@@ -1877,6 +1947,7 @@ export function registerDevMockRoutes(app: Express) {
 
   app.delete('/api/auth/me', requireMockAuth, (req: MockRequest, res) => {
     req.mockUser!.status = 'deleted';
+    clearSessionCookie(res);
     return res.json({ success: true });
   });
 

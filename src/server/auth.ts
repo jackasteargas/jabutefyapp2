@@ -20,6 +20,77 @@ function getSigningSecret(): string {
     : EPHEMERAL_SECRET;
 }
 
+export const SESSION_COOKIE_NAME = 'kith_session';
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
+
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+export function setSessionCookie(res: Response, token: string, ttlSeconds = SESSION_TTL_SECONDS) {
+  const serialized = `${SESSION_COOKIE_NAME}=${encodeURIComponent(
+    token
+  )}; Path=/; Max-Age=${Math.max(0, Math.floor(ttlSeconds))}; HttpOnly; Secure; SameSite=None; Partitioned`;
+  res.append('Set-Cookie', serialized);
+}
+
+export function clearSessionCookie(res: Response) {
+  const serialized = `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`;
+  res.append('Set-Cookie', serialized);
+}
+
+export function extractAuthToken(req: Request): {
+  token: string;
+  source: 'bearer' | 'cookie' | null;
+} {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (token) return { token, source: 'bearer' };
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = (cookies[SESSION_COOKIE_NAME] || '').trim();
+  if (cookieToken) {
+    return { token: cookieToken, source: 'cookie' };
+  }
+  return { token: '', source: null };
+}
+
+const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+export function verifyCookieCsrf(req: Request): boolean {
+  if (!MUTATION_METHODS.has(req.method.toUpperCase())) return true;
+  if (req.headers['x-requested-with']) return true;
+  const origin = req.headers.origin;
+  const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (origin && expectedHost) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      if (originHost === expectedHost) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -30,6 +101,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
   const [salt, originalHex] = parts;
+  if (!salt || !originalHex) return false;
   const derived = crypto.scryptSync(password, salt, 64);
   const original = Buffer.from(originalHex, 'hex');
   if (derived.length !== original.length) return false;
@@ -42,7 +114,7 @@ interface SessionPayload {
   exp: number;
 }
 
-export function signSessionToken(userId: number, uid: string, ttlSeconds = 60 * 60 * 24 * 7): string {
+export function signSessionToken(userId: number, uid: string, ttlSeconds = SESSION_TTL_SECONDS): string {
   const payload: SessionPayload = {
     userId,
     uid,
@@ -80,6 +152,13 @@ export function verifySessionToken(token: string): SessionPayload | null {
 
 export type DbUser = typeof users.$inferSelect;
 
+type MockUserResolver = (userId: number, uid: string) => DbUser | null;
+let mockUserResolver: MockUserResolver | null = null;
+
+export function setMockUserResolver(resolver: MockUserResolver | null) {
+  mockUserResolver = resolver;
+}
+
 export interface AuthRequest extends Request {
   currentUser?: DbUser;
   currentPermissions?: AdminPermission[];
@@ -114,13 +193,14 @@ export async function upsertSupabaseUser(params: {
   picture?: string;
   emailVerified?: boolean;
 }): Promise<DbUser> {
+  const normalizedEmail = params.email.trim().toLowerCase();
   const existingByUid = await db.select().from(users).where(eq(users.uid, params.uid));
   if (existingByUid.length > 0) {
     const current = existingByUid[0];
     const [updated] = await db
       .update(users)
       .set({
-        email: params.email || current.email,
+        email: normalizedEmail || current.email,
         emailVerified: params.emailVerified ?? current.emailVerified,
         lastSeenAt: new Date(),
         updatedAt: new Date(),
@@ -130,8 +210,8 @@ export async function upsertSupabaseUser(params: {
     return updated;
   }
 
-  const existingByEmail = params.email
-    ? await db.select().from(users).where(eq(users.email, params.email.toLowerCase()))
+  const existingByEmail = normalizedEmail
+    ? await db.select().from(users).where(eq(users.email, normalizedEmail))
     : [];
 
   if (existingByEmail.length > 0) {
@@ -151,19 +231,19 @@ export async function upsertSupabaseUser(params: {
 
   const allExisting = await db.select({ id: users.id }).from(users).limit(1);
   const isInitialAdmin =
-    allExisting.length === 0 || params.email.toLowerCase() === 'jackasteargas@gmail.com';
+    allExisting.length === 0 || normalizedEmail === 'jackasteargas@gmail.com';
 
-  const nameParts = (params.name || params.email.split('@')[0] || 'Kith Member').trim().split(/\s+/);
+  const nameParts = (params.name || normalizedEmail.split('@')[0] || 'Kith Member').trim().split(/\s+/);
   const firstName = nameParts[0] || 'Kith';
   const lastName = nameParts.slice(1).join(' ') || '';
-  const username = await generateUniqueUsername(params.email.split('@')[0] || firstName);
+  const username = await generateUniqueUsername(normalizedEmail.split('@')[0] || firstName);
 
   const [created] = await db
     .insert(users)
     .values({
       uid: params.uid,
       username,
-      email: params.email.toLowerCase(),
+      email: normalizedEmail,
       firstName,
       lastName,
       avatarUrl: params.picture || '',
@@ -174,7 +254,7 @@ export async function upsertSupabaseUser(params: {
     .onConflictDoUpdate({
       target: users.uid,
       set: {
-        email: params.email.toLowerCase(),
+        email: normalizedEmail,
         lastSeenAt: new Date(),
         updatedAt: new Date(),
       },
@@ -184,23 +264,77 @@ export async function upsertSupabaseUser(params: {
   return created;
 }
 
+async function fetchSupabaseUserFromToken(token: string): Promise<{
+  id: string;
+  email?: string;
+  email_confirmed_at?: string | null;
+  user_metadata?: Record<string, unknown>;
+} | null> {
+  if (supabaseAdmin) {
+    const { data, error } = await supabaseAdmin.auth.getUser(token);
+    if (!error && data.user) {
+      return {
+        id: data.user.id,
+        email: data.user.email,
+        email_confirmed_at: data.user.email_confirmed_at,
+        user_metadata: (data.user.user_metadata || {}) as Record<string, unknown>,
+      };
+    }
+    return null;
+  }
+
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  const supabaseAnonKey = (
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    ''
+  ).trim();
+
+  if (!supabaseUrl || !supabaseAnonKey) return null;
+
+  const resp = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: {
+      apikey: supabaseAnonKey,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!resp.ok) return null;
+  const userJson = (await resp.json()) as {
+    id?: string;
+    email?: string;
+    email_confirmed_at?: string | null;
+    user_metadata?: Record<string, unknown>;
+  };
+  if (!userJson?.id) return null;
+  return {
+    id: userJson.id,
+    email: userJson.email,
+    email_confirmed_at: userJson.email_confirmed_at,
+    user_metadata: userJson.user_metadata || {},
+  };
+}
+
 export async function verifyTokenAndLoadUser(token: string): Promise<DbUser | null> {
   if (!token) return null;
 
   const localPayload = verifySessionToken(token);
   if (localPayload) {
+    if (mockUserResolver) {
+      return mockUserResolver(localPayload.userId, localPayload.uid);
+    }
     const rows = await db.select().from(users).where(eq(users.id, localPayload.userId));
     if (rows.length === 0) return null;
+    if (rows[0].uid !== localPayload.uid) return null;
     return rows[0];
   }
 
-  if (!supabaseAdmin) return null;
-
   try {
-    const { data, error } = await supabaseAdmin.auth.getUser(token);
-    if (error || !data.user) return null;
-    const sbUser = data.user;
-    const meta = (sbUser.user_metadata || {}) as Record<string, unknown>;
+    const sbUser = await fetchSupabaseUserFromToken(token);
+    if (!sbUser) return null;
+    const meta = sbUser.user_metadata || {};
     const fullName =
       typeof meta.full_name === 'string'
         ? meta.full_name
@@ -226,13 +360,16 @@ export async function verifyTokenAndLoadUser(token: string): Promise<DbUser | nu
 }
 
 export async function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const { token, source } = extractAuthToken(req);
+  if (!token || !source) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-  const token = authHeader.slice(7).trim();
+  if (source === 'cookie' && !verifyCookieCsrf(req)) {
+    return res.status(403).json({ error: 'Cross-site request blocked' });
+  }
   const user = await verifyTokenAndLoadUser(token);
   if (!user) {
+    if (source === 'cookie') clearSessionCookie(res);
     return res.status(401).json({ error: 'Invalid or expired session token' });
   }
   if (user.status === 'suspended') {
@@ -246,9 +383,8 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
 }
 
 export async function optionalAuth(req: AuthRequest, _res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
+  const { token } = extractAuthToken(req);
+  if (token) {
     const user = await verifyTokenAndLoadUser(token);
     if (user && user.status === 'active') {
       req.currentUser = user;
@@ -367,6 +503,13 @@ export function rateLimit(maxRequests: number, windowMs: number) {
   return (req: Request, res: Response, next: NextFunction) => {
     const key = `${req.ip || 'unknown'}:${req.path}`;
     const now = Date.now();
+    if (rateBuckets.size > 1000) {
+      for (const [bucketKey, timestamps] of rateBuckets.entries()) {
+        const fresh = timestamps.filter((ts) => now - ts < windowMs);
+        if (fresh.length === 0) rateBuckets.delete(bucketKey);
+        else rateBuckets.set(bucketKey, fresh);
+      }
+    }
     const history = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
     if (history.length >= maxRequests) {
       return res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });

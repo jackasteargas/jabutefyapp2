@@ -1,28 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Check, Loader2, X } from 'lucide-react';
+import { Check, Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
 
 const HERO_IMAGE = '/src/assets/images/kith_welcome_hero_1796236543581.jpg';
 
 const loginSchema = z.object({
-  identifier: z.string().min(1, 'Enter your email or username'),
+  identifier: z.string().trim().min(1, 'Enter your email or username'),
   password: z.string().min(1, 'Enter your password'),
 });
 
 const registerSchema = z.object({
-  firstName: z.string().min(1, 'First name is required'),
-  lastName: z.string().optional(),
+  firstName: z.string().trim().min(1, 'First name is required'),
+  lastName: z.string().trim().optional(),
   username: z
     .string()
+    .trim()
     .min(3, 'Minimum 3 characters')
     .max(30)
     .regex(/^[a-zA-Z0-9_]+$/, 'Letters, numbers, and underscores only'),
-  email: z.string().email('Enter a valid email address'),
+  email: z.string().trim().email('Enter a valid email address'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
   dateOfBirth: z.string().optional(),
 });
@@ -65,12 +67,26 @@ export function AuthGate({
   promptReason?: string | null;
 } = {}) {
   const setSession = useAppStore((s) => s.setSession);
+  const queryClient = useQueryClient();
   const [registerOpen, setRegisterOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [regErrorMsg, setRegErrorMsg] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
+
+  const providersQuery = useQuery({
+    queryKey: ['auth-providers'],
+    queryFn: () =>
+      apiFetch<{ googleEnabled: boolean; mockMode?: boolean }>('/api/auth/providers'),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+  const showGoogleSignIn =
+    isSupabaseConfigured && (providersQuery.data?.googleEnabled ?? true);
 
   const loginForm = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
@@ -106,7 +122,7 @@ export function AuthGate({
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
     if (!supabase) {
-      setErrorMsg('Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.');
+      setErrorMsg('Google sign-in is unavailable in this environment.');
       return;
     }
     setGoogleBusy(true);
@@ -132,6 +148,7 @@ export function AuthGate({
         body: JSON.stringify(values),
       });
       setSession(data.token, data.user);
+      await queryClient.invalidateQueries();
     } catch (err: any) {
       setErrorMsg(err?.message || 'The email or password you entered is incorrect.');
     }
@@ -152,20 +169,27 @@ export function AuthGate({
           dateOfBirth: values.dateOfBirth || null,
         }),
       });
+      setRegisterOpen(false);
       setSession(data.token, data.user);
+      await queryClient.invalidateQueries();
     } catch (err: any) {
       setRegErrorMsg(err?.message || 'Unable to create account');
     }
   };
 
   useEffect(() => {
-    if (!isModal || !onClose) return;
+    if (!isModal && !registerOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      if (registerOpen) {
+        setRegisterOpen(false);
+      } else if (isModal && onClose) {
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isModal, onClose]);
+  }, [isModal, onClose, registerOpen]);
 
   return (
     <div
@@ -250,6 +274,7 @@ export function AuthGate({
                 <div>
                   <input
                     type="text"
+                    autoComplete="username"
                     placeholder="Email address or username"
                     {...loginForm.register('identifier')}
                     className="w-full rounded-md border border-[#DDDFE2] bg-white px-4 py-3.5 text-[16px] text-[#1D2129] placeholder:text-[#8A8D91] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#E7F3FF] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8] dark:focus:ring-[#263951]"
@@ -262,12 +287,23 @@ export function AuthGate({
                 </div>
 
                 <div>
-                  <input
-                    type="password"
-                    placeholder="Password"
-                    {...loginForm.register('password')}
-                    className="w-full rounded-md border border-[#DDDFE2] bg-white px-4 py-3.5 text-[16px] text-[#1D2129] placeholder:text-[#8A8D91] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#E7F3FF] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8] dark:focus:ring-[#263951]"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showLoginPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      placeholder="Password"
+                      {...loginForm.register('password')}
+                      className="w-full rounded-md border border-[#DDDFE2] bg-white px-4 py-3.5 pr-11 text-[16px] text-[#1D2129] placeholder:text-[#8A8D91] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#E7F3FF] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8] dark:focus:ring-[#263951]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword((prev) => !prev)}
+                      aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#4E4F50]"
+                    >
+                      {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                   {loginForm.formState.errors.password && (
                     <p className="mt-1 text-xs text-[#E41E3F]">
                       {loginForm.formState.errors.password.message}
@@ -284,36 +320,38 @@ export function AuthGate({
                 </button>
               </form>
 
-              <button
-                type="button"
-                disabled={googleBusy}
-                onClick={handleGoogleSignIn}
-                className="mt-3 flex w-full items-center justify-center gap-2.5 rounded-md border border-[#DDDFE2] bg-white px-4 py-2.5 text-[14px] font-semibold text-[#1C1E21] transition-colors hover:bg-[#F5F6F7] disabled:opacity-60 dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]"
-              >
-                {googleBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
-                    />
-                  </svg>
-                )}
-                <span>Continue with Google</span>
-              </button>
+              {showGoogleSignIn && (
+                <button
+                  type="button"
+                  disabled={googleBusy}
+                  onClick={handleGoogleSignIn}
+                  className="mt-3 flex w-full items-center justify-center gap-2.5 rounded-md border border-[#DDDFE2] bg-white px-4 py-2.5 text-[14px] font-semibold text-[#1C1E21] transition-colors hover:bg-[#F5F6F7] disabled:opacity-60 dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]"
+                >
+                  {googleBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+                      />
+                    </svg>
+                  )}
+                  <span>Continue with Google</span>
+                </button>
+              )}
 
               <div className="my-5 border-b border-[#DADDE1] dark:border-[#3E4042]" />
 
@@ -380,6 +418,7 @@ export function AuthGate({
                 <div>
                   <input
                     type="text"
+                    autoComplete="given-name"
                     placeholder="First name"
                     {...regForm.register('firstName')}
                     className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
@@ -392,6 +431,7 @@ export function AuthGate({
                 </div>
                 <input
                   type="text"
+                  autoComplete="family-name"
                   placeholder="Surname"
                   {...regForm.register('lastName')}
                   className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
@@ -401,6 +441,7 @@ export function AuthGate({
               <div className="relative">
                 <input
                   type="text"
+                  autoComplete="username"
                   placeholder="Username (e.g. alex_morgan)"
                   {...regForm.register('username')}
                   className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 pr-9 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
@@ -421,6 +462,7 @@ export function AuthGate({
               <div>
                 <input
                   type="email"
+                  autoComplete="email"
                   placeholder="Email address"
                   {...regForm.register('email')}
                   className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
@@ -433,12 +475,23 @@ export function AuthGate({
               </div>
 
               <div>
-                <input
-                  type="password"
-                  placeholder="New password (min 8 characters)"
-                  {...regForm.register('password')}
-                  className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-                />
+                <div className="relative">
+                  <input
+                    type={showRegPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder="New password (min 8 characters)"
+                    {...regForm.register('password')}
+                    className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 pr-10 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegPassword((prev) => !prev)}
+                    aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#606770] hover:bg-[#E4E6EB] dark:text-[#B0B3B8] dark:hover:bg-[#4E4F50]"
+                  >
+                    {showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 {regForm.formState.errors.password && (
                   <p className="mt-1 text-xs text-[#E41E3F]">
                     {regForm.formState.errors.password.message}

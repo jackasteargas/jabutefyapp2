@@ -18,6 +18,9 @@ export async function apiFetch<T = unknown>(
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
+  if (!headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'XMLHttpRequest');
+  }
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -49,6 +52,7 @@ export async function apiFetch<T = unknown>(
   try {
     res = await fetch(path, {
       ...options,
+      credentials: options.credentials ?? 'same-origin',
       cache: options.cache ?? (isRead ? 'no-store' : undefined),
       headers,
       signal: controller ? controller.signal : options.signal,
@@ -76,7 +80,13 @@ export async function apiFetch<T = unknown>(
 
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/api/auth/')) {
-      useAppStore.getState().openAuthModal('Sign in to continue');
+      const store = useAppStore.getState();
+      if (store.token || store.user) {
+        store.signOutState();
+        store.openAuthModal('Your session expired. Please sign in again.');
+      } else {
+        store.openAuthModal('Sign in to continue');
+      }
     }
     throw new ApiError(parsed?.error || `Request failed (${res.status})`, res.status);
   }
@@ -193,7 +203,9 @@ export async function uploadMediaWithProgress(
       signal.addEventListener('abort', onAbort, { once: true });
     }
     xhr.open('POST', '/api/media/upload');
+    xhr.withCredentials = true;
     xhr.timeout = 300_000;
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
     if (token) {
       xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     }

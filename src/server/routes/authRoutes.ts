@@ -5,9 +5,13 @@ import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import { userPreferences, users } from '../../db/schema.ts';
 import {
+  clearSessionCookie,
+  extractAuthToken,
   hashPassword,
   loadUserPermissions,
   verifyPassword,
+  verifyTokenAndLoadUser,
+  setSessionCookie,
   signSessionToken,
   requireAuth,
   rateLimit,
@@ -76,6 +80,47 @@ const updateProfileSchema = z.object({
 });
 
 export function registerAuthRoutes(app: Express) {
+  app.get('/api/auth/providers', (_req, res: Response) => {
+    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+    const supabaseAnon = (
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      ''
+    ).trim();
+    return res.json({
+      googleEnabled: Boolean(supabaseUrl && supabaseAnon),
+      mockMode: false,
+    });
+  });
+
+  app.get('/api/auth/session', async (req, res: Response) => {
+    const { token, source } = extractAuthToken(req);
+    if (!token || !source) {
+      return res.json({ authenticated: false, token: null, user: null });
+    }
+    const user = await verifyTokenAndLoadUser(token);
+    if (!user || user.status !== 'active') {
+      if (source === 'cookie') clearSessionCookie(res);
+      return res.json({ authenticated: false, token: null, user: null });
+    }
+    const sessionToken = token.startsWith('kith.') ? token : signSessionToken(user.id, user.uid);
+    if (source === 'bearer' && !token.startsWith('kith.')) {
+      setSessionCookie(res, sessionToken);
+    }
+    const perms = await loadUserPermissions(user);
+    return res.json({
+      authenticated: true,
+      token: sessionToken,
+      user: { ...sanitizeSelfUser(user), ...perms },
+    });
+  });
+
+  app.post('/api/auth/logout', (_req, res: Response) => {
+    clearSessionCookie(res);
+    return res.json({ success: true });
+  });
+
   app.get('/api/auth/check-username', async (req, res: Response) => {
     const username = String(req.query.username || '').trim().toLowerCase();
     if (!/^[a-z0-9_]{3,30}$/.test(username)) {
@@ -135,6 +180,7 @@ export function registerAuthRoutes(app: Express) {
 
       const token = signSessionToken(created.id, created.uid);
       const perms = await loadUserPermissions(created);
+      setSessionCookie(res, token);
       return res.status(201).json({
         token,
         user: { ...sanitizeSelfUser(created), ...perms },
@@ -173,6 +219,7 @@ export function registerAuthRoutes(app: Express) {
       await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, user.id));
       const token = signSessionToken(user.id, user.uid);
       const perms = await loadUserPermissions(user);
+      setSessionCookie(res, token);
       return res.json({
         token,
         user: { ...sanitizeSelfUser(user), ...perms },
@@ -187,8 +234,10 @@ export function registerAuthRoutes(app: Express) {
     if (!req.currentUser) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
+    const token = signSessionToken(req.currentUser.id, req.currentUser.uid);
     const perms = await loadUserPermissions(req.currentUser);
-    return res.json({ user: { ...sanitizeSelfUser(req.currentUser), ...perms } });
+    setSessionCookie(res, token);
+    return res.json({ token, user: { ...sanitizeSelfUser(req.currentUser), ...perms } });
   });
 
   app.get('/api/auth/me', requireAuth, async (req: AuthRequest, res: Response) => {
@@ -235,7 +284,8 @@ export function registerAuthRoutes(app: Express) {
         .set({ ...updates, updatedAt: new Date() })
         .where(eq(users.id, req.currentUser.id))
         .returning();
-      return res.json({ user: sanitizeSelfUser(updated) });
+      const perms = await loadUserPermissions(updated);
+      return res.json({ user: { ...sanitizeSelfUser(updated), ...perms } });
     } catch (err) {
       console.error('Update profile failed:', err);
       return res.status(500).json({ error: 'Failed to update profile' });
@@ -250,7 +300,8 @@ export function registerAuthRoutes(app: Express) {
         .set({ emailVerified: true, updatedAt: new Date() })
         .where(eq(users.id, req.currentUser.id))
         .returning();
-      return res.json({ user: sanitizeSelfUser(updated) });
+      const perms = await loadUserPermissions(updated);
+      return res.json({ user: { ...sanitizeSelfUser(updated), ...perms } });
     } catch {
       return res.status(500).json({ error: 'Failed to verify email' });
     }
@@ -300,6 +351,7 @@ export function registerAuthRoutes(app: Express) {
           updatedAt: new Date(),
         })
         .where(eq(users.id, req.currentUser.id));
+      clearSessionCookie(res);
       return res.json({ success: true });
     } catch {
       return res.status(500).json({ error: 'Failed to delete account' });

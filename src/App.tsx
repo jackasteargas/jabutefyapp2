@@ -67,42 +67,83 @@ function AuthenticatedShell() {
     });
   });
 
-  useEffect(() => {
-    if (!supabase) {
-      setAuthReady(true);
-      return;
-    }
+  const signOutState = useAppStore((s) => s.signOutState);
 
+  useEffect(() => {
     let active = true;
-    const syncSession = async (accessToken: string | undefined) => {
-      if (!accessToken) return;
+    let lastSyncedToken: string | null = null;
+
+    const restoreCookieSession = async () => {
       try {
-        const data = await apiFetch<{ user: SelfUser }>('/api/auth/supabase-sync', {
+        const res = await apiFetch<{
+          authenticated: boolean;
+          token: string | null;
+          user: SelfUser | null;
+        }>('/api/auth/session');
+        if (active && res.authenticated && res.token && res.user) {
+          setSession(res.token, res.user);
+        }
+      } catch {
+        // Ignore session check failures and continue as guest
+      }
+    };
+
+    const syncSupabaseSession = async (accessToken: string | undefined) => {
+      if (!accessToken || accessToken === lastSyncedToken) return;
+      lastSyncedToken = accessToken;
+      try {
+        const data = await apiFetch<{ token?: string; user: SelfUser }>('/api/auth/supabase-sync', {
           method: 'POST',
           tokenOverride: accessToken,
         });
         if (active) {
-          setSession(accessToken, data.user);
+          setSession(data.token || accessToken, data.user);
+          queryClient.invalidateQueries();
         }
       } catch {
-        // Keep current state if sync fails
+        lastSyncedToken = null;
       }
     };
 
-    supabase.auth
-      .getSession()
-      .then(async ({ data }) => {
-        await syncSession(data.session?.access_token);
-      })
-      .finally(() => {
-        if (active) setAuthReady(true);
-      });
+    const initAuth = async () => {
+      await restoreCookieSession();
+      if (supabase) {
+        try {
+          const { data } = await supabase.auth.getSession();
+          if (data.session?.access_token) {
+            await syncSupabaseSession(data.session.access_token);
+          }
+        } catch {
+          // Ignore Supabase session fetch errors
+        }
+      }
+      if (active) setAuthReady(true);
+    };
+
+    void initAuth();
+
+    if (!supabase) {
+      return () => {
+        active = false;
+      };
+    }
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        lastSyncedToken = null;
+        fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        }).catch(() => {});
+        signOutState();
+        queryClient.clear();
+        return;
+      }
       if (session?.access_token) {
-        void syncSession(session.access_token);
+        void syncSupabaseSession(session.access_token);
       }
       if (active) setAuthReady(true);
     });
@@ -111,7 +152,7 @@ function AuthenticatedShell() {
       active = false;
       subscription.unsubscribe();
     };
-  }, [setSession, setAuthReady]);
+  }, [setSession, setAuthReady, signOutState]);
 
   if (!authReady) {
     return (

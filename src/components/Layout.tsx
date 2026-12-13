@@ -57,7 +57,14 @@ export function MobileMenuView() {
     user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'moderator';
 
   const handleSignOut = async () => {
-    await supabase?.auth.signOut().catch(() => {});
+    await Promise.allSettled([
+      supabase?.auth.signOut(),
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      }),
+    ]);
     signOutState();
     queryClient.clear();
   };
@@ -524,7 +531,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
   });
 
   const handleSignOut = async () => {
-    await supabase?.auth.signOut().catch(() => {});
+    await Promise.allSettled([
+      supabase?.auth.signOut(),
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      }),
+    ]);
     signOutState();
     queryClient.clear();
   };
@@ -1276,19 +1290,21 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       <span>Settings &amp; privacy</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigate('admin');
-                        setAccountOpen(false);
-                      }}
-                      className="flex w-full items-center gap-3 rounded-lg p-2 text-[15px] font-semibold text-[#0866FF] hover:bg-[#F0F2F5] dark:text-[#5AA7FF] dark:hover:bg-[#3A3B3C]"
-                    >
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EBF5FF] dark:bg-[#263951]">
-                        <ShieldCheck className="h-5 w-5" />
-                      </span>
-                      <span>Professional dashboard</span>
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigate('admin');
+                          setAccountOpen(false);
+                        }}
+                        className="flex w-full items-center gap-3 rounded-lg p-2 text-[15px] font-semibold text-[#0866FF] hover:bg-[#F0F2F5] dark:text-[#5AA7FF] dark:hover:bg-[#3A3B3C]"
+                      >
+                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EBF5FF] dark:bg-[#263951]">
+                          <ShieldCheck className="h-5 w-5" />
+                        </span>
+                        <span>Professional dashboard</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
