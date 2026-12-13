@@ -311,7 +311,9 @@ export const comments = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     parentId: integer('parent_id'),
-    content: text('content').notNull(),
+    content: text('content').notNull().default(''),
+    mediaUrl: text('media_url').notNull().default(''),
+    mediaType: text('media_type').notNull().default(''), // '' | photo | sticker | gif
     moderationStatus: text('moderation_status').notNull().default('approved'), // approved | flagged | hidden | removed
     moderationReason: text('moderation_reason').notNull().default(''),
     isDeleted: boolean('is_deleted').notNull().default(false),

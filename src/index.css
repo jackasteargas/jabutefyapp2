@@ -2,34 +2,36 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --fb-blue: #0866FF;
-  --fb-blue-hover: #075CE6;
-  --fb-blue-soft: #EBF5FF;
-  --fb-green: #42B72A;
-  --fb-green-online: #31A24C;
+  --fb-blue: #0A66FF;
+  --fb-blue-hover: #0052E0;
+  --fb-blue-soft: #DCEAFE;
+  --fb-green: #2EAD4B;
+  --fb-green-online: #22C55E;
   --fb-red-badge: #E41E3F;
-  --fb-canvas: #F0F2F5;
-  --fb-divider-band: #C9CCD1;
-  --fb-surface: #FFFFFF;
-  --fb-surface-alt: #F0F2F5;
-  --fb-button: #E4E6EB;
-  --fb-button-hover: #D8DADF;
-  --fb-border: #CED0D4;
-  --fb-ink: #050505;
-  --fb-ink-muted: #65676B;
+  --fb-canvas: #E4EBF5;
+  --fb-divider-band: #CBD7E8;
+  --fb-surface: #EFF4FA;
+  --fb-surface-alt: #E2EAF4;
+  --fb-button: #DCE5F2;
+  --fb-button-hover: #CEDAE9;
+  --fb-border: #C3D0E3;
+  --fb-ink: #071330;
+  --fb-ink-muted: #2F4975;
 }
 
 .dark {
-  --fb-blue-soft: #263951;
-  --fb-canvas: #18191A;
-  --fb-divider-band: #0D0E0E;
-  --fb-surface: #242526;
-  --fb-surface-alt: #3A3B3C;
-  --fb-button: #3A3B3C;
-  --fb-button-hover: #4E4F50;
-  --fb-border: #3E4042;
-  --fb-ink: #E4E6EB;
-  --fb-ink-muted: #B0B3B8;
+  --fb-blue: #2F80FF;
+  --fb-blue-hover: #4A93FF;
+  --fb-blue-soft: #172B4D;
+  --fb-canvas: #080C16;
+  --fb-divider-band: #04070E;
+  --fb-surface: #111827;
+  --fb-surface-alt: #1A2438;
+  --fb-button: #1E293B;
+  --fb-button-hover: #29384F;
+  --fb-border: #25334B;
+  --fb-ink: #F1F6FF;
+  --fb-ink-muted: #93A8C8;
 }
 
 @layer base {
@@ -81,18 +83,30 @@
   .font-mono-tabular {
     font-variant-numeric: tabular-nums;
   }
+
+  .font-display-script {
+    font-family: 'Courgette', cursive;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+  }
 }
 
 .fb-card-shadow {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 3px rgba(15, 36, 74, 0.08);
 }
 
 .dark .fb-card-shadow {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(148, 178, 226, 0.07),
+    0 4px 16px rgba(0, 0, 0, 0.42);
 }
 
 .fb-header-shadow {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 4px rgba(15, 36, 74, 0.08);
+}
+
+.dark .fb-header-shadow {
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
 }
 
 .no-scrollbar::-webkit-scrollbar {

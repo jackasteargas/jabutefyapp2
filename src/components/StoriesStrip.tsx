@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Eye, Plus, Trash2, Upload, X } from 'lucide-react';
 import { apiFetch, uploadMediaWithProgress } from '../lib/api';
@@ -52,6 +52,34 @@ export function StoriesStrip() {
 
   const stories = data?.stories || [];
   const activeStory = activeIdx !== null ? stories[activeIdx] || null : null;
+
+  const railRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollEdges = useCallback(() => {
+    const el = railRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setCanScrollLeft(el.scrollLeft > 8);
+    setCanScrollRight(maxScroll - el.scrollLeft > 8);
+  }, []);
+
+  useEffect(() => {
+    updateScrollEdges();
+    const el = railRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateScrollEdges);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [stories.length, updateScrollEdges]);
+
+  const scrollRail = (direction: -1 | 1) => {
+    const el = railRef.current;
+    if (!el) return;
+    const distance = Math.max(220, Math.round(el.clientWidth * 0.75));
+    el.scrollBy({ left: direction * distance, behavior: 'smooth' });
+  };
 
   const viewersQuery = useQuery({
     queryKey: ['story-viewers', activeStory?.id],
@@ -121,7 +149,12 @@ export function StoriesStrip() {
 
   return (
     <>
-      <div className="flex gap-2 overflow-x-auto no-scrollbar sm:pb-0.5">
+      <div className="relative">
+        <div
+          ref={railRef}
+          onScroll={updateScrollEdges}
+          className="flex gap-2 overflow-x-auto scroll-smooth no-scrollbar sm:pb-0.5"
+        >
         {/* Create a story split card — exact match for Screenshot 3 */}
         <button
           type="button"
@@ -132,9 +165,9 @@ export function StoriesStrip() {
             }
             setCreateOpen(true);
           }}
-          className="group relative flex h-[188px] w-[108px] shrink-0 flex-col overflow-hidden rounded-xl border border-[#DADDE1] bg-white text-center fb-card-shadow dark:border-[#3E4042] dark:bg-[#242526] sm:h-[200px] sm:w-[116px]"
+          className="group relative flex h-[188px] w-[108px] shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] text-center fb-card-shadow sm:h-[200px] sm:w-[116px]"
         >
-          <div className="h-[68%] w-full overflow-hidden bg-[#E4E6EB] dark:bg-[#3A3B3C]">
+          <div className="h-[68%] w-full overflow-hidden bg-[var(--fb-button)]">
             {user?.avatarUrl ? (
               <img
                 src={user.avatarUrl}
@@ -143,16 +176,16 @@ export function StoriesStrip() {
                 className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
               />
             ) : (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#0866FF] to-[#075CE6] text-2xl font-bold text-white">
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#0A66FF] to-[#0052E0] text-2xl font-bold text-white">
                 {user?.firstName?.[0]?.toUpperCase() || '+'}
               </div>
             )}
           </div>
-          <div className="relative flex flex-1 flex-col items-center justify-end bg-white px-1.5 pb-2 dark:bg-[#242526]">
-            <span className="absolute -top-[18px] flex h-9 w-9 items-center justify-center rounded-full border-[3.5px] border-white bg-[#0866FF] text-white shadow-sm dark:border-[#242526]">
+          <div className="relative flex flex-1 flex-col items-center justify-end bg-[var(--fb-surface)] px-1.5 pb-2">
+            <span className="absolute -top-[18px] flex h-9 w-9 items-center justify-center rounded-full border-[3.5px] border-[var(--fb-surface)] bg-[var(--fb-blue)] text-white shadow-sm">
               <Plus className="h-5 w-5 stroke-[2.8]" />
             </span>
-            <span className="text-[12px] font-semibold leading-tight text-[#050505] dark:text-[#E4E6EB]">
+            <span className="text-[12px] font-semibold leading-tight text-[var(--fb-ink)]">
               Create a story
             </span>
           </div>
@@ -206,6 +239,36 @@ export function StoriesStrip() {
             </span>
           </button>
         ))}
+        </div>
+
+        {/* Desktop < > scroll buttons for Stories strip */}
+        <button
+          type="button"
+          aria-label="Scroll stories left"
+          tabIndex={canScrollLeft ? 0 : -1}
+          onClick={() => scrollRail(-1)}
+          className={`absolute left-2 top-1/2 z-20 hidden h-10 w-10 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#65676B] shadow-md transition-[opacity,transform] duration-200 ease-out hover:bg-[#F5F6F7] hover:text-[#050505] active:[transform:translate3d(0,-50%,0)_scale(0.94)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:border-white/[0.12] dark:bg-[#2F3031] dark:text-[#E4E6EB] dark:hover:bg-[#3E4042] sm:flex ${
+            canScrollLeft
+              ? 'opacity-100 [transform:translate3d(0,-50%,0)_scale(1)]'
+              : 'pointer-events-none opacity-0 [transform:translate3d(0,-50%,0)_scale(0.9)]'
+          }`}
+        >
+          <ChevronLeft className="h-5 w-5 stroke-[2.2]" />
+        </button>
+
+        <button
+          type="button"
+          aria-label="Scroll stories right"
+          tabIndex={canScrollRight ? 0 : -1}
+          onClick={() => scrollRail(1)}
+          className={`absolute right-2 top-1/2 z-20 hidden h-10 w-10 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#65676B] shadow-md transition-[opacity,transform] duration-200 ease-out hover:bg-[#F5F6F7] hover:text-[#050505] active:[transform:translate3d(0,-50%,0)_scale(0.94)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:border-white/[0.12] dark:bg-[#2F3031] dark:text-[#E4E6EB] dark:hover:bg-[#3E4042] sm:flex ${
+            canScrollRight
+              ? 'opacity-100 [transform:translate3d(0,-50%,0)_scale(1)]'
+              : 'pointer-events-none opacity-0 [transform:translate3d(0,-50%,0)_scale(0.9)]'
+          }`}
+        >
+          <ChevronRight className="h-5 w-5 stroke-[2.2]" />
+        </button>
       </div>
 
       {/* Create Story Modal */}

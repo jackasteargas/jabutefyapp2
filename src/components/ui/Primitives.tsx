@@ -33,7 +33,7 @@ export function ReactionBadge({
   size?: 'xs' | 'sm';
 }) {
   const dim = size === 'xs' ? 'h-[18px] w-[18px]' : 'h-5 w-5';
-  const ring = 'ring-2 ring-white dark:ring-[#242526]';
+  const ring = 'ring-2 ring-[var(--fb-surface)]';
 
   if (type === 'like') {
     return (
@@ -128,7 +128,7 @@ export function Avatar({
     <div
       className={cn(
         'relative inline-flex shrink-0 items-center justify-center rounded-full',
-        storyRing && 'p-[3px] ring-[3px] ring-[#0866FF] bg-white dark:bg-[#1C1D1E]',
+        storyRing && 'p-[3px] ring-[3px] ring-[var(--fb-blue)] bg-[var(--fb-surface)]',
         dims,
         className
       )}
@@ -138,10 +138,10 @@ export function Avatar({
           src={src}
           alt={name}
           referrerPolicy="no-referrer"
-          className="h-full w-full rounded-full object-cover bg-[#E4E6EB] dark:bg-[#3A3B3C]"
+          className="h-full w-full rounded-full object-cover bg-[var(--fb-button)]"
         />
       ) : (
-        <div className="flex h-full w-full items-center justify-center rounded-full bg-[#0866FF] font-bold text-white">
+        <div className="flex h-full w-full items-center justify-center rounded-full bg-[var(--fb-blue)] font-bold text-white">
           {initials || 'K'}
         </div>
       )}
@@ -149,7 +149,7 @@ export function Avatar({
         <span
           aria-label="Active now"
           className={cn(
-            'absolute bottom-0 right-0 rounded-full border-white bg-[#31A24C] dark:border-[#242526]',
+            'absolute bottom-0 right-0 rounded-full border-[var(--fb-surface)] bg-[#22C55E]',
             dotDims
           )}
         />
@@ -170,10 +170,10 @@ export function Card({
   return (
     <div
       className={cn(
-        'bg-white fb-card-shadow dark:bg-[#242526]',
+        'bg-[var(--fb-surface)] text-[var(--fb-ink)] fb-card-shadow',
         flushMobile
-          ? 'rounded-none sm:rounded-lg'
-          : 'rounded-lg',
+          ? 'rounded-none sm:rounded-xl'
+          : 'rounded-xl',
         className
       )}
     >
@@ -208,7 +208,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#F0F2F5]/80 p-3 backdrop-blur-[1px] dark:bg-black/70 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--fb-canvas)]/80 p-3 backdrop-blur-[2px] dark:bg-black/75 sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -218,17 +218,17 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'w-full overflow-hidden rounded-lg bg-white shadow-[0_12px_28px_rgba(0,0,0,0.2),0_2px_4px_rgba(0,0,0,0.1)] dark:bg-[#242526] dark:border dark:border-[#3E4042]',
+          'w-full overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] text-[var(--fb-ink)] shadow-[0_12px_28px_rgba(7,19,48,0.22)] dark:shadow-[0_16px_36px_rgba(0,0,0,0.65)]',
           maxWidth
         )}
       >
-        <div className="relative flex items-center justify-center border-b border-[#E4E6EB] px-12 py-3.5 dark:border-[#3E4042]">
-          <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[#050505] dark:text-[#E4E6EB]">{title}</h2>
+        <div className="relative flex items-center justify-center border-b border-[var(--fb-border)] px-12 py-3.5">
+          <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[var(--fb-ink)]">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="absolute right-3 flex h-9 w-9 items-center justify-center rounded-full bg-[#E4E6EB] text-[#606770] transition-colors hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#B0B3B8] dark:hover:bg-[#4E4F50]"
+            className="absolute right-3 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--fb-button)] text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-button-hover)]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -243,30 +243,30 @@ export function PostSkeleton() {
   return (
     <Card flushMobile className="p-4 animate-pulse">
       <div className="flex items-center gap-3">
-        <div className="h-10 w-10 rounded-full bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
+        <div className="h-10 w-10 rounded-full bg-[var(--fb-button)]" />
         <div className="space-y-2 flex-1">
-          <div className="h-3.5 w-36 rounded bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
-          <div className="h-3 w-24 rounded bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
+          <div className="h-3.5 w-36 rounded bg-[var(--fb-button)]" />
+          <div className="h-3 w-24 rounded bg-[var(--fb-button)]" />
         </div>
       </div>
       <div className="mt-4 space-y-2">
-        <div className="h-3.5 w-full rounded bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
-        <div className="h-3.5 w-4/5 rounded bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
+        <div className="h-3.5 w-full rounded bg-[var(--fb-button)]" />
+        <div className="h-3.5 w-4/5 rounded bg-[var(--fb-button)]" />
       </div>
-      <div className="mt-4 h-56 w-full rounded-lg bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
+      <div className="mt-4 h-56 w-full rounded-xl bg-[var(--fb-button)]" />
     </Card>
   );
 }
 
 export function ListRowsSkeleton({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="divide-y divide-[#E4E6EB]/60 dark:divide-[#3E4042] animate-pulse" aria-hidden="true">
+    <div className="divide-y divide-[var(--fb-border)]/70 animate-pulse" aria-hidden="true">
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="flex items-center gap-3 px-4 py-3">
-          <div className="h-11 w-11 shrink-0 rounded-full bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
+          <div className="h-11 w-11 shrink-0 rounded-full bg-[var(--fb-button)]" />
           <div className="flex-1 space-y-2">
-            <div className="h-3.5 w-3/4 rounded bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
-            <div className="h-3 w-1/3 rounded bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
+            <div className="h-3.5 w-3/4 rounded bg-[var(--fb-button)]" />
+            <div className="h-3 w-1/3 rounded bg-[var(--fb-button)]" />
           </div>
         </div>
       ))}
@@ -281,21 +281,21 @@ export function RouteFallback({
 }) {
   if (variant === 'dark') {
     return (
-      <div className="flex h-[calc(100dvh-44px)] w-full items-center justify-center bg-[#0F0F0F] md:h-[calc(100dvh-56px)]">
+      <div className="flex h-[calc(100dvh-44px)] w-full items-center justify-center bg-[#080C16] md:h-[calc(100dvh-56px)]">
         <div className="h-9 w-9 animate-spin rounded-full border-[3px] border-white/20 border-t-white" />
       </div>
     );
   }
   if (variant === 'create') {
     return (
-      <div className="min-h-[100dvh] bg-white p-4 animate-pulse dark:bg-[#242526]">
+      <div className="min-h-[100dvh] bg-[var(--fb-surface)] p-4 animate-pulse">
         <div className="mx-auto max-w-3xl space-y-4">
-          <div className="flex items-center justify-between border-b border-[#E4E6EB] pb-3 dark:border-[#3E4042]">
-            <div className="h-8 w-24 rounded-full bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
-            <div className="h-8 w-20 rounded-full bg-[#0866FF]/25" />
+          <div className="flex items-center justify-between border-b border-[var(--fb-border)] pb-3">
+            <div className="h-8 w-24 rounded-full bg-[var(--fb-button)]" />
+            <div className="h-8 w-20 rounded-full bg-[var(--fb-blue)]/25" />
           </div>
-          <div className="h-10 w-64 rounded-xl bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
-          <div className="h-44 w-full rounded-2xl bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
+          <div className="h-10 w-64 rounded-xl bg-[var(--fb-button)]" />
+          <div className="h-44 w-full rounded-2xl bg-[var(--fb-button)]" />
         </div>
       </div>
     );
@@ -303,11 +303,11 @@ export function RouteFallback({
   if (variant === 'profile') {
     return (
       <Card flushMobile className="overflow-hidden animate-pulse">
-        <div className="h-44 w-full bg-[#E4E6EB] dark:bg-[#3A3B3C] sm:h-60" />
+        <div className="h-44 w-full bg-[var(--fb-button)] sm:h-60" />
         <div className="px-4 pb-5">
-          <div className="-mt-12 h-24 w-24 rounded-full border-4 border-white bg-[#D8DADF] dark:border-[#242526] dark:bg-[#4E4F50]" />
-          <div className="mt-3 h-5 w-44 rounded bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
-          <div className="mt-2 h-3.5 w-28 rounded bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
+          <div className="-mt-12 h-24 w-24 rounded-full border-4 border-[var(--fb-surface)] bg-[var(--fb-button-hover)]" />
+          <div className="mt-3 h-5 w-44 rounded bg-[var(--fb-button)]" />
+          <div className="mt-2 h-3.5 w-28 rounded bg-[var(--fb-button)]" />
         </div>
       </Card>
     );
@@ -316,7 +316,7 @@ export function RouteFallback({
     return (
       <Card flushMobile className="overflow-hidden">
         <div className="px-4 py-3.5 animate-pulse">
-          <div className="h-5 w-36 rounded bg-[#E4E6EB] dark:bg-[#3A3B3C]" />
+          <div className="h-5 w-36 rounded bg-[var(--fb-button)]" />
         </div>
         <ListRowsSkeleton rows={5} />
       </Card>
@@ -547,6 +547,30 @@ export function SocialBookmarkIcon({
       aria-hidden="true"
     >
       <polygon points="19.5 21 12 13.9 4.5 21 4.5 3 19.5 3 19.5 21" />
+    </svg>
+  );
+}
+
+export function WatchVideoIcon({ className = 'h-[22px] w-[22px]' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.95}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2.75" y="4" width="18.5" height="13.2" rx="3" />
+      <path
+        d="M10.1 8.15a.45.45 0 0 1 .69-.38l4.1 2.45a.45.45 0 0 1 0 .77l-4.1 2.45a.45.45 0 0 1-.69-.38V8.15Z"
+        fill="currentColor"
+        stroke="none"
+      />
+      <line x1="12" y1="17.2" x2="12" y2="20" />
+      <line x1="7.5" y1="20" x2="16.5" y2="20" />
     </svg>
   );
 }

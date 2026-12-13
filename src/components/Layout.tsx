@@ -23,7 +23,6 @@ import {
   ShieldCheck,
   Sun,
   Users,
-  Video,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -31,8 +30,8 @@ import { resolveNotificationRoute } from '../lib/notificationRoute';
 import { prefetchRoute } from '../lib/routePrefetch';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useAppStore, type NavSection } from '../store/useAppStore';
-import { KithLogo, KithWordmark } from './AuthGate';
-import { Avatar, ListRowsSkeleton, formatRelativeTime } from './ui/Primitives';
+import { KithWordmark } from './AuthGate';
+import { Avatar, ListRowsSkeleton, WatchVideoIcon, formatRelativeTime } from './ui/Primitives';
 import { FloatingMiniPlayer } from './ui/FloatingMiniPlayer';
 import { LiveToastStack } from './ui/LiveToastStack';
 import { QuickSearchPanel, type QuickSearchHandle } from './ui/QuickSearchPanel';
@@ -100,8 +99,8 @@ export function MobileMenuView() {
       id: 'video',
       label: 'Videos',
       icon: (
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0866FF]/12 text-[#0866FF]">
-          <Video className="h-5 w-5" />
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--fb-blue)]/12 text-[var(--fb-blue)]">
+          <WatchVideoIcon className="h-5 w-5" />
         </span>
       ),
     },
@@ -148,14 +147,14 @@ export function MobileMenuView() {
     <div className="px-3 py-3 sm:px-0">
       {/* Header matching Screenshot 1 right panel */}
       <div className="flex items-center justify-between pb-3">
-        <h1 className="text-[21px] font-bold tracking-[-0.02em] text-[#050505] dark:text-[#E4E6EB]">
+        <h1 className="text-[21px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
           Menu
         </h1>
         <button
           type="button"
           onClick={() => navigate('search', { searchQuery: '' })}
           aria-label="Search"
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E4E6EB] text-[#050505] hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--fb-button)] text-[var(--fb-ink)] hover:bg-[var(--fb-button-hover)]"
         >
           <Search className="h-5 w-5" />
         </button>
@@ -166,19 +165,19 @@ export function MobileMenuView() {
         <button
           type="button"
           onClick={() => navigate('profile', { username: user.username })}
-          className="mb-3.5 flex w-full items-center gap-3 rounded-xl bg-white p-3 text-left fb-card-shadow transition-colors hover:bg-[#F5F6F7] dark:bg-[#242526] dark:hover:bg-[#3A3B3C]"
+          className="mb-3.5 flex w-full items-center gap-3 rounded-xl bg-[var(--fb-surface)] p-3 text-left fb-card-shadow transition-colors hover:bg-[var(--fb-surface-alt)]"
         >
           <Avatar src={user.avatarUrl} name={user.fullName} size="md" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[16px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+            <p className="truncate text-[16px] font-bold text-[var(--fb-ink)]">
               {user.fullName}
             </p>
-            <p className="text-[13px] text-[#65676B] dark:text-[#B0B3B8]">See your profile</p>
+            <p className="text-[13px] text-[var(--fb-ink-muted)]">See your profile</p>
           </div>
         </button>
       )}
 
-      {/* 2-Column Crisp White Shortcut Tile Grid */}
+      {/* 2-Column Shortcut Tile Grid */}
       <div className="grid grid-cols-2 gap-2.5">
         {tiles.map((tile) => (
           <button
@@ -187,15 +186,15 @@ export function MobileMenuView() {
             onPointerEnter={() => prefetchRoute(tile.id, queryClient, { isAuthenticated: Boolean(user) })}
             onTouchStart={() => prefetchRoute(tile.id, queryClient, { isAuthenticated: Boolean(user) })}
             onClick={() => navigate(tile.id)}
-            className="flex flex-col items-start gap-2 rounded-xl bg-white p-3.5 text-left fb-card-shadow transition-[transform,background-color] duration-150 active:scale-[0.97] hover:bg-[#F5F6F7] dark:bg-[#242526] dark:hover:bg-[#3A3B3C]"
+            className="flex flex-col items-start gap-2 rounded-xl bg-[var(--fb-surface)] p-3.5 text-left fb-card-shadow transition-[transform,background-color] duration-150 active:scale-[0.97] hover:bg-[var(--fb-surface-alt)]"
           >
             {tile.icon}
             <div>
-              <p className="text-[14px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+              <p className="text-[14px] font-semibold text-[var(--fb-ink)]">
                 {tile.label}
               </p>
               {tile.subtitle && (
-                <p className="text-[12px] text-[#65676B] dark:text-[#B0B3B8]">{tile.subtitle}</p>
+                <p className="text-[12px] text-[var(--fb-ink-muted)]">{tile.subtitle}</p>
               )}
             </div>
           </button>
@@ -205,12 +204,12 @@ export function MobileMenuView() {
           <button
             type="button"
             onClick={() => navigate('admin')}
-            className="flex flex-col items-start gap-2 rounded-xl bg-white p-3.5 text-left fb-card-shadow transition-colors hover:bg-[#F5F6F7] dark:bg-[#242526] dark:hover:bg-[#3A3B3C]"
+            className="flex flex-col items-start gap-2 rounded-xl bg-[var(--fb-surface)] p-3.5 text-left fb-card-shadow transition-colors hover:bg-[var(--fb-surface-alt)]"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0866FF]/12 text-[#0866FF]">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--fb-blue)]/12 text-[var(--fb-blue)]">
               <ShieldCheck className="h-5 w-5" />
             </span>
-            <p className="text-[14px] font-semibold text-[#0866FF] dark:text-[#5AA7FF]">
+            <p className="text-[14px] font-semibold text-[var(--fb-blue)]">
               Admin Panel
             </p>
           </button>
@@ -218,30 +217,30 @@ export function MobileMenuView() {
       </div>
 
       {/* Settings, Appearance & Log Out */}
-      <div className="mt-4 space-y-2 border-t border-[#CED0D4] pt-3 dark:border-[#3E4042]">
+      <div className="mt-4 space-y-2 border-t border-[var(--fb-border)] pt-3">
         <button
           type="button"
           onClick={() => navigate('settings')}
-          className="flex w-full items-center gap-3 rounded-xl bg-white px-3.5 py-3 text-left text-[15px] font-semibold text-[#050505] fb-card-shadow dark:bg-[#242526] dark:text-[#E4E6EB]"
+          className="flex w-full items-center gap-3 rounded-xl bg-[var(--fb-surface)] px-3.5 py-3 text-left text-[15px] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
         >
-          <Settings className="h-5 w-5 text-[#65676B] dark:text-[#B0B3B8]" />
+          <Settings className="h-5 w-5 text-[var(--fb-ink-muted)]" />
           <span>Settings &amp; privacy</span>
         </button>
 
         <button
           type="button"
           onClick={toggleDarkMode}
-          className="flex w-full items-center justify-between rounded-xl bg-white px-3.5 py-3 text-left text-[15px] font-semibold text-[#050505] fb-card-shadow dark:bg-[#242526] dark:text-[#E4E6EB]"
+          className="flex w-full items-center justify-between rounded-xl bg-[var(--fb-surface)] px-3.5 py-3 text-left text-[15px] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
         >
           <span className="flex items-center gap-3">
             {darkMode ? (
               <Sun className="h-5 w-5 text-[#F7B125]" />
             ) : (
-              <Moon className="h-5 w-5 text-[#65676B]" />
+              <Moon className="h-5 w-5 text-[var(--fb-ink-muted)]" />
             )}
             <span>{darkMode ? 'Light mode' : 'Dark mode'}</span>
           </span>
-          <span className="text-xs font-medium text-[#65676B] dark:text-[#B0B3B8]">
+          <span className="text-xs font-medium text-[var(--fb-ink-muted)]">
             {darkMode ? 'On' : 'Off'}
           </span>
         </button>
@@ -250,7 +249,7 @@ export function MobileMenuView() {
           <button
             type="button"
             onClick={handleSignOut}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[#E4E6EB] py-2.5 text-[15px] font-semibold text-[#050505] transition-colors hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]"
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--fb-button)] py-2.5 text-[15px] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
           >
             <LogOut className="h-4 w-4" />
             <span>Log out</span>
@@ -307,16 +306,16 @@ export function MobileNotificationsView() {
   const unread = notificationsQuery.data?.unreadCount || 0;
 
   return (
-    <div className="min-h-[60vh] bg-white fb-card-shadow dark:bg-[#242526] sm:rounded-lg">
+    <div className="min-h-[60vh] bg-[var(--fb-surface)] fb-card-shadow sm:rounded-xl">
       <div className="flex items-center justify-between px-4 py-3.5">
-        <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[#050505] dark:text-[#E4E6EB]">
+        <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
           Notifications
         </h1>
         {unread > 0 && (
           <button
             type="button"
             onClick={() => markAllReadMutation.mutate()}
-            className="text-[13px] font-semibold text-[#0866FF] hover:underline dark:text-[#5AA7FF]"
+            className="text-[13px] font-semibold text-[var(--fb-blue)] hover:underline"
           >
             Mark all as read
           </button>
@@ -326,11 +325,11 @@ export function MobileNotificationsView() {
       {notificationsQuery.isLoading ? (
         <ListRowsSkeleton rows={6} />
       ) : items.length === 0 ? (
-        <p className="px-4 py-12 text-center text-sm text-[#65676B] dark:text-[#B0B3B8]">
+        <p className="px-4 py-12 text-center text-sm text-[var(--fb-ink-muted)]">
           No notifications yet. You&apos;re all caught up.
         </p>
       ) : (
-        <div className="divide-y divide-[#E4E6EB]/60 dark:divide-[#3E4042]">
+        <div className="divide-y divide-[var(--fb-border)]/70">
           {items.map((n) => (
             <button
               key={n.id}
@@ -340,8 +339,8 @@ export function MobileNotificationsView() {
                 const target = resolveNotificationRoute(n);
                 navigate(target.nav, target.opts);
               }}
-              className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C] ${
-                !n.isRead ? 'bg-[#EBF5FF] dark:bg-[#263951]/50' : ''
+              className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--fb-surface-alt)] ${
+                !n.isRead ? 'bg-[var(--fb-blue-soft)]/70' : ''
               }`}
             >
               <Avatar
@@ -350,20 +349,18 @@ export function MobileNotificationsView() {
                 size="lg"
               />
               <div className="min-w-0 flex-1">
-                <p className="text-[14px] leading-snug text-[#050505] dark:text-[#E4E6EB]">
+                <p className="text-[14px] leading-snug text-[var(--fb-ink)]">
                   {n.message}
                 </p>
                 <p
                   className={`mt-0.5 text-[12px] font-medium ${
-                    !n.isRead
-                      ? 'text-[#0866FF] dark:text-[#5AA7FF]'
-                      : 'text-[#65676B] dark:text-[#B0B3B8]'
+                    !n.isRead ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
                   }`}
                 >
                   {formatRelativeTime(n.createdAt)}
                 </p>
               </div>
-              {!n.isRead && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#0866FF]" />}
+              {!n.isRead && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--fb-blue)]" />}
             </button>
           ))}
         </div>
@@ -392,7 +389,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [searchInput, setSearchInput] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [mobileHeaderHidden, setMobileHeaderHidden] = useState(false);
   const [seeMore, setSeeMore] = useState(false);
   const [leftNavExpanded, setLeftNavExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -401,14 +397,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const desktopSearchRef = useRef<QuickSearchHandle | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [mobileBottomNavHidden, setMobileBottomNavHidden] = useState(false);
-  const lastScrollYRef = useRef(0);
-  const headerHiddenRef = useRef(false);
-  const scrollRafRef = useRef<number | null>(null);
-  const videoScrollAnchorRef = useRef(0);
-  const videoLastYRef = useRef(0);
-  const bottomNavHiddenRef = useRef(false);
-  const bottomNavLastToggleRef = useRef(0);
-  const videoScrollRafRef = useRef<number | null>(null);
+  const bottomNavLastYRef = useRef(0);
+  const bottomNavFadeTimerRef = useRef<number | null>(null);
   const showRightSidebar =
     isLargeDesktop &&
     activeNav !== 'video' &&
@@ -552,7 +542,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   }> = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'reels', label: 'Reels', icon: Clapperboard },
-    { id: 'video', label: 'Videos', icon: Video },
+    { id: 'video', label: 'Videos', icon: WatchVideoIcon },
     { id: 'groups', label: 'Groups', icon: Users },
   ];
 
@@ -564,7 +554,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     bg?: string;
   }> = [
     { id: 'reels', label: 'Reels', icon: Clapperboard, color: 'text-[#F43F5E]' },
-    { id: 'video', label: 'Videos', icon: Video, color: 'text-[#0866FF]' },
+    { id: 'video', label: 'Videos', icon: WatchVideoIcon, color: 'text-[var(--fb-blue)]' },
     { id: 'memories', label: 'Memories', icon: Clock, color: 'text-[#1877F2]' },
     { id: 'saved', label: 'Saved', icon: Bookmark, color: 'text-[#A033FF]' },
     { id: 'groups', label: 'Groups', icon: Users, color: 'text-white', bg: 'bg-[#1877F2] rounded-full p-1' },
@@ -589,8 +579,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const handleHomeNavClick = () => {
     setMobileSearchOpen(false);
     if (activeNav === 'home') {
-      headerHiddenRef.current = false;
-      setMobileHeaderHidden(false);
       triggerHomeTap();
     } else {
       navigate('home');
@@ -603,67 +591,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
       isAuthenticated: Boolean(user),
     });
   };
-
-  // Auto-hide the fixed mobile top bar while scrolling down; reveal immediately on upward scroll
-  useEffect(() => {
-    headerHiddenRef.current = false;
-    setMobileHeaderHidden(false);
-    lastScrollYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
-
-    if (
-      mobileSearchOpen ||
-      activeNav === 'video' ||
-      activeNav === 'reels' ||
-      activeNav === 'create' ||
-      activeNav === 'admin'
-    ) {
-      return;
-    }
-
-    const onScroll = () => {
-      if (scrollRafRef.current !== null) return;
-      scrollRafRef.current = window.requestAnimationFrame(() => {
-        scrollRafRef.current = null;
-        if (window.innerWidth >= 768) {
-          if (headerHiddenRef.current) {
-            headerHiddenRef.current = false;
-            setMobileHeaderHidden(false);
-          }
-          return;
-        }
-        const y = Math.max(0, window.scrollY);
-        const delta = y - lastScrollYRef.current;
-        if (y < 24) {
-          if (headerHiddenRef.current) {
-            headerHiddenRef.current = false;
-            setMobileHeaderHidden(false);
-          }
-          lastScrollYRef.current = y;
-        } else if (delta > 10 && y > 56) {
-          if (!headerHiddenRef.current) {
-            headerHiddenRef.current = true;
-            setMobileHeaderHidden(true);
-          }
-          lastScrollYRef.current = y;
-        } else if (delta < -6) {
-          if (headerHiddenRef.current) {
-            headerHiddenRef.current = false;
-            setMobileHeaderHidden(false);
-          }
-          lastScrollYRef.current = y;
-        }
-      });
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      if (scrollRafRef.current !== null) {
-        window.cancelAnimationFrame(scrollRafRef.current);
-        scrollRafRef.current = null;
-      }
-    };
-  }, [activeNav, mobileSearchOpen]);
 
   // Prevent background page scroll and support Escape dismissal while the mobile search sheet is open
   useEffect(() => {
@@ -696,89 +623,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const isDashboard = activeNav === 'admin';
   const isOwnProfile =
     activeNav === 'profile' && (!profileUsername || profileUsername === user?.username);
-  // Smoothly fade out mobile bottom nav when scrolling down in Videos; fade back in on scroll up
-  useEffect(() => {
-    bottomNavHiddenRef.current = false;
-    bottomNavLastToggleRef.current = 0;
-    setMobileBottomNavHidden(false);
-    const readClampedY = () => {
-      const raw = window.scrollY || document.documentElement.scrollTop || 0;
-      const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      return { y: Math.min(max, Math.max(0, raw)), max };
-    };
-    const initial = typeof window !== 'undefined' ? readClampedY().y : 0;
-    videoScrollAnchorRef.current = initial;
-    videoLastYRef.current = initial;
-
-    if (activeNav !== 'video' || isWatchPlayerOpen) {
-      return;
-    }
-
-    const setHidden = (next: boolean, y: number, now: number) => {
-      bottomNavHiddenRef.current = next;
-      bottomNavLastToggleRef.current = now;
-      videoScrollAnchorRef.current = y;
-      setMobileBottomNavHidden(next);
-    };
-
-    const onScroll = () => {
-      if (videoScrollRafRef.current !== null) return;
-      videoScrollRafRef.current = window.requestAnimationFrame(() => {
-        videoScrollRafRef.current = null;
-        if (window.innerWidth >= 768) {
-          if (bottomNavHiddenRef.current) {
-            setHidden(false, 0, performance.now());
-          }
-          return;
-        }
-        const { y, max } = readClampedY();
-        const step = y - videoLastYRef.current;
-        if (step === 0) return;
-
-        // Reset direction anchor whenever scroll direction reverses
-        if (
-          (step > 0 && videoLastYRef.current < videoScrollAnchorRef.current) ||
-          (step < 0 && videoLastYRef.current > videoScrollAnchorRef.current)
-        ) {
-          videoScrollAnchorRef.current = videoLastYRef.current;
-        }
-        const travel = y - videoScrollAnchorRef.current;
-        videoLastYRef.current = y;
-        const now = performance.now();
-
-        if (y <= 20) {
-          if (bottomNavHiddenRef.current) {
-            setHidden(false, y, now);
-          }
-          return;
-        }
-
-        if (now - bottomNavLastToggleRef.current < 120) {
-          return;
-        }
-
-        if (travel > 16 && y > 36) {
-          if (!bottomNavHiddenRef.current) {
-            setHidden(true, y, now);
-          }
-        } else if (travel < -12 && y < max - 4) {
-          if (bottomNavHiddenRef.current) {
-            setHidden(false, y, now);
-          }
-        }
-      });
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      if (videoScrollRafRef.current !== null) {
-        window.cancelAnimationFrame(videoScrollRafRef.current);
-        videoScrollRafRef.current = null;
-      }
-    };
-  }, [activeNav, isWatchPlayerOpen]);
-
   const showMobileBottomNav =
     !isDashboard &&
     !isCreate &&
@@ -787,6 +631,67 @@ export function Layout({ children }: { children: React.ReactNode }) {
       activeNav === 'video' ||
       activeNav === 'notifications' ||
       isOwnProfile);
+
+  // Fade out mobile bottom navigation after 2.5s of idle/downward reading; reveal on touch or scroll up
+  useEffect(() => {
+    if (bottomNavFadeTimerRef.current !== null) {
+      window.clearTimeout(bottomNavFadeTimerRef.current);
+      bottomNavFadeTimerRef.current = null;
+    }
+
+    if (!showMobileBottomNav || mobileSearchOpen) {
+      setMobileBottomNavHidden(false);
+      return;
+    }
+
+    bottomNavLastYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
+
+    const scheduleFadeOut = () => {
+      if (bottomNavFadeTimerRef.current !== null) {
+        window.clearTimeout(bottomNavFadeTimerRef.current);
+      }
+      bottomNavFadeTimerRef.current = window.setTimeout(() => {
+        bottomNavFadeTimerRef.current = null;
+        if (window.innerWidth < 768) {
+          setMobileBottomNavHidden(true);
+        }
+      }, 2500);
+    };
+
+    const revealAndReset = () => {
+      setMobileBottomNavHidden(false);
+      scheduleFadeOut();
+    };
+
+    const onScroll = () => {
+      if (window.innerWidth >= 768) {
+        setMobileBottomNavHidden(false);
+        return;
+      }
+      const y = Math.max(0, window.scrollY);
+      const delta = y - bottomNavLastYRef.current;
+      bottomNavLastYRef.current = y;
+      if (y <= 16 || delta < -4) {
+        revealAndReset();
+      }
+    };
+
+    revealAndReset();
+
+    window.addEventListener('touchstart', revealAndReset, { passive: true });
+    window.addEventListener('pointerdown', revealAndReset, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
+
+    return () => {
+      window.removeEventListener('touchstart', revealAndReset);
+      window.removeEventListener('pointerdown', revealAndReset);
+      window.removeEventListener('scroll', onScroll);
+      if (bottomNavFadeTimerRef.current !== null) {
+        window.clearTimeout(bottomNavFadeTimerRef.current);
+        bottomNavFadeTimerRef.current = null;
+      }
+    };
+  }, [activeNav, showMobileBottomNav, mobileSearchOpen]);
 
   // Horizontal swipe gesture on mobile to jump between bottom navigation tabs
   const swipeOrder: NavSection[] = ['home', 'reels', 'video', 'notifications', 'profile'];
@@ -861,20 +766,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <div
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="min-h-[100dvh] w-full bg-[#F0F2F5] text-[#050505] dark:bg-[#18191A] dark:text-[#E4E6EB]"
+      className="min-h-[100dvh] w-full bg-[var(--fb-canvas)] text-[var(--fb-ink)]"
     >
-      {/* MOBILE TOP BAR — Full-bleed edge-to-edge header covering top safe-area with smooth scroll auto-hide */}
+      {/* MOBILE TOP BAR — Permanently fixed at top */}
       {!isReels && !isCreate && !isDashboard && (
         <>
           <header
-            style={{
-              transform:
-                mobileHeaderHidden && !mobileSearchOpen
-                  ? 'translate3d(0, -100%, 0)'
-                  : 'translate3d(0, 0, 0)',
-              transition: 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
-            }}
-            className="fixed left-0 right-0 top-0 z-40 w-full border-b border-black/[0.06] bg-white/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md will-change-transform dark:border-white/[0.08] dark:bg-[#242526]/95 md:hidden"
+            className="fixed left-0 right-0 top-0 z-40 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md fb-header-shadow md:hidden"
           >
             <div className="flex h-[44px] w-full items-center justify-between px-3">
               {mobileSearchOpen ? (
@@ -886,7 +784,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   className="flex w-full items-center gap-2"
                 >
                   <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#65676B] dark:text-[#B0B3B8]" />
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--fb-ink-muted)]" />
                     <input
                       ref={mobileSearchInputRef}
                       type="search"
@@ -895,7 +793,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       onChange={(e) => setSearchInput(e.target.value)}
                       placeholder="Search jabutefy"
                       aria-label="Search jabutefy"
-                      className="w-full rounded-full bg-[#F0F2F5] py-1.5 pl-9 pr-8 text-[15px] text-[#050505] placeholder:text-[#65676B] focus:outline-none dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8]"
+                      className="w-full rounded-full bg-[var(--fb-surface-alt)] py-1.5 pl-9 pr-8 text-[15px] text-[var(--fb-ink)] placeholder:text-[var(--fb-ink-muted)] focus:outline-none"
                     />
                     {searchInput.length > 0 && (
                       <button
@@ -905,7 +803,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           mobileSearchInputRef.current?.focus();
                         }}
                         aria-label="Clear search"
-                        className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-[#CED0D4] text-[#050505] dark:bg-[#4E4F50] dark:text-[#E4E6EB]"
+                        className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--fb-button)] text-[var(--fb-ink)]"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -914,7 +812,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={() => setMobileSearchOpen(false)}
-                    className="flex h-[44px] shrink-0 items-center px-1.5 text-[14px] font-semibold text-[#0866FF] active:opacity-70 dark:text-[#5AA7FF]"
+                    className="flex h-[44px] shrink-0 items-center px-1.5 text-[14px] font-semibold text-[var(--fb-blue)] active:opacity-70"
                   >
                     Cancel
                   </button>
@@ -929,8 +827,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       aria-expanded={activeNav === 'menu'}
                       className={`flex h-10 w-10 items-center justify-center rounded-full transition-[transform,background-color] duration-150 active:scale-95 ${
                         activeNav === 'menu'
-                          ? 'bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]'
-                          : 'text-[#050505] hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]'
+                          ? 'bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]'
+                          : 'text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]'
                       }`}
                     >
                       <Menu className="h-[22px] w-[22px] stroke-[2.2]" />
@@ -941,7 +839,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       aria-label="jabutefy Home"
                       className="flex items-center transition-transform active:scale-[0.97]"
                     >
-                      <KithWordmark className="text-[23px]" />
+                      <KithWordmark className="h-[34px]" />
                     </button>
                   </div>
 
@@ -952,7 +850,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       onTouchStart={() => warmRoute('create')}
                       onClick={() => openCreate({ mode: 'post' })}
                       aria-label="Create post"
-                      className="flex h-10 w-10 items-center justify-center rounded-full text-[#050505] transition-[transform,background-color] duration-150 active:scale-95 hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                      className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--fb-ink)] transition-[transform,background-color] duration-150 active:scale-95 hover:bg-[var(--fb-surface-alt)]"
                     >
                       <span className="flex h-[22px] w-[22px] items-center justify-center rounded-[6px] border-[1.9px] border-current">
                         <Plus className="h-3.5 w-3.5 stroke-[2.6]" />
@@ -967,7 +865,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         setMobileSearchOpen(true);
                       }}
                       aria-label="Search"
-                      className="flex h-10 w-10 items-center justify-center rounded-full text-[#050505] transition-[transform,background-color] duration-150 active:scale-95 hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                      className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--fb-ink)] transition-[transform,background-color] duration-150 active:scale-95 hover:bg-[var(--fb-surface-alt)]"
                     >
                       <Search className="h-[21px] w-[21px] stroke-[2.2]" />
                     </button>
@@ -977,7 +875,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       onTouchStart={() => warmRoute('messages')}
                       onClick={() => navigate('messages')}
                       aria-label="Messages"
-                      className="relative flex h-10 w-10 items-center justify-center rounded-full text-[#050505] transition-[transform,background-color] duration-150 active:scale-95 hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                      className="relative flex h-10 w-10 items-center justify-center rounded-full text-[var(--fb-ink)] transition-[transform,background-color] duration-150 active:scale-95 hover:bg-[var(--fb-surface-alt)]"
                     >
                       <MessengerBoltIcon className="h-[22px] w-[22px]" />
                       {unreadMsgs > 0 && (
@@ -999,7 +897,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               aria-modal="true"
               aria-label="Search jabutefy"
               data-no-swipe="true"
-              className="animate-search-sheet fixed inset-x-0 bottom-0 top-[calc(44px+env(safe-area-inset-top,0px))] z-50 overflow-y-auto bg-white pb-[env(safe-area-inset-bottom,16px)] dark:bg-[#242526] md:hidden"
+              className="animate-search-sheet fixed inset-x-0 bottom-0 top-[calc(44px+env(safe-area-inset-top,0px))] z-50 overflow-y-auto bg-[var(--fb-surface)] pb-[env(safe-area-inset-bottom,16px)] md:hidden"
             >
               <QuickSearchPanel
                 query={searchInput}
@@ -1021,10 +919,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
       )}
 
       {/* DESKTOP TOP STICKY BAR — Full-width 3-zone bar */}
-      <header className="fixed left-0 right-0 top-0 z-40 hidden h-14 w-full bg-white px-4 fb-header-shadow dark:border-b dark:border-[#3E4042] dark:bg-[#242526] md:block">
+      <header className="fixed left-0 right-0 top-0 z-40 hidden h-14 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-4 fb-header-shadow md:block">
         <div className="flex h-full w-full items-center justify-between gap-4">
-          {/* LEFT: Sidebar Toggle + Circular Logo & Search Pill */}
-          <div className="flex w-[280px] shrink-0 items-center gap-2 lg:w-[320px]">
+          {/* LEFT: Sidebar Toggle + Wordmark Logo & Search Pill */}
+          <div className="flex w-[320px] shrink-0 items-center gap-2 lg:w-[370px] xl:w-[400px]">
             <button
               type="button"
               onClick={() => setLeftNavExpanded((v) => !v)}
@@ -1040,9 +938,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={handleHomeNavClick}
               aria-label="jabutefy Home"
-              className="shrink-0 transition-transform active:scale-95"
+              className="flex shrink-0 items-center transition-transform active:scale-95"
             >
-              <KithLogo size={38} />
+              <KithWordmark className="h-[34px] lg:h-[38px]" />
             </button>
 
             <div className="relative flex-1">
@@ -1187,8 +1085,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <LayoutGrid className="h-5 w-5" />
               </button>
               {menuOpen && (
-                <div className="animate-popover-in absolute right-0 top-12 z-50 w-80 rounded-xl bg-[#F0F2F5] p-3 shadow-[0_12px_28px_rgba(0,0,0,0.2)] dark:border dark:border-[#3E4042] dark:bg-[#1C1D1E]">
-                  <p className="mb-2.5 px-1 text-[18px] font-bold tracking-[-0.015em] text-[#050505] dark:text-[#E4E6EB]">
+                <div className="animate-popover-in absolute right-0 top-12 z-50 w-80 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-canvas)] p-3 shadow-[0_12px_28px_rgba(7,19,48,0.22)] dark:shadow-[0_16px_36px_rgba(0,0,0,0.65)]">
+                  <p className="mb-2.5 px-1 text-[18px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
                     Menu
                   </p>
                   <div className="grid grid-cols-2 gap-2">
@@ -1202,7 +1100,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                             navigate(item.id);
                             setMenuOpen(false);
                           }}
-                          className="flex flex-col items-start gap-1.5 rounded-lg bg-white p-3 text-left text-[13px] font-semibold text-[#050505] fb-card-shadow hover:bg-[#F5F6F7] dark:bg-[#242526] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                          className="flex flex-col items-start gap-1.5 rounded-lg bg-[var(--fb-surface)] p-3 text-left text-[13px] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
                         >
                           <Icon className={`h-5 w-5 ${item.color} ${item.bg || ''}`} />
                           <span>{item.label}</span>
@@ -1260,9 +1158,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </button>
 
               {notifOpen && (
-                <div className="animate-popover-in absolute right-0 top-12 z-50 w-[360px] rounded-xl bg-white shadow-[0_12px_28px_rgba(0,0,0,0.2)] dark:border dark:border-[#3E4042] dark:bg-[#242526]">
+                <div className="animate-popover-in absolute right-0 top-12 z-50 w-[360px] rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-[0_12px_28px_rgba(7,19,48,0.22)] dark:shadow-[0_16px_36px_rgba(0,0,0,0.65)]">
                   <div className="flex items-center justify-between px-4 py-3">
-                    <span className="text-[18px] font-bold tracking-[-0.015em] text-[#050505] dark:text-[#E4E6EB]">
+                    <span className="text-[18px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
                       Notifications
                     </span>
                     {unreadNotifs > 0 && (
@@ -1342,19 +1240,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 </button>
 
                 {accountOpen && (
-                  <div className="animate-popover-in absolute right-0 top-12 z-50 w-80 rounded-xl bg-white p-3 shadow-[0_12px_28px_rgba(0,0,0,0.2)] dark:border dark:border-[#3E4042] dark:bg-[#242526]">
-                    <div className="mb-2 rounded-lg p-1 shadow-[0_2px_12px_rgba(0,0,0,0.12)] dark:bg-[#2B2C2E]">
+                  <div className="animate-popover-in absolute right-0 top-12 z-50 w-80 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3 shadow-[0_12px_28px_rgba(7,19,48,0.22)] dark:shadow-[0_16px_36px_rgba(0,0,0,0.65)]">
+                    <div className="mb-2 rounded-lg bg-[var(--fb-surface-alt)] p-1">
                       <button
                         type="button"
                         onClick={() => {
                           navigate('profile', { username: user.username });
                           setAccountOpen(false);
                         }}
-                        className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
+                        className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-[var(--fb-button)]"
                       >
                         <Avatar src={user.avatarUrl} name={user.fullName} size="md" />
                         <div className="min-w-0">
-                          <p className="truncate text-[16px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+                          <p className="truncate text-[16px] font-bold text-[var(--fb-ink)]">
                             {user.fullName}
                           </p>
                           <p className="text-[13px] text-[#0866FF] dark:text-[#5AA7FF]">
@@ -1747,15 +1645,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION — Hidden on Reels, secondary pages & Watch player; scroll-fades on Videos */}
+      {/* MOBILE BOTTOM NAVIGATION — Fades out smoothly after 2.5s; returns on touch or scroll up */}
       {showMobileBottomNav && (
       <nav
         aria-label="Mobile navigation"
         aria-hidden={mobileBottomNavHidden}
-        className={`fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 bg-white/95 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-2px_10px_rgba(0,0,0,0.04)] backdrop-blur-md transition-[opacity,transform] will-change-[opacity,transform] motion-reduce:transition-none dark:bg-[#242526]/95 dark:shadow-[0_-2px_12px_rgba(0,0,0,0.28)] md:hidden ${
+        className={`fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-[var(--fb-border)]/70 bg-[var(--fb-surface)]/95 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-2px_10px_rgba(15,36,74,0.06)] backdrop-blur-md transition-[opacity,transform] will-change-[opacity,transform] motion-reduce:transition-none dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)] md:hidden ${
           mobileBottomNavHidden
-            ? 'pointer-events-none opacity-0 [transform:translate3d(0,18px,0)_scale(0.98)] duration-[300ms] ease-[cubic-bezier(0.32,0,0.2,1)]'
-            : 'pointer-events-auto opacity-100 [transform:translate3d(0,0,0)_scale(1)] duration-[400ms] ease-[cubic-bezier(0.16,1,0.3,1)]'
+            ? 'pointer-events-none opacity-0 [transform:translate3d(0,12px,0)] duration-[480ms] ease-out'
+            : 'pointer-events-auto opacity-100 [transform:translate3d(0,0,0)] duration-[240ms] ease-out'
         }`}
       >
         {[
@@ -1769,20 +1667,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
             id: 'reels' as NavSection,
             label: 'Reels',
             icon: Clapperboard,
-            enterDelay: 'delay-[24ms]',
+            enterDelay: 'delay-[20ms]',
           },
           {
             id: 'video' as NavSection,
             label: 'Videos',
-            icon: Video,
-            enterDelay: 'delay-[48ms]',
+            icon: WatchVideoIcon,
+            enterDelay: 'delay-[40ms]',
           },
           {
             id: 'notifications' as NavSection,
             label: 'Notifications',
             icon: Bell,
             badge: unreadNotifs,
-            enterDelay: 'delay-[72ms]',
+            enterDelay: 'delay-[60ms]',
           },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -1802,15 +1700,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <span
                 className={`relative flex items-center justify-center rounded-full px-3.5 py-1 transition-[opacity,transform,background-color] will-change-[opacity,transform] motion-reduce:transition-none ${
                   mobileBottomNavHidden
-                    ? 'delay-0 duration-[220ms] ease-[cubic-bezier(0.32,0,0.2,1)] opacity-0 [transform:translate3d(0,7px,0)_scale(0.92)]'
-                    : `${tab.enterDelay} duration-[360ms] ease-[cubic-bezier(0.16,1,0.3,1)] opacity-100 [transform:translate3d(0,0,0)_scale(1)]`
-                } ${isActive ? 'bg-[#F0F2F5] dark:bg-[#3A3B3C]' : ''}`}
+                    ? 'delay-0 duration-[320ms] ease-out opacity-0 [transform:translate3d(0,6px,0)]'
+                    : `${tab.enterDelay} duration-[240ms] ease-out opacity-100 [transform:translate3d(0,0,0)]`
+                } ${isActive ? 'bg-[var(--fb-blue-soft)]' : ''}`}
               >
                 <Icon
                   className={`h-[22px] w-[22px] ${
                     isActive
-                      ? 'stroke-[2.3] text-[#050505] dark:text-[#E4E6EB]'
-                      : 'stroke-[1.9] text-[#65676B] dark:text-[#B0B3B8]'
+                      ? 'stroke-[2.2] text-[var(--fb-blue)]'
+                      : 'stroke-[1.9] text-[var(--fb-ink-muted)]'
                   }`}
                 />
                 {tab.badge && tab.badge > 0 ? (
@@ -1838,15 +1736,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <span
             className={`flex items-center justify-center rounded-full px-3 py-0.5 transition-[opacity,transform,background-color] will-change-[opacity,transform] motion-reduce:transition-none ${
               mobileBottomNavHidden
-                ? 'delay-0 duration-[220ms] ease-[cubic-bezier(0.32,0,0.2,1)] opacity-0 [transform:translate3d(0,7px,0)_scale(0.92)]'
-                : 'delay-[96ms] duration-[360ms] ease-[cubic-bezier(0.16,1,0.3,1)] opacity-100 [transform:translate3d(0,0,0)_scale(1)]'
-            } ${activeNav === 'profile' ? 'bg-[#F0F2F5] dark:bg-[#3A3B3C]' : ''}`}
+                ? 'delay-0 duration-[320ms] ease-out opacity-0 [transform:translate3d(0,6px,0)]'
+                : 'delay-[80ms] duration-[240ms] ease-out opacity-100 [transform:translate3d(0,0,0)]'
+            } ${activeNav === 'profile' ? 'bg-[var(--fb-blue-soft)]' : ''}`}
           >
             <span
               className={`rounded-full ${
                 activeNav === 'profile'
-                  ? 'ring-2 ring-[#050505] dark:ring-[#E4E6EB]'
-                  : 'ring-[1.5px] ring-[#CED0D4] dark:ring-[#3E4042]'
+                  ? 'ring-2 ring-[var(--fb-blue)]'
+                  : 'ring-[1.5px] ring-[var(--fb-border)]'
               }`}
             >
               <Avatar

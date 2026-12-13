@@ -30,35 +30,28 @@ const registerSchema = z.object({
 type LoginForm = z.infer<typeof loginSchema>;
 type RegisterForm = z.infer<typeof registerSchema>;
 
-export function KithLogo({ size = 40 }: { size?: number }) {
+export const JABUTEFY_WORDMARK_SRC = '/assets/aistudio/Glossy_Cyan_Jabutefy_Wordmark_a753788c.png';
+
+export function KithLogo({ size = 38, className = '' }: { size?: number; className?: string }) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 40 40"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      <circle cx="20" cy="20" r="20" fill="#0866FF" />
-      <path
-        d="M24.2 10.5V22.8C24.2 26.8 21.4 29.5 17.6 29.5C15.1 29.5 13.1 28.3 12 26.5"
-        stroke="white"
-        strokeWidth="4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <img
+      src={JABUTEFY_WORDMARK_SRC}
+      alt="Jabutefy"
+      draggable={false}
+      style={{ height: size }}
+      className={`block w-auto shrink-0 select-none object-contain ${className}`}
+    />
   );
 }
 
 export function KithWordmark({ className = '' }: { className?: string }) {
   return (
-    <span
-      className={`font-bold lowercase tracking-[-0.035em] text-[#0866FF] select-none leading-none ${className}`}
-    >
-      jabutefy
-    </span>
+    <img
+      src={JABUTEFY_WORDMARK_SRC}
+      alt="Jabutefy"
+      draggable={false}
+      className={`block w-auto shrink-0 select-none object-contain ${className}`}
+    />
   );
 }
 
@@ -186,13 +179,13 @@ export function AuthGate({
       className={
         isModal
           ? 'fixed inset-0 z-[100] flex min-h-screen items-center justify-center overflow-y-auto bg-black/55 px-4 py-8 backdrop-blur-[2px]'
-          : 'min-h-screen bg-[#F0F2F5] dark:bg-[#18191A] flex flex-col justify-center px-4 py-10'
+          : 'min-h-screen bg-[var(--fb-canvas)] flex flex-col justify-center px-4 py-10'
       }
     >
       <div
         className={
           isModal
-            ? 'relative mx-auto w-full max-w-[920px] rounded-2xl bg-[#F0F2F5] p-6 shadow-2xl dark:border dark:border-[#3E4042] dark:bg-[#18191A] sm:p-8'
+            ? 'relative mx-auto w-full max-w-[920px] rounded-2xl border border-[var(--fb-border)] bg-[var(--fb-canvas)] p-6 shadow-2xl sm:p-8'
             : 'mx-auto w-full max-w-[980px]'
         }
       >
@@ -214,9 +207,8 @@ export function AuthGate({
         <div className="flex flex-col items-center justify-between gap-10 lg:flex-row lg:items-center lg:gap-12">
           {/* Left Classic Brand Showcase */}
           <div className="w-full max-w-[500px] text-center lg:text-left">
-            <div className="inline-flex items-center gap-3 lg:flex">
-              <KithLogo size={46} />
-              <KithWordmark className="text-[52px] sm:text-[60px]" />
+            <div className="inline-flex items-center justify-center lg:justify-start">
+              <KithWordmark className="h-[68px] sm:h-[82px]" />
             </div>
             <h1
               className="mt-3 text-[22px] font-normal leading-[1.3] text-[#1C1E21] dark:text-[#E4E6EB] sm:text-[26px]"
@@ -236,15 +228,15 @@ export function AuthGate({
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center bg-[#EBF5FF] dark:bg-[#263951] p-6">
-                  <KithWordmark className="text-4xl" />
+                  <KithWordmark className="h-14" />
                 </div>
               )}
             </div>
           </div>
 
-          {/* Right Classic White Login Card */}
+          {/* Login Card */}
           <div className="w-full max-w-[396px] shrink-0">
-            <div className="rounded-lg bg-white p-4 shadow-[0_2px_4px_rgba(0,0,0,0.1),0_8px_16px_rgba(0,0,0,0.1)] dark:bg-[#242526] dark:border dark:border-[#3E4042]">
+            <div className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-4 fb-card-shadow">
               {errorMsg && (
                 <div
                   role="alert"
@@ -349,13 +341,13 @@ export function AuthGate({
       {/* Classic Sign Up Modal */}
       {registerOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#FFFFFF]/80 p-4 dark:bg-black/75"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--fb-canvas)]/80 p-4 backdrop-blur-[2px] dark:bg-black/75"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setRegisterOpen(false);
           }}
         >
-          <div className="w-full max-w-[432px] overflow-hidden rounded-lg bg-white shadow-[0_2px_4px_rgba(0,0,0,0.1),0_8px_16px_rgba(0,0,0,0.15)] dark:bg-[#242526] dark:border dark:border-[#3E4042]">
-            <div className="flex items-start justify-between border-b border-[#DADDE1] px-4 py-3 dark:border-[#3E4042]">
+          <div className="w-full max-w-[432px] overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-2xl">
+            <div className="flex items-start justify-between border-b border-[var(--fb-border)] px-4 py-3">
               <div>
                 <h2 className="text-[28px] font-bold leading-tight text-[#1C1E21] dark:text-[#E4E6EB]">
                   Sign Up

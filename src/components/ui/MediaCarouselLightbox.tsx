@@ -12,7 +12,7 @@ import {
   formatRelativeTime,
 } from './Primitives';
 import { AutoPlayVideo } from './AutoPlayVideo';
-import { CommentThread, type ThreadComment } from './CommentThread';
+import { CommentThread, type CommentMediaPayload, type ThreadComment } from './CommentThread';
 import type { SelfUser } from '../../store/useAppStore';
 import { useAppStore } from '../../store/useAppStore';
 import { RichText } from './RichText';
@@ -170,6 +170,8 @@ export function FeedMediaCarousel({
   const [activeIdx, setActiveIdx] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const mouseStartRef = useRef<{ x: number; y: number } | null>(null);
+  const didDragRef = useRef(false);
   const { bursts, handleMediaClick } = useDoubleTapHeart(onDoubleTapHeart);
 
   const count = media.length;
@@ -199,7 +201,7 @@ export function FeedMediaCarousel({
     const item = media[0];
     if (item.mediaType === 'video') {
       return (
-        <div className="mt-2.5 overflow-hidden bg-black">
+        <div className="mt-2.5 w-full overflow-hidden rounded-2xl bg-black">
           <AutoPlayVideo
             src={item.url}
             poster={item.thumbnailUrl || undefined}
@@ -207,8 +209,8 @@ export function FeedMediaCarousel({
             videoStateRef={videoStateRef}
             onRealView={onVideoRealView}
             onClickVideo={onOpenVideo ? () => onOpenVideo(item) : undefined}
-            className="max-h-[560px]"
-            videoClassName="max-h-[560px] object-contain"
+            className="max-h-[560px] w-full"
+            videoClassName="max-h-[560px] w-full object-cover"
           />
         </div>
       );
@@ -233,7 +235,29 @@ export function FeedMediaCarousel({
   return (
     <div
       data-no-swipe="true"
-      className="group relative mt-2.5 overflow-hidden bg-black select-none"
+      className="group relative mt-2.5 overflow-hidden rounded-2xl bg-black select-none"
+      onMouseDown={(e) => {
+        if (e.button !== 0) return;
+        mouseStartRef.current = { x: e.clientX, y: e.clientY };
+        didDragRef.current = false;
+      }}
+      onMouseUp={(e) => {
+        if (!mouseStartRef.current) return;
+        const dx = e.clientX - mouseStartRef.current.x;
+        const dy = e.clientY - mouseStartRef.current.y;
+        mouseStartRef.current = null;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+          didDragRef.current = true;
+          if (dx < 0 && safeIdx < count - 1) goTo(safeIdx + 1);
+          else if (dx > 0 && safeIdx > 0) goTo(safeIdx - 1);
+          window.setTimeout(() => {
+            didDragRef.current = false;
+          }, 80);
+        }
+      }}
+      onMouseLeave={() => {
+        mouseStartRef.current = null;
+      }}
       onTouchStart={(e) => {
         const t = e.touches[0];
         touchStartRef.current = { x: t.clientX, y: t.clientY };
@@ -267,7 +291,10 @@ export function FeedMediaCarousel({
           >
             {m.mediaType === 'image' ? (
               <div
-                onClick={(e) => handleMediaClick(e, () => onOpenLightbox(idx))}
+                onClick={(e) => {
+                  if (didDragRef.current) return;
+                  handleMediaClick(e, () => onOpenLightbox(idx));
+                }}
                 className="h-full w-full cursor-pointer touch-manipulation"
               >
                 <SmoothImage
@@ -295,31 +322,31 @@ export function FeedMediaCarousel({
 
       <DoubleTapHeartOverlay bursts={bursts} />
 
-      {/* Desktop prev / next carousel buttons */}
+      {/* Desktop prev / next carousel buttons (always visible on desktop for easy navigation) */}
       {safeIdx > 0 && (
         <button
           type="button"
-          aria-label="Previous slide"
+          aria-label="Previous photo"
           onClick={(e) => {
             e.stopPropagation();
             goTo(safeIdx - 1);
           }}
-          className="absolute left-2.5 top-1/2 z-20 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity hover:bg-black/80 group-hover:opacity-100 sm:flex"
+          className="absolute left-2.5 top-1/2 z-20 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-white/90 text-[#050505] shadow-[0_2px_10px_rgba(0,0,0,0.35)] backdrop-blur-xs transition-[transform,background-color] duration-150 hover:scale-105 hover:bg-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:border-white/15 dark:bg-[#242526]/90 dark:text-white dark:hover:bg-[#3A3B3C] sm:flex"
         >
-          <ChevronLeft className="h-5 w-5" />
+          <ChevronLeft className="h-5 w-5 stroke-[2.4]" />
         </button>
       )}
       {safeIdx < count - 1 && (
         <button
           type="button"
-          aria-label="Next slide"
+          aria-label="Next photo"
           onClick={(e) => {
             e.stopPropagation();
             goTo(safeIdx + 1);
           }}
-          className="absolute right-2.5 top-1/2 z-20 hidden h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity hover:bg-black/80 group-hover:opacity-100 sm:flex"
+          className="absolute right-2.5 top-1/2 z-20 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-white/90 text-[#050505] shadow-[0_2px_10px_rgba(0,0,0,0.35)] backdrop-blur-xs transition-[transform,background-color] duration-150 hover:scale-105 hover:bg-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:border-white/15 dark:bg-[#242526]/90 dark:text-white dark:hover:bg-[#3A3B3C] sm:flex"
         >
-          <ChevronRight className="h-5 w-5" />
+          <ChevronRight className="h-5 w-5 stroke-[2.4]" />
         </button>
       )}
 
@@ -390,7 +417,7 @@ export function MediaLightboxModal({
   onToggleSave: () => void;
   onOpenShare: () => void;
   onNavigateProfile: (username: string) => void;
-  onAddComment: (content: string, parentId: number | null) => void;
+  onAddComment: (content: string, parentId: number | null, media?: CommentMediaPayload) => void;
   onReactComment: (commentId: number) => void;
   onUpdateComment: (id: number, content: string) => void;
   onDeleteComment: (id: number) => void;
@@ -446,7 +473,9 @@ export function MediaLightboxModal({
     >
       {/* Left / Main Fullscreen Photo & Video Stage */}
       <div
-        className="relative flex min-h-0 flex-1 flex-col justify-between bg-black"
+        className={`relative flex min-h-0 flex-col justify-between bg-black ${
+          commentsDrawer ? 'h-[34dvh] shrink-0 lg:h-auto lg:flex-1' : 'flex-1'
+        }`}
         onTouchStart={(e) => {
           const t = e.touches[0];
           touchStartRef.current = { x: t.clientX, y: t.clientY };
@@ -464,13 +493,17 @@ export function MediaLightboxModal({
         }}
       >
         {/* Top Overlay Bar */}
-        <div className="z-20 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent px-3 py-3 sm:px-5">
+        <div
+          className={`z-20 flex items-center justify-between bg-gradient-to-b from-black/80 via-black/35 to-transparent px-3 py-3 sm:px-5 ${
+            commentsDrawer ? 'absolute inset-x-0 top-0 lg:static' : ''
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={onClose}
               aria-label="Close lightbox"
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs hover:bg-black/65"
             >
               <X className="h-5 w-5" />
             </button>
@@ -480,26 +513,28 @@ export function MediaLightboxModal({
                 onClose();
                 onNavigateProfile(author.username);
               }}
-              className="flex items-center gap-2.5 text-left min-w-0"
+              className="flex items-center gap-2.5 text-left min-w-0 drop-shadow"
             >
               <Avatar src={author.avatarUrl} name={author.fullName} size="sm" />
               <div className="min-w-0">
                 <p className="truncate text-[14px] font-bold text-white">{author.fullName}</p>
-                <p className="text-[11.5px] text-white/70">{formatRelativeTime(createdAt)}</p>
+                <p className="text-[11.5px] text-white/80">{formatRelativeTime(createdAt)}</p>
               </div>
             </button>
           </div>
 
           {media.length > 1 && (
-            <span className="rounded-full bg-white/15 px-3 py-1 text-[12px] font-bold font-mono-tabular">
+            <span className="rounded-full bg-black/45 px-3 py-1 text-[12px] font-bold font-mono-tabular backdrop-blur-xs">
               {idx + 1} / {media.length}
             </span>
           )}
         </div>
 
-        {/* Centered Slide */}
+        {/* Centered Slide (covers full top space on mobile when comments drawer is open) */}
         <div
-          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-2"
+          className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden ${
+            commentsDrawer ? 'px-0 lg:px-2' : 'px-2'
+          }`}
           onClick={(e) => {
             if (active.mediaType !== 'image') return;
             const now = Date.now();
@@ -518,7 +553,11 @@ export function MediaLightboxModal({
               alt={active.caption || 'Photo'}
               referrerPolicy="no-referrer"
               draggable={false}
-              className="h-auto w-auto max-h-full max-w-full select-none rounded-2xl object-contain"
+              className={`select-none ${
+                commentsDrawer
+                  ? 'h-full w-full rounded-none object-cover lg:h-auto lg:w-auto lg:max-h-full lg:max-w-full lg:rounded-2xl lg:object-contain'
+                  : 'h-auto w-auto max-h-full max-w-full rounded-2xl object-contain'
+              }`}
             />
           ) : (
             <video
@@ -528,7 +567,11 @@ export function MediaLightboxModal({
               controls
               autoPlay
               playsInline
-              className="h-auto w-auto max-h-full max-w-full rounded-2xl object-contain"
+              className={
+                commentsDrawer
+                  ? 'h-full w-full rounded-none object-cover lg:h-auto lg:w-auto lg:max-h-full lg:max-w-full lg:rounded-2xl lg:object-contain'
+                  : 'h-auto w-auto max-h-full max-w-full rounded-2xl object-contain'
+              }
             />
           )}
 
@@ -563,7 +606,11 @@ export function MediaLightboxModal({
         </div>
 
         {/* Bottom Scrim: Caption + Action Strip */}
-        <div className="z-20 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pb-4 pt-6">
+        <div
+          className={`z-20 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-4 pb-4 pt-6 ${
+            commentsDrawer ? 'hidden lg:block' : ''
+          }`}
+        >
           {content && (
             <p className="mb-3 line-clamp-2 max-w-2xl text-[14px] leading-snug text-white/95">
               <RichText
@@ -669,15 +716,15 @@ export function MediaLightboxModal({
         </div>
       </div>
 
-      {/* Desktop Right Comments Rail OR Mobile Slide-up Drawer */}
+      {/* Desktop Right Comments Rail OR Mobile Slide-up Drawer with separate comment scrolling */}
       <aside
         className={`${
           commentsDrawer
-            ? 'fixed inset-x-0 bottom-0 z-30 flex h-[68dvh] flex-col rounded-t-2xl'
+            ? 'relative z-30 -mt-3 flex min-h-0 flex-1 flex-col rounded-t-2xl'
             : 'hidden'
-        } border-l border-white/10 bg-white text-[#050505] dark:bg-[#1C1D1E] dark:text-[#E4E6EB] lg:static lg:flex lg:h-full lg:w-[370px] lg:rounded-none`}
+        } overflow-hidden border-l border-white/10 bg-white text-[#050505] dark:bg-[#1C1D1E] dark:text-[#E4E6EB] lg:static lg:mt-0 lg:flex lg:h-full lg:w-[370px] lg:flex-none lg:rounded-none`}
       >
-        <div className="flex items-center justify-between border-b border-[#E4E6EB] px-4 py-3 dark:border-[#3E4042]">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#E4E6EB] px-4 py-3 dark:border-[#3E4042]">
           <h3 className="text-[15px] font-bold">
             Comments{' '}
             <span className="font-normal font-mono-tabular text-[#65676B] dark:text-[#B0B3B8]">
@@ -692,7 +739,7 @@ export function MediaLightboxModal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1">
           <CommentThread
             comments={commentsList}
             isLoading={commentsLoading}
@@ -710,6 +757,7 @@ export function MediaLightboxModal({
             onDeleteComment={onDeleteComment}
             inputId={`lightbox-comment-${postId}`}
             compact
+            separateScroll
           />
         </div>
       </aside>

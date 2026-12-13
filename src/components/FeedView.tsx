@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Hash, Loader2, Video, X } from 'lucide-react';
+import { Hash, Loader2, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
   VIDEOS_FEED_QUERY_KEY,
@@ -20,11 +20,12 @@ import {
   getPostMediaKind,
   type HomeMediaKind,
 } from './HomeMediaShelf';
-import { Avatar, Card, PostSkeleton } from './ui/Primitives';
+import { HomeCreatorsShelf, type SuggestedCreator } from './HomeCreatorsShelf';
+import { Avatar, Card, PostSkeleton, WatchVideoIcon } from './ui/Primitives';
 import { PullToRefresh } from './ui/PullToRefresh';
 
 function MobileBand() {
-  return <div className="h-[2px] w-full bg-[#E4E6EB] dark:bg-[#0D0E0E] sm:hidden" aria-hidden="true" />;
+  return <div className="h-[2px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />;
 }
 
 export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'video' }) {
@@ -45,6 +46,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   const [hiddenShelves, setHiddenShelves] = useState<Set<string>>(() => new Set());
   const [dismissedShelfBanners, setDismissedShelfBanners] = useState<Set<string>>(() => new Set());
   const [dismissedMediaIds, setDismissedMediaIds] = useState<Set<number>>(() => new Set());
+  const [dismissedCreatorIds, setDismissedCreatorIds] = useState<Set<number>>(() => new Set());
   const [savedOverrides, setSavedOverrides] = useState<Record<number, boolean>>({});
   const [shelfMenuTarget, setShelfMenuTarget] = useState<{ post: PostItem; kind: HomeMediaKind } | null>(null);
 
@@ -81,6 +83,13 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     placeholderData: keepPreviousData,
     retry: 1,
     retryDelay: 800,
+  });
+
+  const creatorSuggestionsQuery = useQuery({
+    queryKey: ['creator-suggestions', user?.id ?? 'guest'],
+    queryFn: () => apiFetch<{ suggestions: SuggestedCreator[] }>('/api/users/suggestions'),
+    enabled: showInlineMediaShelves,
+    placeholderData: keepPreviousData,
   });
 
   useEffect(() => {
@@ -209,22 +218,61 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     });
   }, []);
 
+  const handleDismissCreator = useCallback((creatorId: number) => {
+    setDismissedCreatorIds((prev) => {
+      const next = new Set(prev);
+      next.add(creatorId);
+      return next;
+    });
+  }, []);
+
   const handleRefresh = useCallback(async () => {
+    const refreshLimit = 15;
     if (mode === 'home') {
       setHiddenShelves(new Set());
       setDismissedShelfBanners(new Set());
+      setDismissedMediaIds(new Set());
+      setDismissedCreatorIds(new Set());
     }
-    await Promise.all([
-      refetch(),
-      showInlineMediaShelves ? shelfMediaQuery.refetch() : Promise.resolve(),
-      mode === 'home'
-        ? queryClient.refetchQueries({ queryKey: ['stories'], type: 'active' })
-        : Promise.resolve(),
-      mode === 'home' ? trendingTagsQuery.refetch() : Promise.resolve(),
-    ]);
-  }, [refetch, mode, showInlineMediaShelves, shelfMediaQuery, queryClient, trendingTagsQuery]);
+    if (limit !== refreshLimit) {
+      setLimit(refreshLimit);
+    }
 
-  // Tap already-active Home tab to smoothly scroll to top, or refresh in place when already at top
+    // Fire secondary shelf/stories/hashtags refreshes non-blocking so feed refresh settles immediately
+    if (showInlineMediaShelves) {
+      void shelfMediaQuery.refetch({ cancelRefetch: true });
+      void creatorSuggestionsQuery.refetch({ cancelRefetch: true });
+    }
+    if (mode === 'home') {
+      void queryClient.invalidateQueries({ queryKey: ['stories'] });
+      void trendingTagsQuery.refetch({ cancelRefetch: true });
+    }
+
+    await queryClient.cancelQueries({ queryKey: ['feed', effectiveFilter, selectedTag] });
+    try {
+      const fresh = await apiFetch<{ posts: PostItem[]; hasMore: boolean }>(
+        `/api/posts/feed?filter=${encodeURIComponent(effectiveFilter)}&limit=${refreshLimit}${
+          selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : ''
+        }`
+      );
+      queryClient.setQueryData(['feed', effectiveFilter, selectedTag, refreshLimit], fresh);
+    } catch {
+      await refetch({ cancelRefetch: true });
+    }
+  }, [
+    mode,
+    limit,
+    effectiveFilter,
+    selectedTag,
+    showInlineMediaShelves,
+    shelfMediaQuery,
+    creatorSuggestionsQuery,
+    queryClient,
+    trendingTagsQuery,
+    refetch,
+  ]);
+
+  // Tap already-active Home tab to scroll to top and immediately fetch fresh posts
   useEffect(() => {
     if (mode !== 'home') return;
     if (homeTapNonce === lastHomeTapRef.current) return;
@@ -232,17 +280,12 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
 
     if (window.scrollY > 40) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
     }
 
     let cancelled = false;
     setHomeRefreshing(true);
-    const started = Date.now();
     handleRefresh().finally(() => {
-      const remaining = Math.max(0, 340 - (Date.now() - started));
-      window.setTimeout(() => {
-        if (!cancelled) setHomeRefreshing(false);
-      }, remaining);
+      if (!cancelled) setHomeRefreshing(false);
     });
     return () => {
       cancelled = true;
@@ -255,6 +298,14 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   const friends = friendsQuery.data?.friends || [];
   const cachedTargetPost =
     mode === 'home' && pendingPostId ? posts.find((p) => p.id === pendingPostId) : undefined;
+
+  const visibleCreators = useMemo(
+    () =>
+      (creatorSuggestionsQuery.data?.suggestions || []).filter(
+        (c) => !dismissedCreatorIds.has(c.id)
+      ),
+    [creatorSuggestionsQuery.data?.suggestions, dismissedCreatorIds]
+  );
 
   const homeTimeline = useMemo(() => {
     if (!showInlineMediaShelves) {
@@ -286,13 +337,38 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       }
     }
 
-    return buildHomeFeedTimeline({
+    const baseTimeline = buildHomeFeedTimeline({
       regularPosts,
       reelPosts: Array.from(reelMap.values()),
       videoPosts: Array.from(videoMap.values()),
       hiddenShelves,
       dismissedShelfBanners,
     });
+
+    const creatorsHidden = hiddenShelves.has('creators');
+    const creatorsBannerDismissed = dismissedShelfBanners.has('creators');
+    const shouldShowCreators =
+      (!creatorsHidden && visibleCreators.length > 0) ||
+      (creatorsHidden && !creatorsBannerDismissed);
+
+    if (!shouldShowCreators) {
+      return baseTimeline;
+    }
+
+    const creatorsEntry = {
+      type: 'creators' as const,
+      key: 'shelf-creators',
+      isHidden: creatorsHidden,
+    };
+    const firstPostIdx = baseTimeline.findIndex((item) => item.type === 'post');
+    if (firstPostIdx === -1) {
+      return [...baseTimeline, creatorsEntry];
+    }
+    return [
+      ...baseTimeline.slice(0, firstPostIdx + 1),
+      creatorsEntry,
+      ...baseTimeline.slice(firstPostIdx + 1),
+    ];
   }, [
     showInlineMediaShelves,
     posts,
@@ -300,6 +376,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     dismissedMediaIds,
     hiddenShelves,
     dismissedShelfBanners,
+    visibleCreators.length,
   ]);
 
   useEffect(() => {
@@ -337,13 +414,13 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
         <>
           {/* 1. Composer first */}
           <PostComposer />
-          <div className="h-[1px] w-full bg-[#E4E6EB] dark:bg-[#0D0E0E] sm:hidden" aria-hidden="true" />
+          <div className="h-[1px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />
 
           {/* 2. Stories Carousel directly below composer on mobile */}
-          <div className="bg-white px-2 py-2 dark:bg-[#242526] sm:bg-transparent sm:p-0 sm:dark:bg-transparent">
+          <div className="bg-[var(--fb-surface)] px-2 py-2 sm:bg-transparent sm:p-0">
             <StoriesStrip />
           </div>
-          <div className="h-[2px] w-full bg-[#E4E6EB] dark:bg-[#0D0E0E] sm:hidden" aria-hidden="true" />
+          <div className="h-[2px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />
 
           {/* 3. Create Room & Active Contacts strip (desktop/tablet only for clean mobile feed) */}
           {user && friends.length > 0 && (
@@ -352,9 +429,9 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                 <button
                   type="button"
                   onClick={() => navigate('messages')}
-                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-[#DCE5F7] bg-white px-3.5 text-[13px] font-semibold text-[#0866FF] transition-colors hover:bg-[#F0F2F5] dark:border-[#3E4042] dark:bg-[#242526] dark:text-[#5AA7FF] dark:hover:bg-[#3A3B3C]"
+                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 text-[13px] font-semibold text-[var(--fb-blue)] transition-colors hover:bg-[var(--fb-surface-alt)]"
                 >
-                  <Video className="h-5 w-5 text-[#A033FF]" />
+                  <WatchVideoIcon className="h-5 w-5 text-[#A033FF]" />
                   <span className="leading-tight whitespace-nowrap">Create room</span>
                 </button>
 
@@ -397,8 +474,8 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                 }}
                 className={`flex-1 rounded-full px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
                   filter === key
-                    ? 'bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]'
-                    : 'text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]'
+                    ? 'bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]'
+                    : 'text-[var(--fb-ink-muted)] hover:bg-[var(--fb-surface-alt)]'
                 }`}
               >
                 {label}
@@ -408,9 +485,9 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
 
           {/* 5. Trending Hashtags Bar (shown only when real hashtags exist in posts) */}
           {(trendingTagsQuery.data?.hashtags || []).length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto bg-white px-3 py-2 no-scrollbar dark:bg-[#242526] sm:rounded-lg sm:fb-card-shadow">
-              <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
-                <Hash className="h-3.5 w-3.5 text-[#0866FF]" />
+            <div className="flex items-center gap-1.5 overflow-x-auto bg-[var(--fb-surface)] px-3 py-2 no-scrollbar sm:rounded-xl sm:fb-card-shadow">
+              <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[var(--fb-ink-muted)]">
+                <Hash className="h-3.5 w-3.5 text-[var(--fb-blue)]" />
                 <span>Trending</span>
               </span>
               {selectedTag && (
@@ -420,7 +497,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                     setSelectedTag('');
                     setLimit(15);
                   }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#0866FF] px-2.5 py-1 text-[12px] font-semibold text-white transition-transform active:scale-95"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--fb-blue)] px-2.5 py-1 text-[12px] font-semibold text-white transition-transform active:scale-95"
                 >
                   <span>{normalizeHashtag(selectedTag)}</span>
                   <X className="h-3 w-3" />
@@ -436,7 +513,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                       setSelectedTag(h.tag);
                       setLimit(15);
                     }}
-                    className="shrink-0 rounded-full bg-[#F0F2F5] px-2.5 py-1 text-[12px] font-medium text-[#0866FF] transition-[background-color,transform] duration-150 active:scale-95 hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#5AA7FF] dark:hover:bg-[#4E4F50]"
+                    className="shrink-0 rounded-full bg-[var(--fb-surface-alt)] px-2.5 py-1 text-[12px] font-semibold text-[var(--fb-blue)] transition-[background-color,transform] duration-150 active:scale-95 hover:bg-[var(--fb-button)]"
                   >
                     {normalizeHashtag(h.tag)}
                   </button>
@@ -449,14 +526,14 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       {mode !== 'home' && (
         <>
           <Card flushMobile className="px-4 py-3.5">
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[#050505] dark:text-[#E4E6EB]">
+            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
               {mode === 'saved'
                 ? 'Saved'
                 : mode === 'memories'
                   ? 'Memories'
                   : 'Reels & Video'}
             </h1>
-            <p className="mt-0.5 text-[14px] text-[#65676B] dark:text-[#B0B3B8]">
+            <p className="mt-0.5 text-[14px] text-[var(--fb-ink-muted)]">
               {mode === 'saved'
                 ? 'Posts you bookmarked for later.'
                 : mode === 'memories'
@@ -469,29 +546,29 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       )}
 
       {isLoading && posts.length === 0 ? (
-        <div className="divide-y-[6px] divide-[#C9CCD1] dark:divide-[#0D0E0E] sm:divide-y-0 sm:space-y-4">
+        <div className="divide-y-[6px] divide-[var(--fb-divider-band)] sm:divide-y-0 sm:space-y-4">
           <PostSkeleton />
           <PostSkeleton />
         </div>
       ) : isError && posts.length === 0 ? (
         <Card flushMobile className="p-6 text-center">
-          <p className="text-sm text-[#65676B] dark:text-[#B0B3B8]">
+          <p className="text-sm text-[var(--fb-ink-muted)]">
             Unable to load posts right now.
           </p>
           <button
             type="button"
             onClick={() => refetch()}
-            className="mt-3 rounded-md bg-[#0866FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#075CE6]"
+            className="mt-3 rounded-md bg-[var(--fb-blue)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
           >
             Try again
           </button>
         </Card>
       ) : homeTimeline.length === 0 ? (
         <Card flushMobile className="p-8 text-center">
-          <h3 className="text-[16px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+          <h3 className="text-[16px] font-bold text-[var(--fb-ink)]">
             No posts yet
           </h3>
-          <p className="mt-1 text-[14px] text-[#65676B] dark:text-[#B0B3B8]">
+          <p className="mt-1 text-[14px] text-[var(--fb-ink-muted)]">
             {mode === 'home' && user
               ? 'Share your first update above or follow creators to see their posts here.'
               : 'Posts matching this view will appear here once shared.'}
@@ -503,6 +580,17 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
             <React.Fragment key={entry.key}>
               {entry.type === 'post' ? (
                 <PostCard post={entry.post} />
+              ) : entry.type === 'creators' ? (
+                <HomeCreatorsShelf
+                  creators={visibleCreators}
+                  isHidden={entry.isHidden}
+                  onDismissCreator={handleDismissCreator}
+                  onHideShelf={() => handleHideShelf('creators')}
+                  onUndoHideShelf={() => handleUndoHideShelf('creators')}
+                  onDismissHiddenBanner={() => handleDismissHiddenBanner('creators')}
+                  onOpenProfile={(username) => navigate('profile', { username })}
+                  onSeeAll={() => navigate('search', { searchQuery: '' })}
+                />
               ) : (
                 <HomeMediaShelf
                   shelfId={entry.id}

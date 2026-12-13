@@ -98,6 +98,8 @@ interface MockComment {
   authorId: number;
   parentId: number | null;
   content: string;
+  mediaUrl?: string;
+  mediaType?: string;
   isDeleted: boolean;
   likedBy: Set<number>;
   createdAt: Date;
@@ -1936,23 +1938,51 @@ export function registerDevMockRoutes(app: Express) {
   });
 
   // ---------------- USERS & FRIENDS ----------------
-  app.get('/api/users/suggestions', requireMockAuth, (req: MockRequest, res) => {
-    const me = req.mockUser!;
-    const myFriends = getFriendIds(me.id);
-    const blocked = getBlockedIds(me.id);
-    const related = new Set<number>([me.id]);
-    for (const f of friendships) {
-      if (f.requesterId === me.id) related.add(f.addresseeId);
-      if (f.addresseeId === me.id) related.add(f.requesterId);
+  app.get('/api/users/suggestions', (req: MockRequest, res) => {
+    const me = req.mockUser || null;
+    const myFriends = me ? getFriendIds(me.id) : new Set<number>();
+    const blocked = me ? getBlockedIds(me.id) : new Set<number>();
+    const related = new Set<number>(me ? [me.id] : []);
+    if (me) {
+      for (const f of friendships) {
+        if (f.status === 'accepted') {
+          if (f.requesterId === me.id) related.add(f.addresseeId);
+          if (f.addresseeId === me.id) related.add(f.requesterId);
+        } else if (f.status === 'pending' && f.requesterId === me.id) {
+          related.add(f.addresseeId);
+        }
+      }
     }
     const suggestions = users
       .filter((u) => u.status === 'active' && !related.has(u.id) && !blocked.has(u.id))
-      .slice(0, 8)
+      .slice(0, 12)
       .map((u) => {
         const theirs = getFriendIds(u.id);
+        const mutualUsers: Array<{ id: number; fullName: string; avatarUrl: string }> = [];
         let mutualCount = 0;
-        for (const id of theirs) if (myFriends.has(id)) mutualCount++;
-        return { ...toPublicUser(u), mutualCount };
+        if (me) {
+          for (const id of theirs) {
+            if (myFriends.has(id)) {
+              mutualCount++;
+              if (mutualUsers.length < 2) {
+                const mu = findUser(id);
+                if (mu) {
+                  mutualUsers.push({
+                    id: mu.id,
+                    fullName: `${mu.firstName} ${mu.lastName}`.trim() || mu.username,
+                    avatarUrl: mu.avatarUrl,
+                  });
+                }
+              }
+            }
+          }
+        }
+        return {
+          ...toPublicUser(u),
+          mutualCount,
+          mutualAvatars: mutualUsers,
+          followerCount: getFollowerCount(u.id),
+        };
       });
     return res.json({ suggestions });
   });
@@ -2343,6 +2373,8 @@ export function registerDevMockRoutes(app: Express) {
           postId: c.postId,
           parentId: c.parentId,
           content: c.content,
+          mediaUrl: c.mediaUrl || '',
+          mediaType: c.mediaType || '',
           createdAt: c.createdAt.toISOString(),
           updatedAt: c.updatedAt.toISOString(),
           author: author ? toPublicUser(author) : undefined,
@@ -2357,8 +2389,14 @@ export function registerDevMockRoutes(app: Express) {
     const me = req.mockUser!;
     const postId = Number(req.params.id);
     const content = String(req.body?.content || '').trim();
+    const mediaUrl = String(req.body?.mediaUrl || '').trim();
+    const rawType = String(req.body?.mediaType || '').trim();
+    const mediaType = mediaUrl && ['photo', 'sticker', 'gif'].includes(rawType) ? rawType : mediaUrl ? 'photo' : '';
     const parentId = Number.isInteger(Number(req.body?.parentId)) && Number(req.body?.parentId) > 0 ? Number(req.body?.parentId) : null;
-    if (!content) return res.status(400).json({ error: 'Comment cannot be empty' });
+    if (!content && !mediaUrl) return res.status(400).json({ error: 'Comment cannot be empty' });
+    if (mediaUrl && !isSafeMediaOrHttpUrl(mediaUrl)) {
+      return res.status(400).json({ error: 'Invalid comment attachment URL' });
+    }
     if (!posts.some((p) => p.id === postId && !p.isDeleted)) return res.status(404).json({ error: 'Post not found' });
     const now = new Date();
     const created: MockComment = {
@@ -2367,6 +2405,8 @@ export function registerDevMockRoutes(app: Express) {
       authorId: me.id,
       parentId,
       content,
+      mediaUrl,
+      mediaType,
       isDeleted: false,
       likedBy: new Set(),
       createdAt: now,
@@ -2379,6 +2419,8 @@ export function registerDevMockRoutes(app: Express) {
         postId: created.postId,
         parentId: created.parentId,
         content: created.content,
+        mediaUrl: created.mediaUrl || '',
+        mediaType: created.mediaType || '',
         createdAt: created.createdAt.toISOString(),
         updatedAt: created.updatedAt.toISOString(),
         author: toPublicUser(me),

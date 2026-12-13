@@ -17,7 +17,7 @@ import {
 } from './lib/routePrefetch';
 import { useAppStore, type SelfUser } from './store/useAppStore';
 import { useWebSocket } from './hooks/useWebSocket';
-import { AuthModal, KithLogo, KithWordmark } from './components/AuthGate';
+import { AuthModal, KithWordmark } from './components/AuthGate';
 import { Layout, MobileMenuView, MobileNotificationsView } from './components/Layout';
 import { FeedView } from './components/FeedView';
 import { RouteFallback } from './components/ui/Primitives';
@@ -115,10 +115,9 @@ function AuthenticatedShell() {
 
   if (!authReady) {
     return (
-      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-white dark:bg-[#18191A]">
-        <div className="animate-view-fade flex flex-col items-center gap-2.5">
-          <KithLogo size={54} />
-          <KithWordmark className="text-[26px]" />
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[var(--fb-canvas)]">
+        <div className="animate-view-fade flex flex-col items-center">
+          <KithWordmark className="h-[58px]" />
         </div>
         <div
           aria-label="Loading jabutefy"

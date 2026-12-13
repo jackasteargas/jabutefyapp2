@@ -11,7 +11,9 @@ import {
   Globe,
   Lock,
   MoreHorizontal,
+  PenLine,
   Pencil,
+  Repeat2,
   Trash2,
   Users,
   Volume2,
@@ -33,7 +35,7 @@ import {
   formatRelativeTime,
 } from './ui/Primitives';
 import { AutoPlayVideo } from './ui/AutoPlayVideo';
-import { CommentThread, type ThreadComment } from './ui/CommentThread';
+import { CommentThread, type CommentMediaPayload, type ThreadComment } from './ui/CommentThread';
 import { FeedMediaCarousel, MediaLightboxModal } from './ui/MediaCarouselLightbox';
 import { HashtagTextarea, RichText } from './ui/RichText';
 
@@ -199,6 +201,7 @@ export function PostCard({
   const user = useAppStore((s) => s.user);
   const navigate = useAppStore((s) => s.navigate);
   const openAuthModal = useAppStore((s) => s.openAuthModal);
+  const pushToast = useAppStore((s) => s.pushToast);
   const queryClient = useQueryClient();
 
   const requireUser = (reason: string) => {
@@ -210,7 +213,26 @@ export function PostCard({
   };
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = React.useRef<HTMLDivElement | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(initialDetailOpen);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -416,6 +438,38 @@ export function PostCard({
       setShareOpen(false);
       setShareText('');
       queryClient.invalidateQueries({ queryKey: ['feed'] });
+      pushToast({
+        title: 'Reposted to your feed',
+        body: 'Your quote repost is now live.',
+        navTarget: 'home',
+      });
+    },
+  });
+
+  const repostMutation = useMutation({
+    mutationFn: () =>
+      apiFetch('/api/posts', {
+        method: 'POST',
+        body: JSON.stringify({
+          content: '',
+          sharedPostId: post.sharedPostId || post.id,
+          audience: 'public',
+        }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      pushToast({
+        title: 'Reposted',
+        body: `Shared ${post.author.fullName}'s post to your feed.`,
+        navTarget: 'home',
+      });
+    },
+    onError: () => {
+      pushToast({
+        title: 'Could not repost',
+        body: 'Please try again in a moment.',
+        navTarget: 'home',
+      });
     },
   });
 
@@ -443,10 +497,22 @@ export function PostCard({
   });
 
   const addCommentMutation = useMutation({
-    mutationFn: ({ content, parentId }: { content: string; parentId: number | null }) =>
+    mutationFn: ({
+      content,
+      parentId,
+      media,
+    }: {
+      content: string;
+      parentId: number | null;
+      media?: CommentMediaPayload;
+    }) =>
       apiFetch(`/api/posts/${post.id}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ content, parentId }),
+        body: JSON.stringify({
+          content,
+          parentId,
+          ...(media ? { mediaUrl: media.mediaUrl, mediaType: media.mediaType } : {}),
+        }),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['comments', post.id] });
@@ -487,9 +553,22 @@ export function PostCard({
 
   const isAuthor = user?.id === post.authorId;
   const canModerate = isAuthor || user?.role === 'admin' || user?.role === 'moderator';
-  const isLongText = post.content.length > 320;
-  const visibleContent =
-    isLongText && !expandedText ? `${post.content.slice(0, 320).trimEnd()}...` : post.content;
+  const contentRef = React.useRef<HTMLParagraphElement>(null);
+  const [isContentOverflowing, setIsContentOverflowing] = useState(false);
+
+  React.useLayoutEffect(() => {
+    const el = contentRef.current;
+    if (!el || expandedText) return;
+    const measure = () => {
+      setIsContentOverflowing(el.scrollHeight > el.clientHeight + 2);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+  }, [post.content, expandedText, post.media.length]);
 
   const handleCopyLink = async () => {
     try {
@@ -504,112 +583,160 @@ export function PostCard({
 
   const commentsList = commentsQuery.data?.comments || [];
 
+  const isInstantRepost = Boolean(post.sharedPost && !post.content);
+
   const feedCardBody = modalOnly ? null : (
     <>
-      {/* Compact single-line header: proportional avatar, Name, truncating @username, Follow, time, ••• */}
-      <div className="flex items-center justify-between gap-1.5 px-3 pt-2.5 sm:px-3.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      {isInstantRepost && (
+        <div className="flex items-center gap-1.5 px-3 pt-2 text-[12px] font-semibold text-[var(--fb-ink-muted)] sm:px-3.5">
+          <Repeat2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{post.author.fullName} reposted</span>
+        </div>
+      )}
+
+      {/* Header Row */}
+      <div
+        className={`flex items-center justify-between gap-2 px-3 sm:px-3.5 ${
+          isInstantRepost ? 'pt-1.5' : 'pt-2.5 sm:pt-3'
+        }`}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <button
             type="button"
             onClick={() => navigate('profile', { username: post.author.username })}
-            className="-my-1 inline-flex shrink-0 items-center justify-center"
+            className="inline-flex shrink-0 items-center justify-center"
           >
             <Avatar
               src={post.author.avatarUrl}
               name={post.author.fullName}
-              size="sm"
               isOnline={post.author.isOnline}
+              size="md"
             />
           </button>
 
-          <div className="flex min-w-0 flex-1 items-center gap-1 text-[14px] leading-tight">
-            <button
-              type="button"
-              title={post.author.fullName}
-              onClick={() => navigate('profile', { username: post.author.username })}
-              className="min-w-[48px] flex-[0_1_auto] truncate font-bold text-[#050505] hover:underline dark:text-[#E4E6EB]"
-            >
-              {post.author.fullName}
-            </button>
-            <button
-              type="button"
-              title={`@${post.author.username}`}
-              onClick={() => navigate('profile', { username: post.author.username })}
-              className="min-w-[40px] flex-[0_9999_auto] truncate text-[13.5px] text-[#65676B] dark:text-[#B0B3B8]"
-            >
-              @{post.author.username}
-            </button>
-            {!isAuthor && localFollowStatus !== 'self' && (
-              <>
-                <span className="shrink-0 text-[#65676B] dark:text-[#B0B3B8]" aria-hidden="true">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  disabled={followMutation.isPending}
-                  onClick={() => {
-                    if (!requireUser('Sign in to follow people')) return;
-                    followMutation.mutate();
-                  }}
-                  className={`shrink-0 whitespace-nowrap text-[13px] font-semibold transition-colors ${
-                    localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
-                      ? 'text-[#65676B] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:text-[#E4E6EB]'
-                      : 'text-[#0866FF] hover:text-[#075CE6] hover:underline dark:text-[#5AA7FF]'
-                  }`}
-                >
-                  {localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
-                    ? 'Following'
-                    : localFollowStatus === 'incoming'
-                      ? 'Follow back'
-                      : 'Follow'}
-                </button>
-              </>
-            )}
-            <span className="shrink-0 text-[#65676B] dark:text-[#B0B3B8]" aria-hidden="true">
-              ·
-            </span>
-            <span
-              title={new Date(post.createdAt).toLocaleString()}
-              className="shrink-0 whitespace-nowrap text-[13px] text-[#65676B] dark:text-[#B0B3B8]"
-            >
-              {formatRelativeTime(post.createdAt)}
-            </span>
-            {post.audience !== 'public' && (
-              <span
-                title={`Audience: ${post.audience}`}
-                className="shrink-0 text-[#65676B] dark:text-[#B0B3B8]"
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1.5 text-[14px] leading-tight">
+              <button
+                type="button"
+                title={post.author.fullName}
+                onClick={() => navigate('profile', { username: post.author.username })}
+                className="min-w-[48px] flex-[0_1_auto] truncate text-[15px] font-bold text-[var(--fb-ink)] hover:underline"
               >
-                {post.audience === 'friends' ? (
-                  <Users className="inline h-3 w-3" />
-                ) : (
-                  <Lock className="inline h-3 w-3" />
-                )}
+                {post.author.fullName}
+              </button>
+              <button
+                type="button"
+                title={`@${post.author.username}`}
+                onClick={() => navigate('profile', { username: post.author.username })}
+                className="font-display-script min-w-[40px] flex-[0_9999_auto] truncate text-[14px] leading-tight text-[var(--fb-ink-muted)]"
+              >
+                @{post.author.username}
+              </button>
+              {!isAuthor && localFollowStatus !== 'self' && (
+                <>
+                  <span className="shrink-0 text-[var(--fb-ink-muted)]" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    disabled={followMutation.isPending}
+                    onClick={() => {
+                      if (!requireUser('Sign in to follow people')) return;
+                      followMutation.mutate();
+                    }}
+                    className={`shrink-0 whitespace-nowrap text-[13px] font-semibold transition-colors ${
+                      localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
+                        ? 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
+                        : 'text-[var(--fb-blue)] hover:underline'
+                    }`}
+                  >
+                    {localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
+                      ? 'Following'
+                      : localFollowStatus === 'incoming'
+                        ? 'Follow back'
+                        : 'Follow'}
+                  </button>
+                </>
+              )}
+              <span className="shrink-0 text-[var(--fb-ink-muted)]" aria-hidden="true">
+                ·
               </span>
-            )}
+              <span
+                title={new Date(post.createdAt).toLocaleString()}
+                className="shrink-0 whitespace-nowrap text-[13px] text-[var(--fb-ink-muted)]"
+              >
+                {formatRelativeTime(post.createdAt)}
+              </span>
+              {post.audience !== 'public' && (
+                <span
+                  title={`Audience: ${post.audience}`}
+                  className="shrink-0 text-[var(--fb-ink-muted)]"
+                >
+                  {post.audience === 'friends' ? (
+                    <Users className="inline h-3 w-3" />
+                  ) : (
+                    <Lock className="inline h-3 w-3" />
+                  )}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Right options menu trigger */}
-        <div className="relative flex shrink-0 items-center">
+        <div ref={menuRef} className="relative flex shrink-0 items-center">
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="Post options"
-            className="-mr-1.5 flex h-7 w-7 items-center justify-center rounded-full text-[#65676B] transition-colors hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            className="-mr-1 flex h-8 w-8 items-center justify-center rounded-full text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
           >
             <MoreHorizontal className="h-[18px] w-[18px]" />
           </button>
 
           {menuOpen && (
-            <div className="absolute right-0 top-8 z-20 w-56 rounded-xl bg-white py-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.2)] dark:border dark:border-[#3E4042] dark:bg-[#242526]">
+            <div
+              role="menu"
+              className="absolute right-0 top-9 z-20 w-56 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] py-1.5 shadow-[0_12px_28px_rgba(7,19,48,0.22)] dark:shadow-[0_16px_36px_rgba(0,0,0,0.65)]"
+            >
               <button
                 type="button"
+                role="menuitem"
+                disabled={repostMutation.isPending}
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (!requireUser('Sign in to repost')) return;
+                  repostMutation.mutate();
+                }}
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)] disabled:opacity-60"
+              >
+                <Repeat2 className="h-4 w-4 shrink-0" />
+                <span>Repost</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (!requireUser('Sign in to repost')) return;
+                  setShareOpen(true);
+                }}
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+              >
+                <PenLine className="h-4 w-4 shrink-0" />
+                <span>Quote repost</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   if (!requireUser('Sign in to save posts')) return;
                   saveMutation.mutate();
                   setMenuOpen(false);
                 }}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[#050505] hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
               >
                 <Bookmark className="h-4 w-4" />
                 <span>{localSaved ? 'Unsave post' : 'Save post'}</span>
@@ -617,7 +744,7 @@ export function PostCard({
               <button
                 type="button"
                 onClick={handleCopyLink}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[#050505] hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
               >
                 {copiedNotice ? (
                   <Check className="h-4 w-4 text-[#31A24C]" />
@@ -634,7 +761,7 @@ export function PostCard({
                     hideMutation.mutate();
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[#050505] hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                 >
                   <EyeOff className="h-4 w-4" />
                   <span>Hide post</span>
@@ -647,7 +774,7 @@ export function PostCard({
                     setEditPostOpen(true);
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[#050505] hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                 >
                   <Pencil className="h-4 w-4" />
                   <span>Edit post</span>
@@ -685,20 +812,42 @@ export function PostCard({
         </div>
       </div>
 
-      {/* Full-width Text Content directly below header */}
+      {/* Post Content: 2 lines for photo/video posts, 4 lines for plain text posts with ...more */}
       {post.content && (
-        <p className="mt-1.5 whitespace-pre-wrap break-words px-3 text-[14.5px] leading-[1.42] text-[#050505] dark:text-[#E4E6EB] sm:px-3.5 sm:text-[15px]">
-          <RichText text={visibleContent} />
-          {isLongText && !expandedText && (
+        <div className="px-3 pt-2 sm:px-3.5">
+          <div className="relative">
+            <p
+              ref={contentRef}
+              className={`whitespace-pre-wrap break-words text-[15px] leading-[1.42] text-[var(--fb-ink)] ${
+                expandedText
+                  ? ''
+                  : post.media.length > 0
+                    ? 'line-clamp-2'
+                    : 'line-clamp-4'
+              }`}
+            >
+              <RichText text={post.content} />
+            </p>
+            {isContentOverflowing && !expandedText && (
+              <button
+                type="button"
+                onClick={() => setExpandedText(true)}
+                className="absolute bottom-0 right-0 bg-gradient-to-l from-[var(--fb-surface)] via-[var(--fb-surface)] via-75% to-transparent pl-8 text-[15px] font-semibold leading-[1.42] text-[var(--fb-blue)] hover:underline"
+              >
+                ...more
+              </button>
+            )}
+          </div>
+          {expandedText && isContentOverflowing && (
             <button
               type="button"
-              onClick={() => setExpandedText(true)}
-              className="ml-1 font-medium text-[#65676B] hover:underline dark:text-[#B0B3B8]"
+              onClick={() => setExpandedText(false)}
+              className="mt-0.5 text-[13.5px] font-semibold text-[var(--fb-ink-muted)] hover:underline"
             >
-              See more
+              Show less
             </button>
           )}
-        </p>
+        </div>
       )}
 
       {/* Full-width Link Attachment */}
@@ -719,9 +868,9 @@ export function PostCard({
         </a>
       )}
 
-      {/* Edge-to-edge full-width Media */}
+      {/* Rounded full-screen-width mobile Media */}
       {post.media.length > 0 && (
-        <div className="mt-1.5 w-full overflow-hidden rounded-xl [&>div]:mt-0">
+        <div className="mx-0 mt-1.5 overflow-hidden rounded-2xl sm:mx-3.5 [&>div]:mt-0">
           <FeedMediaCarousel
             media={post.media}
             videoStateRef={feedVideoStateRef}
@@ -761,26 +910,26 @@ export function PostCard({
               onClick={() =>
                 navigate('profile', { username: post.sharedPost!.author.username })
               }
-              className="min-w-[44px] flex-[0_1_auto] truncate font-bold text-[#050505] hover:underline dark:text-[#E4E6EB]"
+              className="min-w-[44px] flex-[0_1_auto] truncate text-[14px] font-bold text-[var(--fb-ink)] hover:underline"
             >
               {post.sharedPost.author.fullName}
             </button>
-            <span className="min-w-[36px] flex-[0_9999_auto] truncate text-[#65676B] dark:text-[#B0B3B8]">
+            <span className="font-display-script min-w-[36px] flex-[0_9999_auto] truncate text-[13.5px] leading-tight text-[var(--fb-ink-muted)]">
               @{post.sharedPost.author.username}
             </span>
-            <span className="shrink-0 text-[#65676B] dark:text-[#B0B3B8]">·</span>
-            <span className="shrink-0 text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
+            <span className="shrink-0 text-[var(--fb-ink-muted)]">·</span>
+            <span className="shrink-0 text-[12.5px] text-[var(--fb-ink-muted)]">
               {formatRelativeTime(post.sharedPost.createdAt)}
             </span>
           </div>
           {post.sharedPost.content && (
-            <p className="mt-1 text-[14px] text-[#050505] dark:text-[#E4E6EB]">
+            <p className="mt-1 text-[14px] text-[var(--fb-ink)]">
               <RichText text={post.sharedPost.content} />
             </p>
           )}
           {post.sharedPost.media[0] &&
             (post.sharedPost.media[0].mediaType === 'video' ? (
-              <div className="mt-2 overflow-hidden rounded-lg bg-black">
+              <div className="mt-2 overflow-hidden rounded-2xl bg-black">
                 <AutoPlayVideo
                   src={post.sharedPost.media[0].url}
                   poster={post.sharedPost.media[0].thumbnailUrl || undefined}
@@ -811,8 +960,8 @@ export function PostCard({
       {/* EVENLY DISTRIBUTED ACTION BAR — Like, Comment, Share, Save */}
       <div
         className={`${
-          post.media.length > 0 ? 'mt-0' : 'mt-1.5'
-        } grid grid-cols-4 gap-1 border-t border-[#F0F2F5] px-2 py-1 dark:border-[#3A3B3C]/70 sm:px-3`}
+          post.media.length > 0 ? 'mt-0.5' : 'mt-1.5'
+        } grid grid-cols-4 gap-1 border-t border-[var(--fb-border)]/50 px-2 py-1 sm:px-3`}
       >
         <div
           className="relative flex"
@@ -820,7 +969,7 @@ export function PostCard({
           onMouseLeave={() => setPickerOpen(false)}
         >
           {pickerOpen && user && (
-            <div className="absolute bottom-full left-0 z-20 mb-2 hidden sm:flex items-center gap-1 rounded-full border border-[#E4E6EB] bg-white px-2 py-1 shadow-[0_4px_16px_rgba(0,0,0,0.18)] dark:border-[#3E4042] dark:bg-[#242526]">
+            <div className="absolute bottom-full left-0 z-20 mb-2 hidden sm:flex items-center gap-1 rounded-full border border-[var(--fb-border)] bg-[var(--fb-surface)] px-2 py-1 shadow-[0_4px_16px_rgba(7,19,48,0.18)]">
               {REACTIONS.map((r) => (
                 <button
                   key={r.type}
@@ -845,10 +994,10 @@ export function PostCard({
             }}
             aria-label={localReaction ? 'Unlike post' : 'Like post'}
             title={localReaction ? 'Unlike' : 'Like'}
-            className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-transform duration-100 active:scale-95 hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/60 ${
+            className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-transform duration-100 active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
               localReaction
                 ? 'text-[#F33E58]'
-                : 'text-[#4B5563] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:text-[#E4E6EB]'
+                : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
             }`}
           >
             <AnimatedHeartIcon
@@ -869,10 +1018,10 @@ export function PostCard({
           onClick={() => setDetailOpen(true)}
           aria-label="Comment on post"
           title="Comment"
-          className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/60 ${
+          className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
             commentsOpen || detailOpen
-              ? 'text-[#0866FF] dark:text-[#5AA7FF]'
-              : 'text-[#4B5563] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:text-[#E4E6EB]'
+              ? 'text-[var(--fb-blue)]'
+              : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
           }`}
         >
           <SocialCommentIcon filled={commentsOpen || detailOpen} className="h-[20px] w-[20px]" />
@@ -891,7 +1040,7 @@ export function PostCard({
           }}
           aria-label="Share post"
           title="Share"
-          className="flex min-h-[42px] w-full items-center justify-center rounded-lg px-2 py-1.5 text-[#4B5563] transition-colors active:scale-95 hover:bg-[#F0F2F5] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]/60 dark:hover:text-[#E4E6EB]"
+          className="flex min-h-[42px] w-full items-center justify-center rounded-lg px-2 py-1.5 text-[var(--fb-ink-muted)] transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] hover:text-[var(--fb-ink)]"
         >
           <SocialShareIcon filled={shareOpen} className="h-[20px] w-[20px]" />
         </button>
@@ -904,10 +1053,10 @@ export function PostCard({
           }}
           aria-label={localSaved ? 'Remove bookmark' : 'Save post'}
           title={localSaved ? 'Saved' : 'Save'}
-          className={`flex min-h-[42px] w-full items-center justify-center rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/60 ${
+          className={`flex min-h-[42px] w-full items-center justify-center rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
             localSaved
-              ? 'text-[#0866FF] dark:text-[#5AA7FF]'
-              : 'text-[#4B5563] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:text-[#E4E6EB]'
+              ? 'text-[var(--fb-blue)]'
+              : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
           }`}
         >
           <SocialBookmarkIcon filled={localSaved} className="h-[20px] w-[20px]" />
@@ -947,27 +1096,27 @@ export function PostCard({
       {/* REFRAMED POST + LARGE COMMENTS SHEET */}
       {detailOpen && (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#242526] sm:items-center sm:justify-center sm:bg-black/70 sm:p-4"
+          className="fixed inset-0 z-50 flex flex-col bg-[var(--fb-surface)] sm:items-center sm:justify-center sm:bg-black/70 sm:p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) closeDetail();
           }}
         >
-          <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white dark:bg-[#242526] sm:h-[92dvh] sm:max-w-[600px] sm:rounded-xl sm:shadow-2xl">
+          <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[var(--fb-surface)] sm:h-[92dvh] sm:max-w-[600px] sm:rounded-xl sm:border sm:border-[var(--fb-border)] sm:shadow-2xl">
             {/* Compact Top Bar: Back arrow + Author avatar/name/time + Close */}
-            <div className="flex shrink-0 items-center justify-between border-b border-[#E4E6EB] px-3 py-2 dark:border-[#3E4042]">
+            <div className="flex shrink-0 items-center justify-between border-b border-[var(--fb-border)] px-3 py-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   onClick={closeDetail}
                   aria-label="Back"
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-[#050505] hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                 >
                   <ArrowLeft className="h-4.5 w-4.5" />
                 </button>
                 <Avatar src={post.author.avatarUrl} name={post.author.fullName} size="sm" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <p className="truncate text-[13.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                    <p className="truncate text-[14.5px] font-bold text-[var(--fb-ink)]">
                       {post.author.fullName}
                     </p>
                     {user && !isAuthor && localFollowStatus !== 'self' && (
@@ -1031,7 +1180,7 @@ export function PostCard({
                       src={post.media[0].url}
                       alt={post.media[0].caption || 'Post photo'}
                       referrerPolicy="no-referrer"
-                      className="h-[22dvh] w-full object-contain sm:h-[25dvh]"
+                      className="h-[26dvh] w-full object-cover sm:h-[28dvh]"
                     />
                   )}
                 </div>
@@ -1114,9 +1263,9 @@ export function PostCard({
               </div>
             </div>
 
-            {/* Large Scrollable Comments Section (occupies the majority of space below) */}
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 no-scrollbar">
-              <div className="mb-2.5 flex items-center justify-between">
+            {/* Large Scrollable Comments Section with separate scroll & pinned composer */}
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex shrink-0 items-center justify-between border-b border-[#EFEFEF] px-4 py-2.5 dark:border-[#2F3336]">
                 <span className="text-[13.5px] font-bold text-[#050505] dark:text-[#E4E6EB]">
                   Comments{' '}
                   <span className="font-mono-tabular text-[12px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
@@ -1135,27 +1284,30 @@ export function PostCard({
                 )}
               </div>
 
-              <CommentThread
-                comments={commentsList}
-                isLoading={commentsQuery.isLoading}
-                postAuthorId={post.authorId}
-                postAuthorUsername={post.author.username}
-                currentUser={user}
-                onNavigateProfile={(username) => {
-                  closeDetail();
-                  navigate('profile', { username });
-                }}
-                onAddComment={(content, parentId) =>
-                  addCommentMutation.mutate({ content, parentId })
-                }
-                isSubmitting={addCommentMutation.isPending}
-                onReactComment={(id) => reactCommentMutation.mutate(id)}
-                onUpdateComment={(id, content) =>
-                  updateCommentMutation.mutate({ id, content })
-                }
-                onDeleteComment={(id) => deleteCommentMutation.mutate(id)}
-                inputId={`detail-comment-${post.id}`}
-              />
+              <div className="min-h-0 flex-1">
+                <CommentThread
+                  comments={commentsList}
+                  isLoading={commentsQuery.isLoading}
+                  postAuthorId={post.authorId}
+                  postAuthorUsername={post.author.username}
+                  currentUser={user}
+                  onNavigateProfile={(username) => {
+                    closeDetail();
+                    navigate('profile', { username });
+                  }}
+                  onAddComment={(content, parentId, media) =>
+                    addCommentMutation.mutate({ content, parentId, media })
+                  }
+                  isSubmitting={addCommentMutation.isPending}
+                  onReactComment={(id) => reactCommentMutation.mutate(id)}
+                  onUpdateComment={(id, content) =>
+                    updateCommentMutation.mutate({ id, content })
+                  }
+                  onDeleteComment={(id) => deleteCommentMutation.mutate(id)}
+                  inputId={`detail-comment-${post.id}`}
+                  separateScroll
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -1187,7 +1339,9 @@ export function PostCard({
         }}
         onOpenShare={() => setShareOpen(true)}
         onNavigateProfile={(uname) => navigate('profile', { username: uname })}
-        onAddComment={(content, parentId) => addCommentMutation.mutate({ content, parentId })}
+        onAddComment={(content, parentId, media) =>
+          addCommentMutation.mutate({ content, parentId, media })
+        }
         onReactComment={(id) => reactCommentMutation.mutate(id)}
         onUpdateComment={(id, content) => updateCommentMutation.mutate({ id, content })}
         onDeleteComment={(id) => deleteCommentMutation.mutate(id)}

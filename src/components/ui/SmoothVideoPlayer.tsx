@@ -834,7 +834,7 @@ export function SmoothVideoPlayer({
       className={cn(
         portraitFocus
           ? 'fixed inset-0 z-50 flex h-[100dvh] w-full flex-col items-center justify-center bg-black touch-none select-none transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none'
-          : 'relative w-full bg-black',
+          : 'relative h-full w-full bg-black',
         className
       )}
     >
@@ -872,7 +872,7 @@ export function SmoothVideoPlayer({
         className={
           portraitFocus
             ? 'group relative z-10 flex h-full w-full items-center justify-center overflow-hidden bg-black select-none touch-none'
-            : 'group relative z-10 aspect-video w-full overflow-hidden bg-black select-none touch-manipulation'
+            : 'group relative z-10 flex h-full w-full items-center justify-center overflow-hidden bg-black select-none touch-manipulation'
         }
       >
         <video

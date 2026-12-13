@@ -15,6 +15,8 @@ export async function ensureAdminSchema(): Promise<void> {
         ADD COLUMN IF NOT EXISTS moderation_reason text NOT NULL DEFAULT '';
 
       ALTER TABLE comments
+        ADD COLUMN IF NOT EXISTS media_url text NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS media_type text NOT NULL DEFAULT '',
         ADD COLUMN IF NOT EXISTS moderation_status text NOT NULL DEFAULT 'approved',
         ADD COLUMN IF NOT EXISTS moderation_reason text NOT NULL DEFAULT '';
 

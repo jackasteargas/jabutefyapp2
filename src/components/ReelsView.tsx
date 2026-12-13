@@ -21,7 +21,6 @@ import {
   Share2,
   Upload,
   User,
-  Video,
   Volume2,
   VolumeX,
   X,
@@ -41,12 +40,13 @@ import {
   SocialCommentIcon,
   SocialHeartIcon,
   SocialShareIcon,
+  WatchVideoIcon,
   formatCompactCount,
   formatRelativeTime,
 } from './ui/Primitives';
 import { AutoPlayVideo } from './ui/AutoPlayVideo';
 import { SmoothVideoPlayer } from './ui/SmoothVideoPlayer';
-import { CommentThread, type ThreadComment } from './ui/CommentThread';
+import { CommentThread, type CommentMediaPayload, type ThreadComment } from './ui/CommentThread';
 import { SaveToPlaylistModal, type UserPlaylistSummary } from './video/SaveToPlaylistModal';
 import { WatchCommentsSheet } from './video/WatchCommentsSheet';
 import { QueueDrawerModal } from './video/QueueDrawerModal';
@@ -153,9 +153,9 @@ function YouTubeVideoCard({
   const titleText = getVideoTitle(post);
 
   return (
-    <article className="bg-white dark:bg-[#0F0F0F] sm:rounded-xl sm:overflow-hidden">
-      {/* 16:9 Widescreen Autoplay-on-Scroll Thumbnail — clicking opens Watch view */}
-      <div className="relative">
+    <article className="bg-[var(--fb-surface)] sm:rounded-2xl sm:overflow-hidden sm:fb-card-shadow">
+      {/* 16:9 Widescreen Autoplay-on-Scroll Thumbnail — full-width on mobile with smooth rounded edges */}
+      <div className="relative w-full overflow-hidden rounded-2xl bg-black">
         <AutoPlayVideo
           src={mediaUrl}
           poster={thumbnailUrl || undefined}
@@ -163,8 +163,8 @@ function YouTubeVideoCard({
           onToggleMute={onToggleMute}
           accent="youtube"
           onClickVideo={() => onOpenWatch(entry)}
-          className="aspect-video w-full bg-black sm:rounded-xl"
-          videoClassName="h-full w-full object-contain"
+          className="aspect-video w-full bg-black"
+          videoClassName="h-full w-full object-cover"
         />
         {entry.durationSec && entry.durationSec > 0 ? (
           <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-bold font-mono-tabular text-white">
@@ -173,8 +173,8 @@ function YouTubeVideoCard({
         ) : null}
       </div>
 
-      {/* Clean YouTube Metadata Row ONLY: Owner Avatar + Title + Owner · Views · Period */}
-      <div className="flex items-start gap-2.5 px-2.5 pb-3 pt-2 sm:px-1">
+      {/* Clean YouTube Metadata Row ONLY: Owner Avatar + Single-line Truncated Title + Owner · Views · Period */}
+      <div className="flex items-start gap-2.5 px-3 pb-3 pt-2.5 sm:px-2.5">
         <button
           type="button"
           onClick={() => navigate('profile', { username: post.author.username })}
@@ -186,12 +186,12 @@ function YouTubeVideoCard({
         <button
           type="button"
           onClick={() => onOpenWatch(entry)}
-          className="min-w-0 flex-1 text-left focus:outline-none"
+          className="min-w-0 flex-1 overflow-hidden text-left focus:outline-none"
         >
-          <h2 className="line-clamp-2 text-[14.5px] font-bold leading-[1.28] text-[#0F0F0F] dark:text-[#F1F1F1]">
+          <h2 className="truncate text-[14.5px] font-bold leading-[1.28] text-[var(--fb-ink)]">
             {titleText}
           </h2>
-          <p className="mt-0.5 truncate text-[12px] text-[#606060] dark:text-[#AAAAAA]">
+          <p className="mt-0.5 truncate text-[12px] text-[var(--fb-ink-muted)]">
             <span>{post.author.fullName}</span>
             <span className="mx-1">·</span>
             <span className="font-mono-tabular">
@@ -556,10 +556,22 @@ function YouTubeWatchView({
   });
 
   const addCommentMutation = useMutation({
-    mutationFn: ({ content, parentId }: { content: string; parentId: number | null }) =>
+    mutationFn: ({
+      content,
+      parentId,
+      media,
+    }: {
+      content: string;
+      parentId: number | null;
+      media?: CommentMediaPayload;
+    }) =>
       apiFetch(`/api/posts/${post.id}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ content, parentId }),
+        body: JSON.stringify({
+          content,
+          parentId,
+          ...(media ? { mediaUrl: media.mediaUrl, mediaType: media.mediaType } : {}),
+        }),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['comments', post.id] });
@@ -681,11 +693,11 @@ function YouTubeWatchView({
     return (
       <div className="space-y-2.5 px-3 pb-4 pt-2 lg:px-0 lg:py-0">
         {recommendedEntries.length === 0 ? (
-          <p className="rounded-xl bg-[#F2F2F2] p-3.5 text-[12.5px] text-[#606060] dark:bg-[#1C1C1C] dark:text-[#AAAAAA]">
+          <p className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3.5 text-[12.5px] text-[var(--fb-ink-muted)]">
             {recsQuery.isLoading ? 'Finding related videos...' : 'No other videos uploaded yet.'}
           </p>
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2">
             {recommendedEntries.map((sug) => {
               const sugViews = getRealViewsCount(sug.post);
               const sugTitle = getVideoTitle(sug.post);
@@ -694,7 +706,7 @@ function YouTubeWatchView({
               return (
                 <div
                   key={`sug-${sug.post.id}-${sug.mediaId}`}
-                  className="group flex w-full items-start gap-2.5"
+                  className="group flex w-full items-start gap-2.5 rounded-xl p-1 transition-colors hover:bg-[var(--fb-surface-alt)]/70"
                 >
                   <button
                     type="button"
@@ -702,7 +714,7 @@ function YouTubeWatchView({
                     className="flex min-w-0 flex-1 items-start gap-2.5 text-left focus:outline-none"
                   >
                     {/* 16:9 static thumbnail + duration badge only (no play button) */}
-                    <div className="relative aspect-video w-[142px] shrink-0 overflow-hidden rounded-lg bg-black sm:w-[154px]">
+                    <div className="relative aspect-video w-[142px] shrink-0 overflow-hidden rounded-xl bg-black sm:w-[156px]">
                       {sug.thumbnailUrl ? (
                         <>
                           <img
@@ -765,14 +777,14 @@ function YouTubeWatchView({
                     </div>
 
                     {/* Title, creator name, views, upload date */}
-                    <div className="min-w-0 flex-1 py-0.5">
-                      <h3 className="line-clamp-2 text-[13px] font-bold leading-[1.3] text-[#0F0F0F] dark:text-[#F1F1F1]">
+                    <div className="min-w-0 flex-1 overflow-hidden py-0.5">
+                      <h3 className="truncate text-[13px] font-bold leading-[1.3] text-[var(--fb-ink)]">
                         {sugTitle}
                       </h3>
-                      <p className="mt-1 truncate text-[11.5px] font-medium text-[#606060] dark:text-[#AAAAAA]">
+                      <p className="mt-1 truncate text-[11.5px] font-medium text-[var(--fb-ink-muted)]">
                         {sug.post.author.fullName}
                       </p>
-                      <p className="mt-0.5 truncate text-[11px] text-[#606060] dark:text-[#AAAAAA]">
+                      <p className="mt-0.5 truncate text-[11px] text-[var(--fb-ink-muted)]">
                         <span className="font-mono-tabular">
                           {formatCompactCount(sugViews)} {sugViews === 1 ? 'view' : 'views'}
                         </span>
@@ -799,8 +811,8 @@ function YouTubeWatchView({
                     }
                     className={`mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
                       inQueue
-                        ? 'bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]'
-                        : 'text-[#606060] hover:bg-[#F2F2F2] dark:text-[#AAAAAA] dark:hover:bg-[#272727]'
+                        ? 'bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]'
+                        : 'text-[var(--fb-ink-muted)] hover:bg-[var(--fb-button-hover)] hover:text-[var(--fb-ink)]'
                     }`}
                   >
                     {inQueue ? <Check className="h-4 w-4" /> : <ListPlus className="h-4 w-4" />}
@@ -815,7 +827,7 @@ function YouTubeWatchView({
                   type="button"
                   disabled={recsQuery.isFetchingNextPage}
                   onClick={() => void recsQuery.fetchNextPage()}
-                  className="rounded-full bg-[#F2F2F2] px-4 py-1.5 text-[12px] font-bold text-[#0F0F0F] hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1]"
+                  className="rounded-full bg-[var(--fb-button)] px-4 py-1.5 text-[12px] font-bold text-[var(--fb-ink)] hover:bg-[var(--fb-button-hover)]"
                 >
                   {recsQuery.isFetchingNextPage ? 'Loading more...' : 'Show more videos'}
                 </button>
@@ -830,12 +842,12 @@ function YouTubeWatchView({
   return (
     <div
       data-no-swipe="true"
-      className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-[#0F0F0F] dark:bg-[#0F0F0F] dark:text-[#F1F1F1] md:h-[calc(100dvh-56px)] lg:grid lg:grid-cols-[minmax(0,1fr)_370px] xl:grid-cols-[minmax(0,1fr)_400px]"
+      className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[var(--fb-canvas)] text-[var(--fb-ink)] md:h-[calc(100dvh-56px)] lg:grid lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]"
     >
-      {/* LEFT / TOP COLUMN */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:border-r lg:border-[#E5E5E5] lg:dark:border-[#242424]">
-        {/* Pinned 16:9 Video Player at top (like YouTube mobile) */}
-        <div className="aspect-video w-full shrink-0 bg-black">
+      {/* LEFT / TOP COLUMN: Pinned 16:9 on mobile; spacious scrolling theater column on desktop */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:block lg:overflow-y-auto lg:px-6 lg:py-5 xl:px-8 no-scrollbar">
+        {/* Video Player Frame */}
+        <div className="aspect-video w-full shrink-0 bg-black lg:aspect-auto lg:h-[min(56dvh,520px)] lg:overflow-hidden lg:rounded-2xl lg:ring-1 lg:ring-[var(--fb-border)]/70 lg:shadow-[0_14px_38px_rgba(0,0,0,0.42)]">
           <SmoothVideoPlayer
             key={`${post.id}-${playerSrc}`}
             src={playerSrc}
@@ -869,96 +881,69 @@ function YouTubeWatchView({
           />
         </div>
 
-        {/* Single Unified Scrollable Area Below Player (Details + Comments + Recommended Videos) */}
+        {/* Video Details, Creator + Actions, Description & Comments */}
         <div
           ref={watchScrollRef}
-          className="min-h-0 flex-1 overflow-y-auto bg-white no-scrollbar dark:bg-[#0F0F0F]"
+          className="min-h-0 flex-1 overflow-y-auto bg-[var(--fb-surface)] lg:mt-4 lg:flex-none lg:overflow-visible lg:bg-transparent no-scrollbar"
         >
-          {/* Video Details */}
-          <div className="bg-white pb-3 dark:bg-[#0F0F0F] lg:pb-5">
-            {/* SECTION 4: Video Info */}
-            <div className="px-3 pt-2.5 sm:px-4">
-              <h1 className="text-[16.5px] font-bold leading-snug tracking-[-0.015em] sm:text-[18.5px]">
+          <div className="bg-[var(--fb-surface)] pb-3 lg:bg-transparent lg:pb-6">
+            {/* Title */}
+            <div className="px-3 pt-2.5 sm:px-4 lg:px-0 lg:pt-0">
+              <h1 className="text-[16.5px] font-bold leading-snug tracking-[-0.015em] text-[var(--fb-ink)] sm:text-[18.5px] lg:text-[20px]">
                 <RichText text={titleText} />
               </h1>
-              <button
-                type="button"
-                onClick={() => setDescOpen((v) => !v)}
-                className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-[#606060] dark:text-[#AAAAAA]"
-              >
-                <span className="font-mono-tabular">
-                  {formatCompactCount(views)} {views === 1 ? 'view' : 'views'}
-                </span>
-                <span>·</span>
-                <span>{formatRelativeTime(post.createdAt)}</span>
-                {description && (
-                  <span className="ml-1 font-bold text-[#0F0F0F] dark:text-[#F1F1F1]">
-                    {descOpen ? 'Show less' : '...more'}
-                  </span>
-                )}
-              </button>
+            </div>
 
-              {descOpen && description && (
-                <div
-                  data-desc-scroll="true"
-                  className="mt-2 max-h-24 overflow-y-auto rounded-xl bg-[#F2F2F2] p-3 text-[13px] leading-relaxed whitespace-pre-wrap dark:bg-[#1E1E1E]"
+            {/* Creator Info + Follow + Desktop Action Pills */}
+            <div className="mt-2.5 flex flex-col gap-2 px-3 sm:px-4 lg:mt-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4 lg:px-0">
+              <div className="flex min-w-0 items-center justify-between gap-3 lg:justify-start">
+                <button
+                  type="button"
+                  onClick={() => navigate('profile', { username: post.author.username })}
+                  className="flex min-w-0 items-center gap-2.5 text-left group"
                 >
-                  <RichText text={description} />
-                </div>
-              )}
-            </div>
+                  <Avatar
+                    src={post.author.avatarUrl}
+                    name={post.author.fullName}
+                    size="sm"
+                    className="h-9 w-9 shrink-0 lg:h-10 lg:w-10"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-bold text-[var(--fb-ink)] group-hover:underline lg:text-[15px]">
+                      {post.author.fullName}
+                    </p>
+                    <p className="font-display-script truncate text-[12.5px] text-[var(--fb-ink-muted)] lg:text-[13px]">
+                      @{post.author.username}
+                    </p>
+                  </div>
+                </button>
 
-            {/* SECTION 5: Creator Information (Avatar, Username/Name, Follow button) */}
-            <div className="mt-2 flex items-center justify-between gap-2.5 px-3 sm:px-4">
-              <button
-                type="button"
-                onClick={() => navigate('profile', { username: post.author.username })}
-                className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-              >
-                <Avatar
-                  src={post.author.avatarUrl}
-                  name={post.author.fullName}
-                  size="sm"
-                  className="h-9 w-9 shrink-0"
-                />
-                <div className="min-w-0">
-                  <p className="truncate text-[14px] font-bold text-[#0F0F0F] dark:text-[#F1F1F1]">
-                    {post.author.fullName}
-                  </p>
-                  <p className="truncate text-[11.5px] text-[#606060] dark:text-[#AAAAAA]">
-                    @{post.author.username}
-                  </p>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  disabled={isOwnVideo || followMutation.isPending}
+                  onClick={() => {
+                    if (!user) {
+                      useAppStore.getState().openAuthModal('Sign in to follow creators');
+                      return;
+                    }
+                    if (!isOwnVideo) {
+                      followMutation.mutate();
+                    }
+                  }}
+                  title={isOwnVideo ? 'Your own channel' : undefined}
+                  className={`shrink-0 rounded-full px-4 py-1.5 text-[12.5px] font-bold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 lg:ml-1 lg:px-4.5 lg:py-2 lg:text-[13px] ${
+                    isFollowing && !isOwnVideo
+                      ? 'bg-[var(--fb-button)] text-[var(--fb-ink)] hover:bg-[var(--fb-button-hover)]'
+                      : 'bg-[var(--fb-ink)] text-[var(--fb-canvas)] hover:opacity-90'
+                  }`}
+                >
+                  {isFollowing && !isOwnVideo ? 'Following' : 'Follow'}
+                </button>
+              </div>
 
-              <button
-                type="button"
-                disabled={isOwnVideo || followMutation.isPending}
-                onClick={() => {
-                  if (!user) {
-                    useAppStore.getState().openAuthModal('Sign in to follow creators');
-                    return;
-                  }
-                  if (!isOwnVideo) {
-                    followMutation.mutate();
-                  }
-                }}
-                title={isOwnVideo ? 'Your own channel' : undefined}
-                className={`shrink-0 rounded-full px-4 py-1.5 text-[12.5px] font-bold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${
-                  isFollowing && !isOwnVideo
-                    ? 'bg-[#F2F2F2] text-[#0F0F0F] hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1]'
-                    : 'bg-[#0F0F0F] text-white hover:opacity-90 dark:bg-[#F1F1F1] dark:text-[#0F0F0F]'
-                }`}
-              >
-                {isFollowing && !isOwnVideo ? 'Following' : 'Follow'}
-              </button>
-            </div>
-
-            {/* SECTION 6: Transparent Horizontal Social Action Toolbar in EXACT ORDER:
-                1. LOVE + count -> 2. SHARE (icon only) -> 3. DOWNLOAD (icon only) -> 4. SAVE (icon only) -> 5. 3-dots More options */}
-            <div className="mt-1.5 px-3 sm:px-4">
-              <div className="flex items-center justify-between gap-1 bg-transparent">
-                {/* 1. LOVE + likes count next to icon */}
+              {/* Action Toolbar: sleek pills on desktop, compact row on mobile */}
+              <div className="flex items-center justify-between gap-1 bg-transparent lg:shrink-0 lg:justify-end lg:gap-2">
+                {/* 1. LOVE + count */}
                 <button
                   type="button"
                   onClick={() => {
@@ -970,8 +955,8 @@ function YouTubeWatchView({
                   }}
                   aria-label={localReaction ? 'Remove love' : 'Love video'}
                   title={localReaction ? 'Loved' : 'Love'}
-                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-full bg-transparent py-2 transition-all active:scale-95 hover:bg-black/5 dark:hover:bg-white/10 ${
-                    localReaction ? 'text-[#F33E58]' : 'text-[#0F0F0F] dark:text-[#F1F1F1]'
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 transition-all active:scale-95 hover:bg-[var(--fb-surface-alt)] lg:flex-none lg:border lg:border-[var(--fb-border)]/80 lg:bg-[var(--fb-surface)] lg:px-3.5 lg:py-1.5 ${
+                    localReaction ? 'text-[#F33E58]' : 'text-[var(--fb-ink)]'
                   }`}
                 >
                   <AnimatedHeartIcon
@@ -984,23 +969,26 @@ function YouTubeWatchView({
                   </span>
                 </button>
 
-                {/* 2. SHARE (icon only) */}
+                {/* 2. SHARE */}
                 <button
                   type="button"
                   onClick={() => void handleShare()}
                   aria-label={copied ? 'Link copied' : 'Share video'}
                   title={copied ? 'Link copied' : 'Share'}
-                  className="flex flex-1 items-center justify-center rounded-full bg-transparent py-2 text-[#0F0F0F] transition-colors active:scale-95 hover:bg-black/5 dark:text-[#F1F1F1] dark:hover:bg-white/10"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-[var(--fb-ink)] transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] lg:flex-none lg:border lg:border-[var(--fb-border)]/80 lg:bg-[var(--fb-surface)] lg:px-3.5 lg:py-1.5"
                 >
                   {copied ? (
                     <Check className="h-[18px] w-[18px] text-[#31A24C]" />
                   ) : (
                     <SocialShareIcon className="h-[18px] w-[18px]" />
                   )}
+                  <span className="hidden text-[12.5px] font-semibold lg:inline">
+                    {copied ? 'Copied' : 'Share'}
+                  </span>
                 </button>
 
-                {/* 3. DOWNLOAD (icon only, in-app offline playback only) */}
-                <div className="flex flex-1 items-center justify-center gap-0.5">
+                {/* 3. DOWNLOAD */}
+                <div className="flex flex-1 items-center justify-center gap-0.5 lg:flex-none">
                   <button
                     type="button"
                     disabled={!allowDownloads}
@@ -1025,12 +1013,12 @@ function YouTubeWatchView({
                             ? `Downloading (${downloadPct}%)`
                             : 'Download for offline viewing'
                     }
-                    className={`flex flex-1 items-center justify-center rounded-full bg-transparent py-2 transition-colors active:scale-95 hover:bg-black/5 disabled:opacity-45 dark:hover:bg-white/10 ${
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] disabled:opacity-45 lg:flex-none lg:border lg:border-[var(--fb-border)]/80 lg:bg-[var(--fb-surface)] lg:px-3.5 lg:py-1.5 ${
                       downloadRec?.status === 'completed'
                         ? 'text-[#31A24C]'
                         : downloadRec?.status === 'failed'
                           ? 'text-[#E41E3F]'
-                          : 'text-[#0F0F0F] dark:text-[#F1F1F1]'
+                          : 'text-[var(--fb-ink)]'
                     }`}
                   >
                     {downloadRec?.status === 'downloading' ? (
@@ -1046,20 +1034,27 @@ function YouTubeWatchView({
                     ) : (
                       <Download className="h-[18px] w-[18px]" />
                     )}
+                    <span className="hidden text-[12.5px] font-semibold lg:inline">
+                      {downloadRec?.status === 'completed'
+                        ? 'Saved'
+                        : downloadRec?.status === 'downloading'
+                          ? `${downloadPct}%`
+                          : 'Download'}
+                    </span>
                   </button>
                   {downloadRec?.status === 'downloading' && (
                     <button
                       type="button"
                       onClick={() => void deleteOfflineDownload(post.id)}
                       aria-label="Cancel download"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#606060] hover:bg-black/10 dark:text-[#AAAAAA]"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--fb-ink-muted)] hover:bg-[var(--fb-button-hover)]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
 
-                {/* 4. SAVE (icon only) */}
+                {/* 4. SAVE */}
                 <button
                   type="button"
                   onClick={() => {
@@ -1071,47 +1066,79 @@ function YouTubeWatchView({
                   }}
                   aria-label="Save video to playlist"
                   title="Save to playlist"
-                  className={`flex flex-1 items-center justify-center rounded-full bg-transparent py-2 transition-colors active:scale-95 hover:bg-black/5 dark:hover:bg-white/10 ${
-                    localSaved || inAnyPlaylist
-                      ? 'text-[#0866FF] dark:text-[#5AA7FF]'
-                      : 'text-[#0F0F0F] dark:text-[#F1F1F1]'
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] lg:flex-none lg:border lg:border-[var(--fb-border)]/80 lg:bg-[var(--fb-surface)] lg:px-3.5 lg:py-1.5 ${
+                    localSaved || inAnyPlaylist ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink)]'
                   }`}
                 >
                   <SocialBookmarkIcon
                     filled={localSaved || inAnyPlaylist}
                     className="h-[18px] w-[18px]"
                   />
+                  <span className="hidden text-[12.5px] font-semibold lg:inline">
+                    {localSaved || inAnyPlaylist ? 'Saved' : 'Save'}
+                  </span>
                 </button>
 
-                {/* 5. MORE OPTIONS (3 dots next to Save button) */}
+                {/* 5. MORE OPTIONS */}
                 <button
                   type="button"
                   onClick={() => setMoreMenuOpen(true)}
                   aria-label="More options"
                   title="More options"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-transparent text-[#0F0F0F] transition-colors active:scale-95 hover:bg-black/5 dark:text-[#F1F1F1] dark:hover:bg-white/10"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--fb-ink)] transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] lg:border lg:border-[var(--fb-border)]/80 lg:bg-[var(--fb-surface)]"
                 >
                   <MoreVertical className="h-[18px] w-[18px]" />
                 </button>
               </div>
-
-              {downloadNotice && (
-                <p className="mt-1.5 px-2 text-[11.5px] font-medium text-[#E41E3F]">
-                  {downloadNotice}
-                </p>
-              )}
             </div>
 
-            {/* SECTION 7: Comments Preview Card (opens draggable WatchCommentsSheet) */}
-            <div className="mt-1.5 px-3 sm:px-4">
+            {downloadNotice && (
+              <p className="mt-1.5 px-3 text-[12px] font-medium text-[#E41E3F] sm:px-4 lg:px-0">
+                {downloadNotice}
+              </p>
+            )}
+
+            {/* Views · Date · Description Card */}
+            <div className="mt-2.5 px-3 sm:px-4 lg:mt-3.5 lg:px-0">
+              <div className="rounded-xl border border-[var(--fb-border)]/65 bg-[var(--fb-surface-alt)]/75 px-3.5 py-2.5 lg:bg-[var(--fb-surface)]">
+                <button
+                  type="button"
+                  onClick={() => setDescOpen((v) => !v)}
+                  className="flex w-full flex-wrap items-center gap-1.5 text-left text-[12.5px] font-semibold text-[var(--fb-ink)]"
+                >
+                  <span className="font-mono-tabular">
+                    {formatCompactCount(views)} {views === 1 ? 'view' : 'views'}
+                  </span>
+                  <span className="text-[var(--fb-ink-muted)]">·</span>
+                  <span className="text-[var(--fb-ink-muted)]">{formatRelativeTime(post.createdAt)}</span>
+                  {description && (
+                    <span className="ml-auto text-[12px] font-bold text-[var(--fb-blue)]">
+                      {descOpen ? 'Show less' : 'Show description'}
+                    </span>
+                  )}
+                </button>
+
+                {descOpen && description && (
+                  <div
+                    data-desc-scroll="true"
+                    className="mt-2 max-h-36 overflow-y-auto border-t border-[var(--fb-border)]/50 pt-2 text-[13px] leading-relaxed whitespace-pre-wrap text-[var(--fb-ink)]"
+                  >
+                    <RichText text={description} />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Mobile Comments Preview Card (opens draggable WatchCommentsSheet) */}
+            <div className="mt-2 px-3 sm:px-4 lg:hidden">
               <button
                 type="button"
                 onClick={() => setCommentsOpen(true)}
-                className="w-full rounded-xl bg-[#F2F2F2] px-3 py-2 text-left transition-colors hover:bg-[#E8E8E8] dark:bg-[#1E1E1E] dark:hover:bg-[#272727]"
+                className="w-full rounded-xl border border-[var(--fb-border)]/65 bg-[var(--fb-surface-alt)] px-3 py-2 text-left transition-colors hover:bg-[var(--fb-button-hover)]"
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-bold">Comments</span>
-                  <span className="font-mono-tabular text-[12px] font-semibold text-[#606060] dark:text-[#AAAAAA]">
+                  <span className="text-[13px] font-bold text-[var(--fb-ink)]">Comments</span>
+                  <span className="font-mono-tabular text-[12px] font-semibold text-[var(--fb-ink-muted)]">
                     {formatCompactCount(commentsList.length)}
                   </span>
                 </div>
@@ -1124,33 +1151,63 @@ function YouTubeWatchView({
                       size="xs"
                       className="h-6 w-6 shrink-0 text-[9px]"
                     />
-                    <p className="min-w-0 flex-1 truncate text-[12.5px] text-[#0F0F0F] dark:text-[#E4E6EB]">
+                    <p className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--fb-ink)]">
                       <span className="mr-1.5 font-semibold">
                         @{topPreviewComment.author.username}
                       </span>
-                      <span className="text-[#536471] dark:text-[#AAAAAA]">
+                      <span className="text-[var(--fb-ink-muted)]">
                         {topPreviewComment.content}
                       </span>
                     </p>
                   </div>
                 ) : (
-                  <p className="mt-1 text-[12px] text-[#606060] dark:text-[#AAAAAA]">
+                  <p className="mt-1 text-[12px] text-[var(--fb-ink-muted)]">
                     Be the first to share a comment on this video.
                   </p>
                 )}
               </button>
             </div>
+
+            {/* Desktop Inline Comments Section */}
+            <div className="mt-4 hidden rounded-2xl border border-[var(--fb-border)]/70 bg-[var(--fb-surface)] p-4 lg:block">
+              <div className="mb-3 flex items-center gap-2">
+                <h2 className="text-[15px] font-bold text-[var(--fb-ink)]">Comments</h2>
+                <span className="font-mono-tabular text-[13px] font-semibold text-[var(--fb-ink-muted)]">
+                  {formatCompactCount(commentsList.length)}
+                </span>
+              </div>
+              <CommentThread
+                comments={commentsList}
+                isLoading={commentsQuery.isLoading}
+                postAuthorId={post.authorId}
+                postAuthorUsername={post.author.username}
+                currentUser={user}
+                onNavigateProfile={(username) => navigate('profile', { username })}
+                onAddComment={(content, parentId, media) =>
+                  addCommentMutation.mutate({ content, parentId, media })
+                }
+                isSubmitting={addCommentMutation.isPending}
+                onReactComment={(id) => reactCommentMutation.mutate(id)}
+                onUpdateComment={(id, content) => updateCommentMutation.mutate({ id, content })}
+                onDeleteComment={(id) => deleteCommentMutation.mutate(id)}
+                inputId={`desktop-watch-comment-${post.id}`}
+                compact
+              />
+            </div>
           </div>
 
           {/* SECTION 8 (Mobile): Recommended Videos seamlessly below details in the same scroll feed */}
-          <div className="border-t border-[#F0F2F5] dark:border-[#1E1E1E] lg:hidden">
+          <div className="border-t border-[var(--fb-border)]/70 lg:hidden">
             {renderSuggestionsList()}
           </div>
         </div>
       </div>
 
-      {/* SECTION 8 (Desktop Right Sidebar): Recommended Videos */}
-      <aside className="hidden h-full overflow-y-auto p-3 no-scrollbar lg:block">
+      {/* SECTION 8 (Desktop Right Sidebar): Up Next Recommended Videos */}
+      <aside className="hidden h-full overflow-y-auto border-l border-[var(--fb-border)]/75 bg-[var(--fb-surface)]/45 p-4 no-scrollbar lg:block">
+        <h2 className="mb-3 px-1 text-[14px] font-bold tracking-tight text-[var(--fb-ink)]">
+          Up next
+        </h2>
         {renderSuggestionsList()}
       </aside>
 
@@ -1165,7 +1222,9 @@ function YouTubeWatchView({
         currentUser={user}
         isSubmitting={addCommentMutation.isPending}
         onNavigateProfile={(uname) => navigate('profile', { username: uname })}
-        onAddComment={(content, parentId) => addCommentMutation.mutate({ content, parentId })}
+        onAddComment={(content, parentId, media) =>
+          addCommentMutation.mutate({ content, parentId, media })
+        }
         onReactComment={(cid) => reactCommentMutation.mutate(cid)}
         onUpdateComment={(id, content) => updateCommentMutation.mutate({ id, content })}
         onDeleteComment={(id) => deleteCommentMutation.mutate(id)}
@@ -1752,7 +1811,7 @@ function ReelSlide({
             <button
               type="button"
               onClick={() => navigate('profile', { username: post.author.username })}
-              className="truncate text-[15.5px] font-bold tracking-[-0.01em] text-white drop-shadow hover:underline"
+              className="font-display-script truncate text-[16px] text-white drop-shadow hover:underline"
             >
               @{post.author.username}
             </button>
@@ -2355,10 +2414,22 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
   });
 
   const drawerAddComment = useMutation({
-    mutationFn: ({ content, parentId }: { content: string; parentId: number | null }) =>
+    mutationFn: ({
+      content,
+      parentId,
+      media,
+    }: {
+      content: string;
+      parentId: number | null;
+      media?: CommentMediaPayload;
+    }) =>
       apiFetch(`/api/posts/${commentPost!.id}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ content, parentId }),
+        body: JSON.stringify({
+          content,
+          parentId,
+          ...(media ? { mediaUrl: media.mediaUrl, mediaType: media.mediaType } : {}),
+        }),
       }),
     onSuccess: () => {
       setCommentPost((prev) => (prev ? { ...prev, commentCount: prev.commentCount + 1 } : prev));
@@ -2465,7 +2536,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
       className={`relative flex w-full flex-col ${
         isReelsMode
           ? 'h-[100dvh] overflow-hidden bg-black md:h-[calc(100dvh-56px)]'
-          : 'min-h-[100dvh] bg-white dark:bg-[#0F0F0F] md:min-h-[calc(100dvh-56px)]'
+          : 'min-h-[100dvh] bg-[var(--fb-canvas)] text-[var(--fb-ink)] md:min-h-[calc(100dvh-56px)]'
       }`}
     >
       {/* TOP NAVIGATION BAR: Full-bleed transparent TikTok overlay in Reels mode (fades seamlessly with comments), clean bar in Videos mode */}
@@ -2492,7 +2563,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
         className={
           isReelsMode
             ? 'pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[54px] items-center justify-between px-3.5 text-white sm:px-6'
-            : 'sticky top-0 z-30 flex h-[52px] w-full shrink-0 items-center justify-between border-b border-[#E5E5E5] bg-white px-3 text-[#0F0F0F] transition-colors dark:border-[#272727] dark:bg-[#0F0F0F] dark:text-[#F1F1F1] sm:px-6 md:top-14'
+            : 'sticky top-0 z-30 flex h-[52px] w-full shrink-0 items-center justify-between border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 text-[var(--fb-ink)] transition-colors sm:px-6 md:top-14'
         }
       >
         {isReelsMode ? (
@@ -2556,7 +2627,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
         ) : (
           <>
             <div className="flex items-center gap-2">
-              <Video className="h-5 w-5 text-[#0F0F0F] dark:text-[#F1F1F1]" />
+              <WatchVideoIcon className="h-[22px] w-[22px] text-[var(--fb-ink)]" />
               <h1 className="text-[17px] font-bold tracking-[-0.015em]">Videos</h1>
             </div>
 
@@ -2566,16 +2637,16 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                 onClick={() => navigate('downloads')}
                 aria-label="Offline downloads"
                 title="Offline downloads"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F2F2F2] text-[#0F0F0F] transition-colors hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1]"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--fb-button)] text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
               >
-                <HardDriveDownload className="h-4 w-4 text-[#31A24C]" />
+                <HardDriveDownload className="h-4 w-4 text-[#22C55E]" />
               </button>
 
               <button
                 type="button"
                 onClick={handleToggleMute}
                 aria-label={muted ? 'Unmute playback' : 'Mute playback'}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F2F2F2] text-[#0F0F0F] transition-colors hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1]"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--fb-button)] text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
               >
                 {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
@@ -2584,7 +2655,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                 <button
                   type="button"
                   onClick={() => openUploadFor('video')}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0866FF] px-3.5 py-1.5 text-[13px] font-bold text-white transition-colors active:scale-95 hover:bg-[#075CE6]"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--fb-blue)] px-3.5 py-1.5 text-[13px] font-bold text-white transition-colors active:scale-95 hover:bg-[var(--fb-blue-hover)]"
                 >
                   <Plus className="h-4 w-4 stroke-[2.6]" />
                   <span>Upload</span>
@@ -2599,7 +2670,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
       {isLoading ? (
         <div
           className={`flex flex-1 flex-col items-center justify-center gap-3 py-20 ${
-            isReelsMode ? 'text-white/80' : 'text-[#606060] dark:text-[#AAAAAA]'
+            isReelsMode ? 'text-white/80' : 'text-[var(--fb-ink-muted)]'
           }`}
         >
           <Loader2 className="h-8 w-8 animate-spin" />
@@ -2610,14 +2681,14 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
       ) : isError ? (
         <div
           className={`flex flex-1 flex-col items-center justify-center gap-3 px-6 py-20 text-center ${
-            isReelsMode ? 'text-white' : 'text-[#0F0F0F] dark:text-[#F1F1F1]'
+            isReelsMode ? 'text-white' : 'text-[var(--fb-ink)]'
           }`}
         >
           <p className="text-sm opacity-80">Unable to load right now.</p>
           <button
             type="button"
             onClick={() => refetch()}
-            className="rounded-full bg-[#0866FF] px-5 py-2 text-sm font-bold text-white hover:bg-[#075CE6]"
+            className="rounded-full bg-[var(--fb-blue)] px-5 py-2 text-sm font-bold text-white hover:bg-[var(--fb-blue-hover)]"
           >
             Try again
           </button>
@@ -2626,9 +2697,9 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
         /* ==================== FULL-SCREEN YOUTUBE VIDEOS FEED ==================== */
         <div className="w-full pb-4 sm:px-3 sm:pt-3">
           {videoEntries.length === 0 ? (
-            <div className="mx-3 mt-6 flex flex-col items-center justify-center gap-4 rounded-2xl border border-[#E5E5E5] bg-white px-6 py-14 text-center dark:border-[#272727] dark:bg-[#181818] sm:mx-auto sm:max-w-lg">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#F2F2F2] text-[#0F0F0F] dark:bg-[#272727] dark:text-[#F1F1F1]">
-                <Video className="h-8 w-8" />
+            <div className="mx-3 mt-6 flex flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--fb-border)] bg-[var(--fb-surface)] px-6 py-14 text-center sm:mx-auto sm:max-w-lg">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--fb-button)] text-[var(--fb-ink)]">
+                <WatchVideoIcon className="h-8 w-8" />
               </div>
               <div>
                 <h2 className="text-[19px] font-bold">No videos yet</h2>
@@ -2830,7 +2901,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                 </button>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              <div className="min-h-0 flex-1">
                 <CommentThread
                   comments={drawerCommentsQuery.data?.comments || []}
                   isLoading={drawerCommentsQuery.isLoading}
@@ -2841,14 +2912,15 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                     closeReelComments();
                     navigate('profile', { username: uname });
                   }}
-                  onAddComment={(content, parentId) =>
-                    drawerAddComment.mutate({ content, parentId })
+                  onAddComment={(content, parentId, media) =>
+                    drawerAddComment.mutate({ content, parentId, media })
                   }
                   isSubmitting={drawerAddComment.isPending}
                   onReactComment={(cid) => drawerReactComment.mutate(cid)}
                   onUpdateComment={(id, content) => drawerUpdateComment.mutate({ id, content })}
                   onDeleteComment={(id) => drawerDeleteComment.mutate(id)}
                   inputId={`reel-reply-input-${commentPost.id}`}
+                  separateScroll
                 />
               </div>
             </div>

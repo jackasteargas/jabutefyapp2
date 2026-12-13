@@ -212,13 +212,25 @@ const AUTH_REQUIRED_REASONS: Partial<Record<NavSection, string>> = {
   admin: 'Sign in to access the admin dashboard',
 };
 
+function getInitialDarkMode(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const saved = window.localStorage.getItem('jabutefy_theme');
+    const isDark = saved !== 'light';
+    document.documentElement.classList.toggle('dark', isDark);
+    return isDark;
+  } catch {
+    return true;
+  }
+}
+
 export const useAppStore = create<AppState>((set) => ({
   token: null,
   user: null,
   authReady: false,
   authModalOpen: false,
   authPromptReason: null,
-  darkMode: false,
+  darkMode: getInitialDarkMode(),
   activeNav: 'home',
   lastNavDirection: 0,
   homeTapNonce: 0,
@@ -268,6 +280,11 @@ export const useAppStore = create<AppState>((set) => ({
       const next = !state.darkMode;
       if (typeof document !== 'undefined') {
         document.documentElement.classList.toggle('dark', next);
+      }
+      try {
+        window.localStorage.setItem('jabutefy_theme', next ? 'dark' : 'light');
+      } catch {
+        // Ignore storage errors
       }
       return { darkMode: next };
     }),

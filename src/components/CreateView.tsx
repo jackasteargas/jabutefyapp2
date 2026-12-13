@@ -31,7 +31,6 @@ import {
   Trash2,
   Upload,
   Users,
-  Video,
   X,
 } from 'lucide-react';
 import { apiFetch, uploadMediaWithProgress } from '../lib/api';
@@ -52,7 +51,7 @@ import {
 } from '../lib/videoThumbnail';
 import { useAppStore, type CreateMode } from '../store/useAppStore';
 import type { PostItem, SubtitleTrackItem } from './PostCard';
-import { Avatar, formatRelativeTime } from './ui/Primitives';
+import { Avatar, WatchVideoIcon, formatRelativeTime } from './ui/Primitives';
 import { HashtagTextarea, RichText } from './ui/RichText';
 
 type Audience = 'public' | 'friends' | 'only_me';
@@ -1208,12 +1207,12 @@ export function CreateView() {
             <div
               role="tablist"
               aria-label="Upload type"
-              className="grid w-full grid-cols-3 rounded-xl bg-[#F0F2F5] p-1 dark:bg-[#242526] sm:w-auto sm:inline-grid sm:min-w-[320px]"
+              className="grid w-full grid-cols-3 rounded-xl bg-[var(--fb-surface-alt)] p-1 sm:w-auto sm:inline-grid sm:min-w-[320px]"
             >
               {(
                 [
                   { id: 'post', label: 'Post', icon: ImageIcon },
-                  { id: 'video', label: 'Video', icon: Video },
+                  { id: 'video', label: 'Video', icon: WatchVideoIcon },
                   { id: 'reel', label: 'Reel', icon: Clapperboard },
                 ] as const
               ).map((tab) => {
@@ -1230,8 +1229,8 @@ export function CreateView() {
                       active
                         ? tab.id === 'reel'
                           ? 'bg-[#FE2C55] text-white shadow-xs'
-                          : 'bg-white text-[#050505] shadow-xs dark:bg-[#3A3B3C] dark:text-white'
-                        : 'text-[#65676B] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:text-white'
+                          : 'bg-[var(--fb-surface)] text-[var(--fb-ink)] shadow-xs'
+                        : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" />

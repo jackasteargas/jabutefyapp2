@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PostItem } from './PostCard';
-import { Avatar, Card, formatCompactCount, formatRelativeTime } from './ui/Primitives';
+import { Avatar, Card, WatchVideoIcon, formatCompactCount, formatRelativeTime } from './ui/Primitives';
 
 export type HomeMediaKind = 'reel' | 'video';
 
@@ -126,7 +126,7 @@ function ReelsShelfGlyph() {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="h-[22px] w-[22px] shrink-0 text-[#050505] dark:text-[#E4E6EB]"
+      className="h-[22px] w-[22px] shrink-0 text-[var(--fb-ink)]"
       fill="none"
       aria-hidden="true"
     >
@@ -151,20 +151,7 @@ function ReelsShelfGlyph() {
 }
 
 function VideosShelfGlyph() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="h-[22px] w-[22px] shrink-0 text-[#050505] dark:text-[#E4E6EB]"
-      fill="none"
-      aria-hidden="true"
-    >
-      <rect x="2.2" y="4.5" width="19.6" height="15" rx="4" fill="currentColor" />
-      <path
-        d="M10 9.15v5.7a.55.55 0 0 0 .84.47l4.72-2.85a.55.55 0 0 0 0-.94L10.84 8.68a.55.55 0 0 0-.84.47Z"
-        fill="var(--fb-surface)"
-      />
-    </svg>
-  );
+  return <WatchVideoIcon className="h-[22px] w-[22px] shrink-0 text-[var(--fb-ink)]" />;
 }
 
 function StaticMediaPoster({
@@ -326,7 +313,7 @@ export function HomeMediaShelf({
             className="inline-flex min-h-[36px] items-center gap-2 rounded-lg pr-2 text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF]"
           >
             {kind === 'reel' ? <ReelsShelfGlyph /> : <VideosShelfGlyph />}
-            <span className="whitespace-nowrap text-[16.5px] font-bold tracking-[-0.02em] text-[#050505] dark:text-[#E4E6EB]">
+            <span className="whitespace-nowrap text-[16.5px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
               {titleLabel}
             </span>
           </button>
@@ -401,7 +388,7 @@ export function HomeMediaShelf({
                     type="button"
                     onClick={() => onOpenItem(post, 'reel')}
                     aria-label={`Watch reel: ${title}`}
-                    className="relative block aspect-[9/16] w-full overflow-hidden rounded-xl bg-[#18191A] ring-1 ring-black/[0.06] transition-transform duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:ring-white/[0.08]"
+                    className="relative block aspect-[9/16] w-full overflow-hidden rounded-2xl bg-[#0B1120] ring-1 ring-black/[0.06] transition-transform duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] dark:ring-white/[0.08]"
                   >
                     <StaticMediaPoster
                       thumbnailUrl={video.thumbnailUrl}
@@ -451,7 +438,7 @@ export function HomeMediaShelf({
                   type="button"
                   onClick={() => onOpenItem(post, 'video')}
                   aria-label={`Watch video: ${title}`}
-                  className="relative block aspect-video w-full overflow-hidden rounded-xl bg-[#0F0F0F] ring-1 ring-black/[0.06] transition-transform duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:ring-white/[0.08]"
+                  className="relative block aspect-video w-full overflow-hidden rounded-2xl bg-[#0B1120] ring-1 ring-black/[0.06] transition-transform duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] dark:ring-white/[0.08]"
                 >
                   <StaticMediaPoster
                     thumbnailUrl={video.thumbnailUrl}
@@ -470,7 +457,7 @@ export function HomeMediaShelf({
                     type="button"
                     onClick={() => onOpenAuthor(post.author.username)}
                     aria-label={`View ${post.author.fullName}'s profile`}
-                    className="mt-0.5 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF]"
+                    className="mt-0.5 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)]"
                   >
                     <Avatar src={post.author.avatarUrl} name={post.author.fullName} size="sm" />
                   </button>
@@ -478,12 +465,12 @@ export function HomeMediaShelf({
                   <button
                     type="button"
                     onClick={() => onOpenItem(post, 'video')}
-                    className="min-w-0 flex-1 text-left focus-visible:outline-none"
+                    className="min-w-0 flex-1 overflow-hidden text-left focus-visible:outline-none"
                   >
-                    <h3 className="line-clamp-2 text-[14px] font-bold leading-[1.28] text-[#050505] dark:text-[#E4E6EB]">
+                    <h3 className="truncate text-[14px] font-bold leading-[1.28] text-[var(--fb-ink)]">
                       {title}
                     </h3>
-                    <p className="mt-0.5 truncate text-[12px] leading-snug text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="mt-0.5 truncate text-[12px] leading-snug text-[var(--fb-ink-muted)]">
                       <span>{post.author.fullName}</span>
                       <span className="mx-1" aria-hidden="true">·</span>
                       <span className="font-mono-tabular">

@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { SelfUser } from '../../store/useAppStore';
-import { CommentThread, type ThreadComment } from '../ui/CommentThread';
+import { CommentThread, type CommentMediaPayload, type ThreadComment } from '../ui/CommentThread';
 import { formatCompactCount } from '../ui/Primitives';
 
 /**
@@ -32,7 +32,7 @@ export function WatchCommentsSheet({
   currentUser: SelfUser | null;
   isSubmitting: boolean;
   onNavigateProfile: (username: string) => void;
-  onAddComment: (content: string, parentId: number | null) => void;
+  onAddComment: (content: string, parentId: number | null, media?: CommentMediaPayload) => void;
   onReactComment: (commentId: number) => void;
   onUpdateComment: (id: number, content: string) => void;
   onDeleteComment: (id: number) => void;
@@ -131,7 +131,7 @@ export function WatchCommentsSheet({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-3 no-scrollbar">
+        <div className="min-h-0 flex-1">
           <CommentThread
             comments={comments}
             isLoading={isLoading}
@@ -145,6 +145,7 @@ export function WatchCommentsSheet({
             onUpdateComment={onUpdateComment}
             onDeleteComment={onDeleteComment}
             inputId={`watch-comment-${postId}`}
+            separateScroll
           />
         </div>
       </div>

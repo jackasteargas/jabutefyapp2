@@ -49,6 +49,7 @@ export async function apiFetch<T = unknown>(
   try {
     res = await fetch(path, {
       ...options,
+      cache: options.cache ?? (isRead ? 'no-store' : undefined),
       headers,
       signal: controller ? controller.signal : options.signal,
     });

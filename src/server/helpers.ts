@@ -398,8 +398,15 @@ export function isSafeMediaOrHttpUrl(raw: string | undefined | null): boolean {
   if (!raw) return true;
   const val = raw.trim();
   if (!val) return true;
-  if (val.startsWith('/api/media/file/') || val.startsWith('/src/assets/images/')) {
+  if (
+    val.startsWith('/api/media/file/') ||
+    val.startsWith('/src/assets/images/') ||
+    val.startsWith('/assets/')
+  ) {
     return !val.includes('..') && !/[\r\n\s]/.test(val);
+  }
+  if (/^sticker:[a-z0-9_-]{1,40}$/i.test(val)) {
+    return true;
   }
   try {
     const parsed = new URL(val);

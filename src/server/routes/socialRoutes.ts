@@ -39,46 +39,110 @@ import {
 
 export function registerSocialRoutes(app: Express) {
   // ---------------- USERS & PROFILES ----------------
-  app.get('/api/users/suggestions', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
+  app.get('/api/users/suggestions', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser || null;
     try {
-      const [friendIds, blockedIds, allRelations, candidates] = await Promise.all([
-        getFriendIds(me.id),
-        getBlockedUserIds(me.id),
-        db
-          .select()
-          .from(friendships)
-          .where(or(eq(friendships.requesterId, me.id), eq(friendships.addresseeId, me.id))),
-        db
-          .select()
-          .from(users)
-          .where(and(eq(users.status, 'active'), ne(users.id, me.id)))
-          .orderBy(desc(users.createdAt))
-          .limit(30),
-      ]);
+      const [friendIds, blockedIds, allRelations, candidates, acceptedRows, pendingFollowerRows] =
+        await Promise.all([
+          me ? getFriendIds(me.id) : Promise.resolve(new Set<number>()),
+          me ? getBlockedUserIds(me.id) : Promise.resolve(new Set<number>()),
+          me
+            ? db
+                .select()
+                .from(friendships)
+                .where(or(eq(friendships.requesterId, me.id), eq(friendships.addresseeId, me.id)))
+            : Promise.resolve([]),
+          db
+            .select()
+            .from(users)
+            .where(me ? and(eq(users.status, 'active'), ne(users.id, me.id)) : eq(users.status, 'active'))
+            .orderBy(desc(users.createdAt))
+            .limit(40),
+          db
+            .select({
+              requesterId: friendships.requesterId,
+              addresseeId: friendships.addresseeId,
+            })
+            .from(friendships)
+            .where(eq(friendships.status, 'accepted')),
+          db
+            .select({
+              addresseeId: friendships.addresseeId,
+            })
+            .from(friendships)
+            .where(eq(friendships.status, 'pending')),
+        ]);
 
-      const relatedIds = new Set<number>([me.id]);
+      const relatedIds = new Set<number>(me ? [me.id] : []);
       for (const rel of allRelations) {
-        relatedIds.add(rel.requesterId);
-        relatedIds.add(rel.addresseeId);
+        if (rel.status === 'accepted' || (me && rel.requesterId === me.id && rel.status === 'pending')) {
+          relatedIds.add(rel.requesterId);
+          relatedIds.add(rel.addresseeId);
+        }
+      }
+
+      const followerCountMap = new Map<number, number>();
+      const friendsByUser = new Map<number, Set<number>>();
+      for (const rel of acceptedRows) {
+        followerCountMap.set(rel.requesterId, (followerCountMap.get(rel.requesterId) || 0) + 1);
+        followerCountMap.set(rel.addresseeId, (followerCountMap.get(rel.addresseeId) || 0) + 1);
+        if (!friendsByUser.has(rel.requesterId)) friendsByUser.set(rel.requesterId, new Set());
+        if (!friendsByUser.has(rel.addresseeId)) friendsByUser.set(rel.addresseeId, new Set());
+        friendsByUser.get(rel.requesterId)!.add(rel.addresseeId);
+        friendsByUser.get(rel.addresseeId)!.add(rel.requesterId);
+      }
+      for (const rel of pendingFollowerRows) {
+        followerCountMap.set(rel.addresseeId, (followerCountMap.get(rel.addresseeId) || 0) + 1);
       }
 
       const onlineSet = getOnlineUserIds();
-      const filtered = candidates.filter((u) => !relatedIds.has(u.id) && !blockedIds.has(u.id));
+      const filtered = candidates
+        .filter((u) => !relatedIds.has(u.id) && !blockedIds.has(u.id))
+        .slice(0, 12);
 
-      const results = await Promise.all(
-        filtered.slice(0, 8).map(async (u) => {
-          const theirFriends = await getFriendIds(u.id);
-          let mutualCount = 0;
+      const mutualIdsToLoad = new Set<number>();
+      const mutualIdsByCandidate = new Map<number, number[]>();
+      if (me) {
+        for (const u of filtered) {
+          const theirFriends = friendsByUser.get(u.id) || new Set<number>();
+          const mutualIds: number[] = [];
           for (const fid of theirFriends) {
-            if (friendIds.has(fid)) mutualCount++;
+            if (friendIds.has(fid)) mutualIds.push(fid);
           }
-          return {
-            ...sanitizeUserPublic(u, onlineSet),
-            mutualCount,
-          };
-        })
+          mutualIdsByCandidate.set(u.id, mutualIds);
+          for (const mid of mutualIds.slice(0, 2)) {
+            mutualIdsToLoad.add(mid);
+          }
+        }
+      }
+
+      const mutualUserRows =
+        mutualIdsToLoad.size > 0
+          ? await db.select().from(users).where(inArray(users.id, Array.from(mutualIdsToLoad)))
+          : [];
+      const mutualUserMap = new Map(
+        mutualUserRows.map((u) => [
+          u.id,
+          {
+            id: u.id,
+            fullName: `${u.firstName} ${u.lastName}`.trim() || u.username,
+            avatarUrl: u.avatarUrl,
+          },
+        ])
       );
+
+      const results = filtered.map((u) => {
+        const mutualIds = mutualIdsByCandidate.get(u.id) || [];
+        return {
+          ...sanitizeUserPublic(u, onlineSet),
+          mutualCount: mutualIds.length,
+          mutualAvatars: mutualIds
+            .slice(0, 2)
+            .map((mid) => mutualUserMap.get(mid))
+            .filter((item): item is { id: number; fullName: string; avatarUrl: string } => Boolean(item)),
+          followerCount: followerCountMap.get(u.id) ?? 0,
+        };
+      });
 
       return res.json({ suggestions: results });
     } catch (err) {
@@ -1246,6 +1310,8 @@ export function registerSocialRoutes(app: Express) {
           postId: c.postId,
           parentId: c.parentId,
           content: c.content,
+          mediaUrl: c.mediaUrl || '',
+          mediaType: c.mediaType || '',
           createdAt: c.createdAt.toISOString(),
           updatedAt: c.updatedAt.toISOString(),
           author: authorMap.get(c.authorId),
@@ -1262,12 +1328,23 @@ export function registerSocialRoutes(app: Express) {
     const me = req.currentUser!;
     const postId = Number(req.params.id);
     const schema = z.object({
-      content: z.string().min(1).max(2000),
+      content: z.string().max(2000).optional().default(''),
+      mediaUrl: z.string().max(2048).optional().default(''),
+      mediaType: z.enum(['', 'photo', 'sticker', 'gif']).optional().default(''),
       parentId: z.number().int().positive().nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!Number.isInteger(postId) || !parsed.success) {
       return res.status(400).json({ error: 'Invalid comment' });
+    }
+    const cleanContent = parsed.data.content.trim();
+    const cleanMediaUrl = parsed.data.mediaUrl.trim();
+    const cleanMediaType = cleanMediaUrl ? parsed.data.mediaType || 'photo' : '';
+    if (!cleanContent && !cleanMediaUrl) {
+      return res.status(400).json({ error: 'Comment cannot be empty' });
+    }
+    if (cleanMediaUrl && !isSafeMediaOrHttpUrl(cleanMediaUrl)) {
+      return res.status(400).json({ error: 'Invalid comment attachment URL' });
     }
 
     try {
@@ -1285,11 +1362,18 @@ export function registerSocialRoutes(app: Express) {
         return res.status(403).json({ error: 'Author privacy restricts commenting on this post' });
       }
 
-      const commentEval = await evaluateContentFilters({
-        targetType: 'comment',
-        content: parsed.data.content.trim(),
-        authorId: me.id,
-      });
+      const commentEval = cleanContent
+        ? await evaluateContentFilters({
+            targetType: 'comment',
+            content: cleanContent,
+            authorId: me.id,
+          })
+        : {
+            decision: 'allow' as const,
+            moderationStatus: 'approved' as const,
+            reason: '',
+            matchedRules: [],
+          };
 
       if (commentEval.decision === 'block_upload') {
         broadcastToAdmins('admin:filter_triggered', {
@@ -1310,7 +1394,9 @@ export function registerSocialRoutes(app: Express) {
           postId,
           authorId: me.id,
           parentId: parsed.data.parentId ?? null,
-          content: parsed.data.content.trim(),
+          content: cleanContent,
+          mediaUrl: cleanMediaUrl,
+          mediaType: cleanMediaType,
           moderationStatus: commentEval.moderationStatus,
           moderationReason: commentEval.reason,
           isDeleted: commentEval.decision === 'auto_delete',
@@ -1368,6 +1454,8 @@ export function registerSocialRoutes(app: Express) {
           postId: created.postId,
           parentId: created.parentId,
           content: created.content,
+          mediaUrl: created.mediaUrl || '',
+          mediaType: created.mediaType || '',
           createdAt: created.createdAt.toISOString(),
           updatedAt: created.updatedAt.toISOString(),
           author: sanitizeUserPublic(me, getOnlineUserIds()),

@@ -120,16 +120,12 @@ export function PullToRefresh({
       setInternalRefreshing(true);
       pullRef.current = 52;
       setPullY(52);
-      const started = Date.now();
       try {
         await onRefresh();
       } finally {
-        const remaining = Math.max(0, 340 - (Date.now() - started));
-        window.setTimeout(() => {
-          setInternalRefreshing(false);
-          pullRef.current = 0;
-          setPullY(0);
-        }, remaining);
+        setInternalRefreshing(false);
+        pullRef.current = 0;
+        setPullY(0);
       }
     } else {
       pullRef.current = 0;
@@ -163,7 +159,7 @@ export function PullToRefresh({
             ? 'none'
             : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out',
         }}
-        className="pointer-events-none absolute left-1/2 top-0 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-[0_3px_12px_rgba(0,0,0,0.14)] ring-1 ring-black/[0.06] dark:bg-[#2E2F31] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)] dark:ring-white/[0.08]"
+        className="pointer-events-none absolute left-1/2 top-0 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--fb-surface)] shadow-[0_3px_12px_rgba(15,36,74,0.16)] ring-1 ring-[var(--fb-border)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)]"
       >
         <svg
           viewBox="0 0 26 26"
