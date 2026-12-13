@@ -67,10 +67,14 @@ export function SmoothVideoPlayer({
   hasPrev = false,
   hasNext = false,
   isTransitioning = false,
+  portraitFocus = false,
   playbackSnapshotRef,
   onPrev,
   onNext,
   onBack,
+  onEnterPortraitFocus,
+  onExitPortraitFocus,
+  onTogglePortraitFocus,
   onMinimize,
   onEnded,
   onProgressTick,
@@ -87,10 +91,14 @@ export function SmoothVideoPlayer({
   hasPrev?: boolean;
   hasNext?: boolean;
   isTransitioning?: boolean;
+  portraitFocus?: boolean;
   playbackSnapshotRef?: React.MutableRefObject<{ currentTime: number; muted: boolean }>;
   onPrev?: () => void;
   onNext?: () => void;
   onBack?: () => void;
+  onEnterPortraitFocus?: () => void;
+  onExitPortraitFocus?: () => void;
+  onTogglePortraitFocus?: () => void;
   onMinimize?: (snapshot: { currentTime: number; muted: boolean }) => void;
   onEnded?: (autoplayEnabled: boolean) => void;
   onProgressTick?: (currentTime: number, duration: number, completed?: boolean) => void;
@@ -98,6 +106,7 @@ export function SmoothVideoPlayer({
   onRealView?: () => void;
   className?: string;
 }) {
+  const stageRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const ambientCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -117,8 +126,13 @@ export function SmoothVideoPlayer({
   });
   const tapTimerRef = useRef<number | null>(null);
   const lastTouchTimeRef = useRef(0);
+  const lastGestureExitAtRef = useRef(0);
+  const focusEnteredAtRef = useRef(0);
   const settingsOpenRef = useRef(false);
-  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const verticalExitActiveRef = useRef(false);
+  const wheelUpAccumRef = useRef(0);
+  const wheelUpTimerRef = useRef<number | null>(null);
   const scrubbingRef = useRef(false);
   const lastRenderedSecRef = useRef(-1);
   const lastProgressReportRef = useRef(0);
@@ -234,11 +248,52 @@ export function SmoothVideoPlayer({
     }
   }, [settingsOpen, scheduleHideControls]);
 
+  // Enter/exit upright distraction-free video-only mode smoothly without interrupting playback
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (stage) {
+      stage.style.transform = '';
+      stage.style.opacity = '';
+      stage.style.transition = '';
+    }
+    verticalExitActiveRef.current = false;
+    swipeStartRef.current = null;
+    wheelUpAccumRef.current = 0;
+
+    if (portraitFocus) {
+      focusEnteredAtRef.current = Date.now();
+      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+      setControlsVisible(false);
+      setVolumeOpen(false);
+    } else {
+      setControlsVisible(true);
+      if (videoRef.current && !videoRef.current.paused) {
+        scheduleHideControls(650);
+      }
+    }
+  }, [portraitFocus, scheduleHideControls]);
+
+  useEffect(() => {
+    if (!portraitFocus) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (settingsOpenRef.current) {
+        setSettingsOpen(false);
+        setSettingsPanel('main');
+        return;
+      }
+      onExitPortraitFocus?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [portraitFocus, onExitPortraitFocus]);
+
   useEffect(() => {
     return () => {
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
       if (bufferTimerRef.current) window.clearTimeout(bufferTimerRef.current);
       if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+      if (wheelUpTimerRef.current) window.clearTimeout(wheelUpTimerRef.current);
     };
   }, []);
 
@@ -272,9 +327,9 @@ export function SmoothVideoPlayer({
     }
   }, [resolvedSrc]);
 
-  // Ambient glow sampler when ambient mode is enabled
+  // Ambient glow sampler when ambient mode is enabled (suppressed in pure black upright focus mode)
   useEffect(() => {
-    if (!prefs.ambientMode || isFullscreen) return;
+    if (!prefs.ambientMode || isFullscreen || portraitFocus) return;
     const timer = window.setInterval(() => {
       const v = videoRef.current;
       const c = ambientCanvasRef.current;
@@ -288,7 +343,7 @@ export function SmoothVideoPlayer({
       }
     }, 1100);
     return () => window.clearInterval(timer);
-  }, [prefs.ambientMode, isFullscreen]);
+  }, [prefs.ambientMode, isFullscreen, portraitFocus]);
 
   // 60fps progress & buffered painting
   const paintProgress = useCallback((current: number, total: number) => {
@@ -350,27 +405,10 @@ export function SmoothVideoPlayer({
     };
   }, [isPlaying, paintProgress, paintBuffered, playbackSnapshotRef, onProgressTick]);
 
-  // Track fullscreen + landscape orientation lock
+  // Track fullscreen without forcing screen rotation
   useEffect(() => {
     const onFs = () => {
-      const fs = Boolean(document.fullscreenElement);
-      setIsFullscreen(fs);
-      if (fs) {
-        try {
-          const orientation = screen.orientation as ScreenOrientation & {
-            lock?: (o: string) => Promise<void>;
-          };
-          orientation?.lock?.('landscape')?.catch(() => {});
-        } catch {
-          // Orientation API unsupported
-        }
-      } else {
-        try {
-          screen.orientation?.unlock?.();
-        } catch {
-          // Ignore
-        }
-      }
+      setIsFullscreen(Boolean(document.fullscreenElement));
     };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
@@ -486,6 +524,10 @@ export function SmoothVideoPlayer({
 
   const toggleFullscreen = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (onTogglePortraitFocus) {
+      onTogglePortraitFocus();
+      return;
+    }
     const el = wrapperRef.current;
     const v = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
     if (!document.fullscreenElement) {
@@ -529,6 +571,9 @@ export function SmoothVideoPlayer({
   };
 
   const handleSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (Date.now() - lastGestureExitAtRef.current < 320) {
+      return;
+    }
     if (settingsOpen) {
       setSettingsOpen(false);
       setSettingsPanel('main');
@@ -545,7 +590,7 @@ export function SmoothVideoPlayer({
         const next = !vis;
         if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
         if (next) {
-          scheduleHideControls(1200);
+          scheduleHideControls(portraitFocus ? 2200 : 1200);
         } else {
           setVolumeOpen(false);
         }
@@ -572,9 +617,33 @@ export function SmoothVideoPlayer({
     tapTimerRef.current = window.setTimeout(toggleVisibility, 210);
   };
 
-  // Optional horizontal swipe on player surface for Next / Previous video without interfering with scroll
+  const resetStageDragStyle = (smoothSpringBack = false) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (smoothSpringBack) {
+      stage.style.transition = 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease-out';
+      stage.style.transform = 'translate3d(0, 0, 0)';
+      stage.style.opacity = '1';
+      window.setTimeout(() => {
+        if (stageRef.current) {
+          stageRef.current.style.transition = '';
+          stageRef.current.style.transform = '';
+          stageRef.current.style.opacity = '';
+        }
+      }, 210);
+    } else {
+      stage.style.transition = '';
+      stage.style.transform = '';
+      stage.style.opacity = '';
+    }
+  };
+
+  // Player-surface gestures like YouTube mobile:
+  // - Normal 16:9 player: swipe up on video to enter upright fullscreen; swipe left/right for Prev/Next
+  // - Fullscreen upright player: swipe down or up to smoothly exit back to watch page
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     lastTouchTimeRef.current = Date.now();
+    verticalExitActiveRef.current = false;
     if (e.touches.length !== 1 || scrubbingRef.current || settingsOpen) {
       swipeStartRef.current = null;
       return;
@@ -582,21 +651,98 @@ export function SmoothVideoPlayer({
     swipeStartRef.current = {
       x: e.touches[0].clientX,
       y: e.touches[0].clientY,
+      time: Date.now(),
     };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!portraitFocus || !swipeStartRef.current || e.touches.length !== 1 || scrubbingRef.current || settingsOpen) {
+      return;
+    }
+    const dx = e.touches[0].clientX - swipeStartRef.current.x;
+    const dy = e.touches[0].clientY - swipeStartRef.current.y;
+
+    if (!verticalExitActiveRef.current && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+      verticalExitActiveRef.current = true;
+    }
+
+    if (verticalExitActiveRef.current) {
+      if (e.cancelable) e.preventDefault();
+      const stage = stageRef.current;
+      if (stage) {
+        const clamped = Math.max(-140, Math.min(140, dy * 0.55));
+        stage.style.transition = 'none';
+        stage.style.transform = `translate3d(0, ${clamped}px, 0)`;
+        stage.style.opacity = String(Math.max(0.65, 1 - Math.abs(clamped) / 380));
+      }
+    }
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     lastTouchTimeRef.current = Date.now();
     const start = swipeStartRef.current;
+    const wasVerticalExit = verticalExitActiveRef.current;
     swipeStartRef.current = null;
-    if (!start || e.changedTouches.length !== 1 || scrubbingRef.current) return;
+    verticalExitActiveRef.current = false;
+
+    if (!start || e.changedTouches.length !== 1 || scrubbingRef.current) {
+      resetStageDragStyle(wasVerticalExit);
+      return;
+    }
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
+    const elapsed = Date.now() - start.time;
+    const isVertical = Math.abs(dy) > Math.abs(dx) * 1.25;
+
+    if (portraitFocus && onExitPortraitFocus && (wasVerticalExit || isVertical)) {
+      if (Math.abs(dy) >= 52 || (Math.abs(dy) >= 32 && elapsed < 260)) {
+        lastGestureExitAtRef.current = Date.now();
+        onExitPortraitFocus();
+        return;
+      }
+      resetStageDragStyle(true);
+      return;
+    }
+
+    resetStageDragStyle(wasVerticalExit);
+
+    // Swipe up directly on 16:9 video player box -> enter upright YouTube-style fullscreen
+    if (!portraitFocus && onEnterPortraitFocus && isVertical && dy <= -44) {
+      lastGestureExitAtRef.current = Date.now();
+      onEnterPortraitFocus();
+      return;
+    }
+
     if (Math.abs(dx) < 76 || Math.abs(dx) < Math.abs(dy) * 1.85) return;
     if (dx < 0 && hasNext && onNext) {
       onNext();
     } else if (dx > 0 && hasPrev && onPrev) {
       onPrev();
+    }
+  };
+
+  const handleTouchCancel = () => {
+    const wasVertical = verticalExitActiveRef.current;
+    swipeStartRef.current = null;
+    verticalExitActiveRef.current = false;
+    resetStageDragStyle(wasVertical);
+  };
+
+  const handleFocusWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!portraitFocus || settingsOpen || !onExitPortraitFocus) return;
+    if (e.deltaY >= -8) {
+      if (e.deltaY > 8) wheelUpAccumRef.current = 0;
+      return;
+    }
+    wheelUpAccumRef.current += Math.abs(e.deltaY);
+    if (wheelUpTimerRef.current) window.clearTimeout(wheelUpTimerRef.current);
+    wheelUpTimerRef.current = window.setTimeout(() => {
+      wheelUpAccumRef.current = 0;
+    }, 240);
+
+    if (wheelUpAccumRef.current >= 48) {
+      wheelUpAccumRef.current = 0;
+      onExitPortraitFocus();
     }
   };
 
@@ -682,9 +828,18 @@ export function SmoothVideoPlayer({
   };
 
   return (
-    <div className={cn('relative w-full bg-black', className)}>
+    <div
+      ref={stageRef}
+      onWheel={handleFocusWheel}
+      className={cn(
+        portraitFocus
+          ? 'fixed inset-0 z-50 flex h-[100dvh] w-full flex-col items-center justify-center bg-black touch-none select-none transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none'
+          : 'relative w-full bg-black',
+        className
+      )}
+    >
       {/* Ambient Mode subtle color glow behind 16:9 frame */}
-      {prefs.ambientMode && !isFullscreen && (
+      {prefs.ambientMode && !isFullscreen && !portraitFocus && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -inset-x-4 -bottom-7 top-2 z-0 overflow-hidden opacity-45 blur-3xl transition-opacity duration-500"
@@ -702,13 +857,23 @@ export function SmoothVideoPlayer({
         ref={wrapperRef}
         onClick={handleSurfaceClick}
         onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
         onPointerMove={(e) => {
-          if (e.pointerType === 'mouse' && Date.now() - lastTouchTimeRef.current > 600) {
-            revealControls(1200);
+          if (
+            e.pointerType === 'mouse' &&
+            Date.now() - lastTouchTimeRef.current > 600 &&
+            (!portraitFocus || Date.now() - focusEnteredAtRef.current > 550)
+          ) {
+            revealControls(portraitFocus ? 2000 : 1200);
           }
         }}
-        className="group relative z-10 aspect-video w-full overflow-hidden bg-black select-none touch-manipulation"
+        className={
+          portraitFocus
+            ? 'group relative z-10 flex h-full w-full items-center justify-center overflow-hidden bg-black select-none touch-none'
+            : 'group relative z-10 aspect-video w-full overflow-hidden bg-black select-none touch-manipulation'
+        }
       >
         <video
           ref={videoRef}
@@ -882,41 +1047,62 @@ export function SmoothVideoPlayer({
               : 'opacity-0 pointer-events-none'
           }`}
         >
-          {/* Top Bar: Back, Minimize, Offline badge, Captions, Settings */}
+          {/* Top Bar: Exit Focus / Back, Minimize, Offline badge, Captions, Settings */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex items-center justify-between px-2.5 pt-2"
+            className={
+              portraitFocus
+                ? 'flex items-center justify-between px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))]'
+                : 'flex items-center justify-between px-2.5 pt-2'
+            }
           >
             <div className="flex items-center gap-1.5">
-              {onBack && (
+              {portraitFocus && onExitPortraitFocus ? (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onBack();
+                    onExitPortraitFocus();
                   }}
-                  aria-label="Back to Videos"
-                  className="flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm hover:bg-black/75"
+                  aria-label="Exit full video view"
+                  title="Return to video details"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 active:scale-95"
                 >
-                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <X className="h-5 w-5 stroke-[2.2]" />
                 </button>
-              )}
-              {onMinimize && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onMinimize({
-                      currentTime: videoRef.current?.currentTime || 0,
-                      muted: videoRef.current?.muted ?? prefs.muted,
-                    });
-                  }}
-                  aria-label="Minimize to mini-player"
-                  title="Minimize to mini-player"
-                  className="flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm hover:bg-black/75"
-                >
-                  <ChevronDown className="h-3.5 w-3.5" />
-                </button>
+              ) : (
+                <>
+                  {onBack && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onBack();
+                      }}
+                      aria-label="Back to Videos"
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm hover:bg-black/75"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  {onMinimize && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMinimize({
+                          currentTime: videoRef.current?.currentTime || 0,
+                          muted: videoRef.current?.muted ?? prefs.muted,
+                        });
+                      }}
+                      aria-label="Minimize to mini-player"
+                      title="Minimize to mini-player"
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm hover:bg-black/75"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </>
               )}
               {isOfflineLocal && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#31A24C]/90 px-2 py-0.5 text-[10px] font-bold text-white shadow">
@@ -1024,7 +1210,14 @@ export function SmoothVideoPlayer({
           </div>
 
           {/* Bottom Time + Volume + Speed/Quality Badges + PiP + Fullscreen + 60fps Scrub Bar */}
-          <div onClick={(e) => e.stopPropagation()} className="px-3 pb-1.5">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={
+              portraitFocus
+                ? 'px-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+                : 'px-3 pb-1.5'
+            }
+          >
             <div className="-mb-0.5 flex items-center justify-between text-white">
               <div className="flex items-center gap-1 text-[10.5px] font-semibold leading-none font-mono-tabular drop-shadow">
                 <span ref={currentTimeRef}>0:00</span>
@@ -1110,14 +1303,14 @@ export function SmoothVideoPlayer({
                   </button>
                 )}
 
-                {/* Fullscreen */}
+                {/* Fullscreen (upright YouTube-mobile player without screen rotation) */}
                 <button
                   type="button"
                   onClick={toggleFullscreen}
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                  aria-label={portraitFocus || isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
                   className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-white/15"
                 >
-                  {isFullscreen ? (
+                  {portraitFocus || isFullscreen ? (
                     <Minimize2 className="h-3.5 w-3.5" />
                   ) : (
                     <Maximize2 className="h-3.5 w-3.5" />
@@ -1157,10 +1350,10 @@ export function SmoothVideoPlayer({
           </div>
         </div>
 
-        {/* Ultra-slim 60fps passive progress line when controls are auto-hidden */}
+        {/* Ultra-slim 60fps passive progress line when controls are auto-hidden (disabled in video-only focus mode) */}
         <div
           className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[2.5px] bg-white/20 transition-opacity duration-200 ${
-            !controlsVisible && isPlaying ? 'opacity-100' : 'opacity-0'
+            !portraitFocus && !controlsVisible && isPlaying ? 'opacity-100' : 'opacity-0'
           }`}
         >
           <div

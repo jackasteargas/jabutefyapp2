@@ -234,7 +234,7 @@ function YouTubeWatchView({
   const addToQueue = useAppStore((s) => s.addToQueue);
   const queryClient = useQueryClient();
 
-  const scrollPaneRef = useRef<HTMLDivElement>(null);
+  const watchScrollRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
   const lastHistoryTickRef = useRef(0);
 
@@ -287,6 +287,7 @@ function YouTubeWatchView({
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [portraitFocus, setPortraitFocus] = useState(false);
   const [copied, setCopied] = useState(false);
   const [loveBurstKey, setLoveBurstKey] = useState(0);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
@@ -298,6 +299,22 @@ function YouTubeWatchView({
   const [localSaved, setLocalSaved] = useState(post.isSaved);
   const [localViews, setLocalViews] = useState(getRealViewsCount(post));
 
+  const modalOrSheetOpen = commentsOpen || saveModalOpen || moreMenuOpen || queueOpen;
+
+  const togglePortraitFocus = useCallback(() => {
+    if (modalOrSheetOpen) return;
+    setPortraitFocus((prev) => !prev);
+  }, [modalOrSheetOpen]);
+
+  const enterPortraitFocus = useCallback(() => {
+    if (modalOrSheetOpen) return;
+    setPortraitFocus(true);
+  }, [modalOrSheetOpen]);
+
+  const exitPortraitFocus = useCallback(() => {
+    setPortraitFocus(false);
+  }, []);
+
   useEffect(() => {
     setLocalReaction(post.myReaction);
     setLocalTotal(post.totalReactions);
@@ -308,7 +325,7 @@ function YouTubeWatchView({
     setMoreMenuOpen(false);
     setDownloadNotice(null);
     setIsTransitioning(false);
-    scrollPaneRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    watchScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [post.id, post.myReaction, post.totalReactions, post.isSaved, post.viewCount]);
 
   // Record a genuine view in PostgreSQL only after 2s of active playback
@@ -662,7 +679,7 @@ function YouTubeWatchView({
 
   const renderSuggestionsList = () => {
     return (
-      <div className="space-y-3 px-3 pb-6 pt-3 lg:px-0 lg:py-0">
+      <div className="space-y-2.5 px-3 pb-4 pt-2 lg:px-0 lg:py-0">
         {recommendedEntries.length === 0 ? (
           <p className="rounded-xl bg-[#F2F2F2] p-3.5 text-[12.5px] text-[#606060] dark:bg-[#1C1C1C] dark:text-[#AAAAAA]">
             {recsQuery.isLoading ? 'Finding related videos...' : 'No other videos uploaded yet.'}
@@ -816,41 +833,51 @@ function YouTubeWatchView({
       className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-[#0F0F0F] dark:bg-[#0F0F0F] dark:text-[#F1F1F1] md:h-[calc(100dvh-56px)] lg:grid lg:grid-cols-[minmax(0,1fr)_370px] xl:grid-cols-[minmax(0,1fr)_400px]"
     >
       {/* LEFT / TOP COLUMN */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:overflow-y-auto lg:border-r lg:border-[#E5E5E5] lg:no-scrollbar lg:dark:border-[#242424]">
-        {/* Playing Video + Its Data Pinned & Separated from Recommended Videos Below */}
-        <div className="flex max-h-[70dvh] shrink-0 flex-col overflow-y-auto border-b-[6px] border-[#F0F2F5] bg-white pb-3 no-scrollbar dark:border-[#1E1E1E] dark:bg-[#0F0F0F] lg:max-h-none lg:overflow-visible lg:border-b-0 lg:pb-6">
-          {/* 16:9 Video Player */}
-          <div className="shrink-0 bg-black">
-            <SmoothVideoPlayer
-              key={`${post.id}-${playerSrc}`}
-              src={playerSrc}
-              poster={playerPoster}
-              initialTime={effectiveInitialTime}
-              subtitles={entry.subtitles || []}
-              nativeHeightHint={entry.height || 0}
-              isOfflineLocal={Boolean(offlineAsset)}
-              hasPrev={hasPrev}
-              hasNext={hasNext}
-              isTransitioning={isTransitioning}
-              playbackSnapshotRef={playbackSnapshotRef}
-              onPrev={() => jumpToQueueOffset(-1)}
-              onNext={() => jumpToQueueOffset(1)}
-              onBack={onBack}
-              onMinimize={onMinimize}
-              onRealView={recordRealView}
-              onProgressTick={handleProgressTick}
-              onEnded={(autoplayEnabled) => {
-                if (autoplayEnabled && hasNext) {
-                  jumpToQueueOffset(1);
-                }
-              }}
-            />
-          </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:border-r lg:border-[#E5E5E5] lg:dark:border-[#242424]">
+        {/* Pinned 16:9 Video Player at top (like YouTube mobile) */}
+        <div className="aspect-video w-full shrink-0 bg-black">
+          <SmoothVideoPlayer
+            key={`${post.id}-${playerSrc}`}
+            src={playerSrc}
+            poster={playerPoster}
+            initialTime={effectiveInitialTime}
+            subtitles={entry.subtitles || []}
+            nativeHeightHint={entry.height || 0}
+            isOfflineLocal={Boolean(offlineAsset)}
+            hasPrev={hasPrev}
+            hasNext={hasNext}
+            isTransitioning={isTransitioning}
+            portraitFocus={portraitFocus}
+            playbackSnapshotRef={playbackSnapshotRef}
+            onPrev={() => jumpToQueueOffset(-1)}
+            onNext={() => jumpToQueueOffset(1)}
+            onBack={onBack}
+            onEnterPortraitFocus={enterPortraitFocus}
+            onExitPortraitFocus={exitPortraitFocus}
+            onTogglePortraitFocus={togglePortraitFocus}
+            onMinimize={(snap) => {
+              setPortraitFocus(false);
+              onMinimize(snap);
+            }}
+            onRealView={recordRealView}
+            onProgressTick={handleProgressTick}
+            onEnded={(autoplayEnabled) => {
+              if (autoplayEnabled && hasNext) {
+                jumpToQueueOffset(1);
+              }
+            }}
+          />
+        </div>
 
-          {/* Video Details below player */}
-          <div ref={scrollPaneRef} className="bg-white dark:bg-[#0F0F0F]">
+        {/* Single Unified Scrollable Area Below Player (Details + Comments + Recommended Videos) */}
+        <div
+          ref={watchScrollRef}
+          className="min-h-0 flex-1 overflow-y-auto bg-white no-scrollbar dark:bg-[#0F0F0F]"
+        >
+          {/* Video Details */}
+          <div className="bg-white pb-3 dark:bg-[#0F0F0F] lg:pb-5">
             {/* SECTION 4: Video Info */}
-            <div className="px-3.5 pt-3 sm:px-4">
+            <div className="px-3 pt-2.5 sm:px-4">
               <h1 className="text-[16.5px] font-bold leading-snug tracking-[-0.015em] sm:text-[18.5px]">
                 <RichText text={titleText} />
               </h1>
@@ -872,14 +899,17 @@ function YouTubeWatchView({
               </button>
 
               {descOpen && description && (
-                <div className="mt-2 max-h-24 overflow-y-auto rounded-xl bg-[#F2F2F2] p-3 text-[13px] leading-relaxed whitespace-pre-wrap dark:bg-[#1E1E1E]">
+                <div
+                  data-desc-scroll="true"
+                  className="mt-2 max-h-24 overflow-y-auto rounded-xl bg-[#F2F2F2] p-3 text-[13px] leading-relaxed whitespace-pre-wrap dark:bg-[#1E1E1E]"
+                >
                   <RichText text={description} />
                 </div>
               )}
             </div>
 
             {/* SECTION 5: Creator Information (Avatar, Username/Name, Follow button) */}
-            <div className="mt-3 flex items-center justify-between gap-3 px-3.5 sm:px-4">
+            <div className="mt-2 flex items-center justify-between gap-2.5 px-3 sm:px-4">
               <button
                 type="button"
                 onClick={() => navigate('profile', { username: post.author.username })}
@@ -926,8 +956,8 @@ function YouTubeWatchView({
 
             {/* SECTION 6: Transparent Horizontal Social Action Toolbar in EXACT ORDER:
                 1. LOVE + count -> 2. SHARE (icon only) -> 3. DOWNLOAD (icon only) -> 4. SAVE (icon only) -> 5. 3-dots More options */}
-            <div className="mt-2.5 px-3.5 sm:px-4">
-              <div className="flex items-center justify-between gap-1 bg-transparent py-0.5">
+            <div className="mt-1.5 px-3 sm:px-4">
+              <div className="flex items-center justify-between gap-1 bg-transparent">
                 {/* 1. LOVE + likes count next to icon */}
                 <button
                   type="button"
@@ -1073,11 +1103,11 @@ function YouTubeWatchView({
             </div>
 
             {/* SECTION 7: Comments Preview Card (opens draggable WatchCommentsSheet) */}
-            <div className="mt-2.5 px-3.5 sm:px-4">
+            <div className="mt-1.5 px-3 sm:px-4">
               <button
                 type="button"
                 onClick={() => setCommentsOpen(true)}
-                className="w-full rounded-2xl bg-[#F2F2F2] px-3.5 py-2.5 text-left transition-colors hover:bg-[#E8E8E8] dark:bg-[#1E1E1E] dark:hover:bg-[#272727]"
+                className="w-full rounded-xl bg-[#F2F2F2] px-3 py-2 text-left transition-colors hover:bg-[#E8E8E8] dark:bg-[#1E1E1E] dark:hover:bg-[#272727]"
               >
                 <div className="flex items-center gap-2">
                   <span className="text-[13px] font-bold">Comments</span>
@@ -1087,7 +1117,7 @@ function YouTubeWatchView({
                 </div>
 
                 {topPreviewComment ? (
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="mt-1.5 flex items-center gap-2">
                     <Avatar
                       src={topPreviewComment.author.avatarUrl}
                       name={topPreviewComment.author.fullName}
@@ -1104,18 +1134,18 @@ function YouTubeWatchView({
                     </p>
                   </div>
                 ) : (
-                  <p className="mt-1.5 text-[12px] text-[#606060] dark:text-[#AAAAAA]">
+                  <p className="mt-1 text-[12px] text-[#606060] dark:text-[#AAAAAA]">
                     Be the first to share a comment on this video.
                   </p>
                 )}
               </button>
             </div>
           </div>
-        </div>
 
-        {/* SECTION 8 (Mobile): Independently Scrollable Recommended Videos List */}
-        <div className="min-h-0 flex-1 overflow-y-auto bg-white no-scrollbar dark:bg-[#0F0F0F] lg:hidden">
-          {renderSuggestionsList()}
+          {/* SECTION 8 (Mobile): Recommended Videos seamlessly below details in the same scroll feed */}
+          <div className="border-t border-[#F0F2F5] dark:border-[#1E1E1E] lg:hidden">
+            {renderSuggestionsList()}
+          </div>
         </div>
       </div>
 
