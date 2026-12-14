@@ -1,3 +1,15 @@
+CREATE TABLE "admin_permissions" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"user_id" integer NOT NULL,
+	"role_label" text DEFAULT 'Moderator' NOT NULL,
+	"permissions_json" text DEFAULT '[]' NOT NULL,
+	"granted_by_id" integer,
+	"notes" text DEFAULT '' NOT NULL,
+	"created_at" timestamp DEFAULT now() NOT NULL,
+	"updated_at" timestamp DEFAULT now() NOT NULL,
+	CONSTRAINT "admin_permissions_user_id_unique" UNIQUE("user_id")
+);
+--> statement-breakpoint
 CREATE TABLE "audit_logs" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"admin_id" integer NOT NULL,
@@ -21,8 +33,29 @@ CREATE TABLE "comments" (
 	"post_id" integer NOT NULL,
 	"author_id" integer NOT NULL,
 	"parent_id" integer,
-	"content" text NOT NULL,
+	"content" text DEFAULT '' NOT NULL,
+	"media_url" text DEFAULT '' NOT NULL,
+	"media_type" text DEFAULT '' NOT NULL,
+	"moderation_status" text DEFAULT 'approved' NOT NULL,
+	"moderation_reason" text DEFAULT '' NOT NULL,
 	"is_deleted" boolean DEFAULT false NOT NULL,
+	"created_at" timestamp DEFAULT now() NOT NULL,
+	"updated_at" timestamp DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "content_filter_rules" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"enabled" boolean DEFAULT true NOT NULL,
+	"target_types_json" text DEFAULT '["post","video","reel","comment"]' NOT NULL,
+	"rule_type" text DEFAULT 'keyword' NOT NULL,
+	"pattern" text DEFAULT '' NOT NULL,
+	"action" text DEFAULT 'flag_for_review' NOT NULL,
+	"severity" text DEFAULT 'medium' NOT NULL,
+	"hit_count" integer DEFAULT 0 NOT NULL,
+	"last_triggered_at" timestamp,
+	"created_by_id" integer,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
@@ -127,7 +160,7 @@ CREATE TABLE "media_assets" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"owner_id" integer NOT NULL,
 	"kind" text NOT NULL,
-	"storage_provider" text DEFAULT 'local' NOT NULL,
+	"storage_provider" text DEFAULT 'r2' NOT NULL,
 	"storage_key" text NOT NULL,
 	"url" text NOT NULL,
 	"thumbnail_url" text DEFAULT '' NOT NULL,
@@ -163,6 +196,21 @@ CREATE TABLE "messages" (
 	"attachment_name" text DEFAULT '' NOT NULL,
 	"attachment_type" text DEFAULT '' NOT NULL,
 	"is_deleted" boolean DEFAULT false NOT NULL,
+	"created_at" timestamp DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "moderation_queue" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"target_type" text NOT NULL,
+	"target_id" integer NOT NULL,
+	"author_id" integer,
+	"rule_id" integer,
+	"reason" text DEFAULT '' NOT NULL,
+	"matched_snippet" text DEFAULT '' NOT NULL,
+	"severity" text DEFAULT 'medium' NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"reviewed_by_id" integer,
+	"reviewed_at" timestamp,
 	"created_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -260,6 +308,8 @@ CREATE TABLE "posts" (
 	"location" text DEFAULT '' NOT NULL,
 	"audience" text DEFAULT 'public' NOT NULL,
 	"view_count" integer DEFAULT 0 NOT NULL,
+	"moderation_status" text DEFAULT 'approved' NOT NULL,
+	"moderation_reason" text DEFAULT '' NOT NULL,
 	"is_deleted" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
@@ -428,11 +478,14 @@ CREATE TABLE "video_watch_history" (
 	"watched_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+ALTER TABLE "admin_permissions" ADD CONSTRAINT "admin_permissions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "admin_permissions" ADD CONSTRAINT "admin_permissions_granted_by_id_users_id_fk" FOREIGN KEY ("granted_by_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_admin_id_users_id_fk" FOREIGN KEY ("admin_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "comment_reactions" ADD CONSTRAINT "comment_reactions_comment_id_comments_id_fk" FOREIGN KEY ("comment_id") REFERENCES "public"."comments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "comment_reactions" ADD CONSTRAINT "comment_reactions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "comments" ADD CONSTRAINT "comments_post_id_posts_id_fk" FOREIGN KEY ("post_id") REFERENCES "public"."posts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "comments" ADD CONSTRAINT "comments_author_id_users_id_fk" FOREIGN KEY ("author_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "content_filter_rules" ADD CONSTRAINT "content_filter_rules_created_by_id_users_id_fk" FOREIGN KEY ("created_by_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "conversation_members" ADD CONSTRAINT "conversation_members_conversation_id_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."conversations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "conversation_members" ADD CONSTRAINT "conversation_members_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "conversations" ADD CONSTRAINT "conversations_created_by_id_users_id_fk" FOREIGN KEY ("created_by_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -455,6 +508,9 @@ ALTER TABLE "message_reads" ADD CONSTRAINT "message_reads_conversation_id_conver
 ALTER TABLE "message_reads" ADD CONSTRAINT "message_reads_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "messages" ADD CONSTRAINT "messages_conversation_id_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."conversations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "messages" ADD CONSTRAINT "messages_sender_id_users_id_fk" FOREIGN KEY ("sender_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "moderation_queue" ADD CONSTRAINT "moderation_queue_author_id_users_id_fk" FOREIGN KEY ("author_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "moderation_queue" ADD CONSTRAINT "moderation_queue_rule_id_content_filter_rules_id_fk" FOREIGN KEY ("rule_id") REFERENCES "public"."content_filter_rules"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "moderation_queue" ADD CONSTRAINT "moderation_queue_reviewed_by_id_users_id_fk" FOREIGN KEY ("reviewed_by_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notifications" ADD CONSTRAINT "notifications_recipient_id_users_id_fk" FOREIGN KEY ("recipient_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notifications" ADD CONSTRAINT "notifications_actor_id_users_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "page_admins" ADD CONSTRAINT "page_admins_page_id_pages_id_fk" FOREIGN KEY ("page_id") REFERENCES "public"."pages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -490,9 +546,11 @@ ALTER TABLE "video_playlist_items" ADD CONSTRAINT "video_playlist_items_post_id_
 ALTER TABLE "video_playlists" ADD CONSTRAINT "video_playlists_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "video_watch_history" ADD CONSTRAINT "video_watch_history_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "video_watch_history" ADD CONSTRAINT "video_watch_history_post_id_posts_id_fk" FOREIGN KEY ("post_id") REFERENCES "public"."posts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "admin_permissions_user_idx" ON "admin_permissions" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "audit_logs_created_idx" ON "audit_logs" USING btree ("created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "comment_reactions_unique" ON "comment_reactions" USING btree ("comment_id","user_id");--> statement-breakpoint
 CREATE INDEX "comments_post_idx" ON "comments" USING btree ("post_id");--> statement-breakpoint
+CREATE INDEX "content_filter_rules_enabled_idx" ON "content_filter_rules" USING btree ("enabled");--> statement-breakpoint
 CREATE UNIQUE INDEX "conversation_members_unique" ON "conversation_members" USING btree ("conversation_id","user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "event_invitations_unique" ON "event_invitations" USING btree ("event_id","user_id");--> statement-breakpoint
 CREATE INDEX "events_start_time_idx" ON "events" USING btree ("start_time");--> statement-breakpoint
@@ -506,6 +564,8 @@ CREATE INDEX "media_assets_owner_idx" ON "media_assets" USING btree ("owner_id")
 CREATE UNIQUE INDEX "message_reactions_unique" ON "message_reactions" USING btree ("message_id","user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "message_reads_unique" ON "message_reads" USING btree ("conversation_id","user_id");--> statement-breakpoint
 CREATE INDEX "messages_conversation_idx" ON "messages" USING btree ("conversation_id","created_at");--> statement-breakpoint
+CREATE INDEX "moderation_queue_status_idx" ON "moderation_queue" USING btree ("status","created_at");--> statement-breakpoint
+CREATE INDEX "moderation_queue_target_idx" ON "moderation_queue" USING btree ("target_type","target_id");--> statement-breakpoint
 CREATE INDEX "notifications_recipient_idx" ON "notifications" USING btree ("recipient_id","is_read");--> statement-breakpoint
 CREATE UNIQUE INDEX "notifications_dedupe_unique" ON "notifications" USING btree ("recipient_id","dedupe_key");--> statement-breakpoint
 CREATE UNIQUE INDEX "page_admins_unique" ON "page_admins" USING btree ("page_id","user_id");--> statement-breakpoint

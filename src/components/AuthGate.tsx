@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getOrCreateSupabaseClient, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -80,13 +80,27 @@ export function AuthGate({
   const providersQuery = useQuery({
     queryKey: ['auth-providers'],
     queryFn: () =>
-      apiFetch<{ googleEnabled: boolean; mockMode?: boolean }>('/api/auth/providers'),
-    staleTime: 5 * 60_000,
+      apiFetch<{
+        googleEnabled: boolean;
+        googleProviderReady?: boolean;
+        emailEnabled?: boolean;
+        supabaseUrl?: string;
+        supabaseAnonKey?: string;
+      }>('/api/auth/providers'),
+    staleTime: 60_000,
     retry: false,
   });
 
+  const activeSupabase =
+    supabase ||
+    getOrCreateSupabaseClient(
+      providersQuery.data?.supabaseUrl,
+      providersQuery.data?.supabaseAnonKey
+    );
+
   const showGoogleSignIn =
-    isSupabaseConfigured && (providersQuery.data?.googleEnabled ?? true);
+    Boolean(activeSupabase) ||
+    (isSupabaseConfigured && (providersQuery.data?.googleEnabled ?? true));
 
   const loginForm = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
@@ -121,13 +135,19 @@ export function AuthGate({
 
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
-    if (!supabase) {
-      setErrorMsg('Google sign-in is unavailable in this environment.');
+    if (!activeSupabase) {
+      setErrorMsg('Google sign-in is unavailable because Supabase auth keys are not configured.');
+      return;
+    }
+    if (providersQuery.data?.googleProviderReady === false) {
+      setErrorMsg(
+        'Google sign-in is not turned on in Supabase yet. Enable Google under Authentication → Sign In / Providers in your Supabase Dashboard.'
+      );
       return;
     }
     setGoogleBusy(true);
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
+      const { error } = await activeSupabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
           redirectTo: window.location.origin,

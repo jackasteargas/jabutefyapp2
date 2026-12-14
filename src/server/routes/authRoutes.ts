@@ -79,18 +79,52 @@ const updateProfileSchema = z.object({
   notifyMessages: z.boolean().optional(),
 });
 
+let cachedGoogleProviderStatus: { checkedAt: number; enabled: boolean } | null = null;
+
 export function registerAuthRoutes(app: Express) {
-  app.get('/api/auth/providers', (_req, res: Response) => {
-    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  app.get('/api/auth/providers', async (_req, res: Response) => {
+    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
+      .trim()
+      .replace(/\/rest\/v1\/?$/i, '')
+      .replace(/\/+$/, '');
     const supabaseAnon = (
       process.env.SUPABASE_ANON_KEY ||
       process.env.VITE_SUPABASE_ANON_KEY ||
       process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
       ''
     ).trim();
+
+    const configured = Boolean(supabaseUrl && supabaseAnon);
+    let googleProviderReady = false;
+
+    if (configured) {
+      const now = Date.now();
+      if (cachedGoogleProviderStatus && now - cachedGoogleProviderStatus.checkedAt < 60_000) {
+        googleProviderReady = cachedGoogleProviderStatus.enabled;
+      } else {
+        try {
+          const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+            headers: { apikey: supabaseAnon },
+          });
+          if (settingsRes.ok) {
+            const settings = (await settingsRes.json()) as {
+              external?: { google?: boolean };
+            };
+            googleProviderReady = Boolean(settings?.external?.google);
+            cachedGoogleProviderStatus = { checkedAt: now, enabled: googleProviderReady };
+          }
+        } catch {
+          googleProviderReady = false;
+        }
+      }
+    }
+
     return res.json({
-      googleEnabled: Boolean(supabaseUrl && supabaseAnon),
-      mockMode: false,
+      googleEnabled: configured,
+      googleProviderReady,
+      emailEnabled: true,
+      supabaseUrl: configured ? supabaseUrl : undefined,
+      supabaseAnonKey: configured ? supabaseAnon : undefined,
     });
   });
 
@@ -196,7 +230,8 @@ export function registerAuthRoutes(app: Express) {
     if (!parsed.success) {
       return res.status(400).json({ error: 'Valid email or username and password are required' });
     }
-    const identifier = parsed.data.identifier.trim().toLowerCase();
+    const rawIdentifier = parsed.data.identifier.trim().toLowerCase();
+    const identifier = rawIdentifier.startsWith('@') ? rawIdentifier.slice(1) : rawIdentifier;
 
     try {
       const found = await db

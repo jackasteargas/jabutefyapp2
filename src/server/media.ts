@@ -5,17 +5,26 @@ import crypto from 'crypto';
 import multer from 'multer';
 import { z } from 'zod';
 import type { Express, Response } from 'express';
-import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { mediaAssets } from '../db/schema.ts';
-import { createR2PresignedUpload, getStorageAdapter, isR2Configured } from './storage.ts';
+import {
+  createR2PresignedUpload,
+  getMissingR2ConfigKeys,
+  getR2StorageAdapter,
+  isR2Configured,
+} from './storage.ts';
 import { requireAuth, type AuthRequest } from './auth.ts';
 
-export const UPLOADS_DIR = process.env.VERCEL
-  ? path.join(os.tmpdir(), 'jabutefy-uploads')
-  : path.resolve(process.cwd(), 'uploads');
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const TEMP_UPLOAD_STAGING_DIR = path.join(os.tmpdir(), 'jabutefy-upload-staging');
+
+function ensureTempStagingDir() {
+  try {
+    if (!fs.existsSync(TEMP_UPLOAD_STAGING_DIR)) {
+      fs.mkdirSync(TEMP_UPLOAD_STAGING_DIR, { recursive: true });
+    }
+  } catch (err) {
+    console.warn('Unable to prepare temp upload staging directory:', (err as Error)?.message || err);
+  }
 }
 
 export const MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150MB for smooth mobile/HD reels
@@ -93,7 +102,7 @@ const EXT_TO_MIME: Record<string, string> = {
   '.srt': 'text/vtt',
 };
 
-function resolveSafeMime(file: Express.Multer.File): string | null {
+function resolveSafeMime(file: Pick<Express.Multer.File, 'originalname' | 'mimetype'>): string | null {
   const rawMime = (file.mimetype || '').toLowerCase().split(';')[0].trim();
   const ext = path.extname(file.originalname || '').toLowerCase();
   if (ext === '.vtt') return 'text/vtt';
@@ -104,7 +113,6 @@ function resolveSafeMime(file: Express.Multer.File): string | null {
     }
     return rawMime;
   }
-  // Safe extension fallback for mobile browsers sending empty or application/octet-stream MIME
   if (!rawMime || rawMime === 'application/octet-stream' || rawMime === 'binary/octet-stream') {
     if (ext && EXT_TO_MIME[ext]) {
       return EXT_TO_MIME[ext];
@@ -113,9 +121,25 @@ function resolveSafeMime(file: Express.Multer.File): string | null {
   return null;
 }
 
+export function normalizeSafeR2ObjectKey(rawParam: string): string | null {
+  if (!rawParam) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawParam);
+  } catch {
+    return null;
+  }
+  const normalized = decoded.replace(/^\/+/, '');
+  if (!normalized || normalized.length > 400) return null;
+  if (normalized.includes('..') || normalized.includes('\\')) return null;
+  if (!/^[a-zA-Z0-9/_.-]+$/.test(normalized)) return null;
+  return normalized;
+}
+
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
-    cb(null, UPLOADS_DIR);
+    ensureTempStagingDir();
+    cb(null, TEMP_UPLOAD_STAGING_DIR);
   },
   filename: (_req, file, cb) => {
     const safeMime = resolveSafeMime(file);
@@ -149,12 +173,20 @@ export const uploadMiddleware = multer({
 
 export { isR2Configured };
 
+function sendR2NotConfigured(res: Response) {
+  const missing = getMissingR2ConfigKeys();
+  return res.status(503).json({
+    error: `Cloudflare R2 storage is not configured. Missing environment variables: ${missing.join(', ')}.`,
+    code: 'STORAGE_NOT_CONFIGURED',
+  });
+}
+
 export function registerMediaRoutes(app: Express) {
   app.get('/api/media/status', requireAuth, (_req: AuthRequest, res: Response) => {
-    const adapter = getStorageAdapter(UPLOADS_DIR);
     res.json({
-      provider: adapter.provider === 'r2' ? 'cloudflare_r2' : 'local_vault',
+      provider: isR2Configured() ? 'cloudflare_r2' : 'unconfigured',
       r2Configured: isR2Configured(),
+      publicUrlConfigured: Boolean((process.env.R2_PUBLIC_URL || '').trim()),
       streamConfigured: Boolean(
         process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_STREAM_API_TOKEN
       ),
@@ -167,6 +199,10 @@ export function registerMediaRoutes(app: Express) {
     if (!req.currentUser) {
       return res.status(401).json({ error: 'Authentication required' });
     }
+    if (!isR2Configured()) {
+      return sendR2NotConfigured(res);
+    }
+
     const schema = z.object({
       filename: z.string().min(1).max(260),
       mimeType: z.string().max(120).optional().default(''),
@@ -177,15 +213,10 @@ export function registerMediaRoutes(app: Express) {
       return res.status(400).json({ error: 'Invalid upload metadata or file exceeds 150MB limit' });
     }
 
-    if (!isR2Configured()) {
-      return res.json({ mode: 'direct' });
-    }
-
-    const fakeFile = {
+    const resolvedMime = resolveSafeMime({
       originalname: parsed.data.filename,
       mimetype: parsed.data.mimeType,
-    } as Express.Multer.File;
-    const resolvedMime = resolveSafeMime(fakeFile);
+    });
     if (!resolvedMime) {
       return res.status(400).json({ error: 'Unsupported file type' });
     }
@@ -199,7 +230,7 @@ export function registerMediaRoutes(app: Express) {
     try {
       const presigned = await createR2PresignedUpload(objectKey, resolvedMime);
       if (!presigned) {
-        return res.json({ mode: 'direct' });
+        return sendR2NotConfigured(res);
       }
       return res.json({
         mode: 'r2_presigned',
@@ -209,8 +240,8 @@ export function registerMediaRoutes(app: Express) {
         resolvedMime,
       });
     } catch (err) {
-      console.error('Presign error:', err);
-      return res.status(500).json({ error: 'Failed to prepare direct upload' });
+      console.error('R2 presign error:', err);
+      return res.status(500).json({ error: 'Failed to prepare Cloudflare R2 upload' });
     }
   });
 
@@ -218,9 +249,13 @@ export function registerMediaRoutes(app: Express) {
     if (!req.currentUser) {
       return res.status(401).json({ error: 'Authentication required' });
     }
+    const adapter = getR2StorageAdapter();
+    if (!adapter) {
+      return sendR2NotConfigured(res);
+    }
+
     const schema = z.object({
       objectKey: z.string().min(3).max(400),
-      publicUrl: z.string().min(1).max(1000),
       mimeType: z.string().min(1).max(120),
       sizeBytes: z.number().int().positive().max(MAX_UPLOAD_BYTES),
     });
@@ -228,11 +263,14 @@ export function registerMediaRoutes(app: Express) {
     if (!parsed.success) {
       return res.status(400).json({ error: 'Invalid upload completion payload' });
     }
-    if (!parsed.data.objectKey.startsWith(`${req.currentUser.id}/`)) {
+
+    const normalizedKey = normalizeSafeR2ObjectKey(parsed.data.objectKey);
+    if (!normalizedKey || !normalizedKey.startsWith(`${req.currentUser.id}/`)) {
       return res.status(403).json({ error: 'Invalid object key prefix' });
     }
 
-    const ext = path.extname(parsed.data.objectKey).toLowerCase();
+    const canonicalUrl = adapter.getPublicUrl(normalizedKey);
+    const ext = path.extname(normalizedKey).toLowerCase();
     const isVideoExt = ['.mp4', '.webm', '.mov', '.m4v', '.3gp', '.3g2', '.ogv', '.mkv'].includes(ext);
     const isImageExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.heic', '.heif'].includes(ext);
     const kind =
@@ -249,9 +287,9 @@ export function registerMediaRoutes(app: Express) {
           ownerId: req.currentUser.id,
           kind,
           storageProvider: 'r2',
-          storageKey: parsed.data.objectKey,
-          url: parsed.data.publicUrl,
-          thumbnailUrl: kind === 'image' ? parsed.data.publicUrl : '',
+          storageKey: normalizedKey,
+          url: canonicalUrl,
+          thumbnailUrl: kind === 'image' ? canonicalUrl : '',
           mimeType: parsed.data.mimeType,
           sizeBytes: parsed.data.sizeBytes,
           processingStatus: 'ready',
@@ -276,6 +314,10 @@ export function registerMediaRoutes(app: Express) {
   });
 
   app.post('/api/media/upload', requireAuth, (req: AuthRequest, res: Response) => {
+    if (!isR2Configured()) {
+      return sendR2NotConfigured(res);
+    }
+
     uploadMiddleware.single('file')(req, res, async (err: any) => {
       if (err) {
         if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
@@ -290,14 +332,16 @@ export function registerMediaRoutes(app: Express) {
       }
 
       const file = req.file;
+      const adapter = getR2StorageAdapter();
+      if (!adapter) {
+        await fs.promises.unlink(file.path).catch(() => {});
+        return sendR2NotConfigured(res);
+      }
+
       const resolvedMime = resolveSafeMime(file) || file.mimetype || 'application/octet-stream';
       const ext = path.extname(file.filename || '').toLowerCase();
-      const isVideoExt = ['.mp4', '.webm', '.mov', '.m4v', '.3gp', '.3g2', '.ogv', '.mkv'].includes(
-        ext
-      );
-      const isImageExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.heic', '.heif'].includes(
-        ext
-      );
+      const isVideoExt = ['.mp4', '.webm', '.mov', '.m4v', '.3gp', '.3g2', '.ogv', '.mkv'].includes(ext);
+      const isImageExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.heic', '.heif'].includes(ext);
       const kind =
         resolvedMime.startsWith('video/') || isVideoExt
           ? 'video'
@@ -305,27 +349,20 @@ export function registerMediaRoutes(app: Express) {
             ? 'image'
             : 'file';
 
-      const adapter = getStorageAdapter(UPLOADS_DIR);
-      const objectKey =
-        adapter.provider === 'r2' ? `${req.currentUser.id}/${file.filename}` : file.filename;
+      const objectKey = `${req.currentUser.id}/${file.filename}`;
 
-      let storageProvider: string = adapter.provider;
-      let storageKey = objectKey;
-      let url = adapter.getPublicUrl(objectKey);
-
+      let url = '';
       try {
         const uploaded = await adapter.upload({
           key: objectKey,
           filePath: file.path,
           contentType: resolvedMime,
         });
-        storageProvider = uploaded.provider;
-        storageKey = uploaded.key;
         url = uploaded.url;
       } catch (uploadErr) {
-        console.error('Storage upload failed:', uploadErr);
+        console.error('Cloudflare R2 upload failed:', uploadErr);
         await fs.promises.unlink(file.path).catch(() => {});
-        return res.status(500).json({ error: 'Failed to upload media to storage' });
+        return res.status(500).json({ error: 'Failed to upload media to Cloudflare R2' });
       }
 
       try {
@@ -334,8 +371,8 @@ export function registerMediaRoutes(app: Express) {
           .values({
             ownerId: req.currentUser.id,
             kind,
-            storageProvider,
-            storageKey,
+            storageProvider: 'r2',
+            storageKey: objectKey,
             url,
             thumbnailUrl: kind === 'image' ? url : '',
             mimeType: resolvedMime,
@@ -355,161 +392,93 @@ export function registerMediaRoutes(app: Express) {
         });
       } catch (dbErr) {
         console.error('Failed to persist media metadata:', dbErr);
+        await adapter.delete(objectKey).catch(() => {});
         return res.status(500).json({ error: 'Failed to save media record' });
       }
     });
   });
 
-  // Fast in-memory metadata LRU cache to skip repeated stat() & DB lookups on every byte-range chunk
-  interface CachedMediaMeta {
-    size: number;
-    mtimeMs: number;
-    etag: string;
-    lastModified: string;
-    contentType: string;
-    cachedAt: number;
-  }
-  const mediaMetaCache = new Map<string, CachedMediaMeta>();
-  const META_CACHE_MAX = 500;
-  const META_CACHE_TTL_MS = 10 * 60_000;
+  // HEAD support for Cloudflare R2 media cache validation & duration probing
+  app.head('/api/media/file/*', async (req, res: Response) => {
+    const adapter = getR2StorageAdapter();
+    if (!adapter) return res.status(503).end();
 
-  async function resolveMediaMeta(key: string, resolvedPath: string): Promise<CachedMediaMeta | null> {
-    const existing = mediaMetaCache.get(key);
-    if (existing && Date.now() - existing.cachedAt < META_CACHE_TTL_MS) {
-      return existing;
-    }
-    let stat: fs.Stats;
+    const rawParam =
+      (req.params as Record<string, string | undefined>)['0'] ||
+      req.path.slice('/api/media/file/'.length);
+    const key = normalizeSafeR2ObjectKey(String(rawParam || ''));
+    if (!key) return res.status(400).end();
+
     try {
-      stat = await fs.promises.stat(resolvedPath);
+      const meta = await adapter.headObject(key);
+      if (!meta) return res.status(404).end();
+
+      res.setHeader('Content-Type', meta.contentType);
+      res.setHeader('Content-Length', meta.contentLength);
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (meta.etag) res.setHeader('ETag', meta.etag);
+      res.setHeader('Last-Modified', meta.lastModified);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.status(200).end();
     } catch {
-      mediaMetaCache.delete(key);
-      return null;
+      return res.status(500).end();
     }
-
-    const ext = path.extname(key).toLowerCase();
-    let contentType = EXT_TO_MIME[ext] || '';
-    if (!contentType) {
-      try {
-        const rows = await db
-          .select({ mimeType: mediaAssets.mimeType })
-          .from(mediaAssets)
-          .where(eq(mediaAssets.storageKey, key))
-          .limit(1);
-        contentType = rows[0]?.mimeType || 'application/octet-stream';
-      } catch {
-        contentType = 'application/octet-stream';
-      }
-    }
-
-    const meta: CachedMediaMeta = {
-      size: stat.size,
-      mtimeMs: stat.mtimeMs,
-      etag: `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`,
-      lastModified: stat.mtime.toUTCString(),
-      contentType,
-      cachedAt: Date.now(),
-    };
-
-    if (mediaMetaCache.size >= META_CACHE_MAX) {
-      const oldestKey = mediaMetaCache.keys().next().value;
-      if (oldestKey) mediaMetaCache.delete(oldestKey);
-    }
-    mediaMetaCache.set(key, meta);
-    return meta;
-  }
-
-  // HEAD support for instant browser cache validation & duration probing
-  app.head('/api/media/file/:key', async (req, res: Response) => {
-    const key = req.params.key;
-    if (!key || !/^[a-zA-Z0-9._-]+$/.test(key)) return res.status(400).end();
-    const resolvedPath = path.resolve(UPLOADS_DIR, key);
-    if (!resolvedPath.startsWith(UPLOADS_DIR + path.sep)) return res.status(403).end();
-    const meta = await resolveMediaMeta(key, resolvedPath);
-    if (!meta) return res.status(404).end();
-
-    res.setHeader('Content-Type', meta.contentType);
-    res.setHeader('Content-Length', meta.size);
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('ETag', meta.etag);
-    res.setHeader('Last-Modified', meta.lastModified);
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    return res.status(200).end();
   });
 
-  // Explicit HTTP 206 Partial Content Range streaming with ETag/304 & fast-start chunking
-  app.get('/api/media/file/:key', async (req, res: Response) => {
-    const key = req.params.key;
-    if (!key || !/^[a-zA-Z0-9._-]+$/.test(key)) {
+  // Stream media directly from Cloudflare R2 (supports HTTP 206 byte ranges for videos)
+  app.get('/api/media/file/*', async (req, res: Response) => {
+    const adapter = getR2StorageAdapter();
+    if (!adapter) {
+      return sendR2NotConfigured(res);
+    }
+
+    const rawParam =
+      (req.params as Record<string, string | undefined>)['0'] ||
+      req.path.slice('/api/media/file/'.length);
+    const key = normalizeSafeR2ObjectKey(String(rawParam || ''));
+    if (!key) {
       return res.status(400).json({ error: 'Invalid media key' });
     }
-    const resolvedPath = path.resolve(UPLOADS_DIR, key);
-    if (!resolvedPath.startsWith(UPLOADS_DIR + path.sep)) {
-      return res.status(403).json({ error: 'Forbidden media path' });
+
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : undefined;
+    if (rangeHeader && !/^bytes=\d*-\d*$/.test(rangeHeader)) {
+      return res.status(416).end();
     }
 
-    const meta = await resolveMediaMeta(key, resolvedPath);
-    if (!meta) {
-      return res.status(404).json({ error: 'Media not found' });
-    }
-
-    const totalSize = meta.size;
-    res.setHeader('Content-Type', meta.contentType);
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('ETag', meta.etag);
-    res.setHeader('Last-Modified', meta.lastModified);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-
-    const rangeHeader = req.headers.range;
-    if (!rangeHeader && req.headers['if-none-match'] === meta.etag) {
-      return res.status(304).end();
-    }
-
-    if (rangeHeader && totalSize > 0) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-      if (!match) {
-        res.status(416).setHeader('Content-Range', `bytes */${totalSize}`);
-        return res.end();
-      }
-      const start = match[1] ? parseInt(match[1], 10) : 0;
-      // Fast-start 1.5MB initial chunk (instant frame 1), 2.5MB steady chunks after
-      const defaultChunk = start === 0 ? 1.5 * 1024 * 1024 : 2.5 * 1024 * 1024;
-      const end = match[2]
-        ? Math.min(parseInt(match[2], 10), totalSize - 1)
-        : Math.min(start + Math.floor(defaultChunk) - 1, totalSize - 1);
-
-      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= totalSize) {
-        res.status(416).setHeader('Content-Range', `bytes */${totalSize}`);
-        return res.end();
+    try {
+      const obj = await adapter.getObjectStream(key, rangeHeader);
+      if (!obj) {
+        return res.status(404).json({ error: 'Media not found' });
       }
 
-      const chunkSize = end - start + 1;
-      res.status(206);
-      res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
-      res.setHeader('Content-Length', chunkSize);
+      res.setHeader('Content-Type', obj.contentType);
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (obj.etag) res.setHeader('ETag', obj.etag);
+      res.setHeader('Last-Modified', obj.lastModified);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (obj.contentLength > 0) {
+        res.setHeader('Content-Length', obj.contentLength);
+      }
+      if (obj.contentRange) {
+        res.status(206);
+        res.setHeader('Content-Range', obj.contentRange);
+      } else {
+        res.status(200);
+      }
 
-      const stream = fs.createReadStream(resolvedPath, {
-        start,
-        end,
-        highWaterMark: 256 * 1024,
-      });
-      stream.on('error', () => {
+      obj.stream.on('error', () => {
         if (!res.headersSent) res.status(500).end();
         else res.destroy();
       });
-      res.on('close', () => stream.destroy());
-      return stream.pipe(res);
+      res.on('close', () => obj.stream.destroy());
+      return obj.stream.pipe(res);
+    } catch (err) {
+      console.error('R2 media stream error:', err);
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'Failed to stream media from Cloudflare R2' });
+      }
     }
-
-    res.status(200);
-    res.setHeader('Content-Length', totalSize);
-    const stream = fs.createReadStream(resolvedPath, { highWaterMark: 256 * 1024 });
-    stream.on('error', () => {
-      if (!res.headersSent) res.status(500).end();
-      else res.destroy();
-    });
-    res.on('close', () => stream.destroy());
-    return stream.pipe(res);
   });
 }

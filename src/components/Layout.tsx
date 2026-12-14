@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../lib/supabase';
+import { getOrCreateSupabaseClient } from '../lib/supabase';
 import {
   Bell,
   Bookmark,
@@ -58,7 +58,7 @@ export function MobileMenuView() {
 
   const handleSignOut = async () => {
     await Promise.allSettled([
-      supabase?.auth.signOut(),
+      getOrCreateSupabaseClient()?.auth.signOut(),
       fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'same-origin',
@@ -532,7 +532,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const handleSignOut = async () => {
     await Promise.allSettled([
-      supabase?.auth.signOut(),
+      getOrCreateSupabaseClient()?.auth.signOut(),
       fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'same-origin',

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../lib/supabase';
+import { getOrCreateSupabaseClient } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
 import { Card, Modal } from './ui/Primitives';
@@ -64,7 +64,7 @@ export function SettingsView() {
     mutationFn: () => apiFetch('/api/auth/me', { method: 'DELETE' }),
     onSuccess: async () => {
       await Promise.allSettled([
-        supabase?.auth.signOut(),
+        getOrCreateSupabaseClient()?.auth.signOut(),
         fetch('/api/auth/logout', {
           method: 'POST',
           credentials: 'same-origin',

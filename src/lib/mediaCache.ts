@@ -17,9 +17,7 @@ function isCacheableUrl(url: string): boolean {
   const origin = window.location.origin;
   return (
     url.startsWith('/api/media/file/') ||
-    url.startsWith(`${origin}/api/media/file/`) ||
-    url.startsWith('/mock-media/') ||
-    url.startsWith(`${origin}/mock-media/`)
+    url.startsWith(`${origin}/api/media/file/`)
   );
 }
 

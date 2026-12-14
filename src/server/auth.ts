@@ -15,9 +15,28 @@ import {
 
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 function getSigningSecret(): string {
-  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : EPHEMERAL_SECRET;
+  const explicit = (process.env.SESSION_SECRET || '').trim();
+  if (explicit.length >= 16) {
+    return explicit;
+  }
+  const serverSeed = [
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.DATABASE_URL,
+    process.env.POSTGRES_URL,
+    process.env.POSTGRES_PRISMA_URL,
+    process.env.SQL_PASSWORD,
+    process.env.R2_SECRET_ACCESS_KEY,
+  ]
+    .map((v) => (v || '').trim())
+    .filter(Boolean)
+    .join('|');
+  if (serverSeed) {
+    return crypto
+      .createHmac('sha256', serverSeed)
+      .update('jabutefy:session-signing-key:v1')
+      .digest('hex');
+  }
+  return EPHEMERAL_SECRET;
 }
 
 export const SESSION_COOKIE_NAME = 'kith_session';
@@ -152,13 +171,6 @@ export function verifySessionToken(token: string): SessionPayload | null {
 
 export type DbUser = typeof users.$inferSelect;
 
-type MockUserResolver = (userId: number, uid: string) => DbUser | null;
-let mockUserResolver: MockUserResolver | null = null;
-
-export function setMockUserResolver(resolver: MockUserResolver | null) {
-  mockUserResolver = resolver;
-}
-
 export interface AuthRequest extends Request {
   currentUser?: DbUser;
   currentPermissions?: AdminPermission[];
@@ -233,8 +245,8 @@ export async function upsertSupabaseUser(params: {
   const isInitialAdmin =
     allExisting.length === 0 || normalizedEmail === 'jackasteargas@gmail.com';
 
-  const nameParts = (params.name || normalizedEmail.split('@')[0] || 'Kith Member').trim().split(/\s+/);
-  const firstName = nameParts[0] || 'Kith';
+  const nameParts = (params.name || normalizedEmail.split('@')[0] || 'Jabutefy Member').trim().split(/\s+/);
+  const firstName = nameParts[0] || 'Jabutefy';
   const lastName = nameParts.slice(1).join(' ') || '';
   const username = await generateUniqueUsername(normalizedEmail.split('@')[0] || firstName);
 
@@ -285,6 +297,7 @@ async function fetchSupabaseUserFromToken(token: string): Promise<{
 
   const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
     .trim()
+    .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
   const supabaseAnonKey = (
     process.env.SUPABASE_ANON_KEY ||
@@ -322,9 +335,6 @@ export async function verifyTokenAndLoadUser(token: string): Promise<DbUser | nu
 
   const localPayload = verifySessionToken(token);
   if (localPayload) {
-    if (mockUserResolver) {
-      return mockUserResolver(localPayload.userId, localPayload.uid);
-    }
     const rows = await db.select().from(users).where(eq(users.id, localPayload.userId));
     if (rows.length === 0) return null;
     if (rows[0].uid !== localPayload.uid) return null;
@@ -349,7 +359,7 @@ export async function verifyTokenAndLoadUser(token: string): Promise<DbUser | nu
           : undefined;
     return await upsertSupabaseUser({
       uid: sbUser.id,
-      email: sbUser.email || `${sbUser.id}@users.kith.local`,
+      email: sbUser.email || `${sbUser.id}@users.jabutefy.local`,
       name: fullName,
       picture,
       emailVerified: Boolean(sbUser.email_confirmed_at),

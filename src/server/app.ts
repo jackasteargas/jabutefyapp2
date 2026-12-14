@@ -9,7 +9,7 @@ import { registerCommunityRoutes } from './routes/communityRoutes.ts';
 import { registerAdminRoutes } from './routes/adminRoutes.ts';
 import { openApiSpec } from './openapi.ts';
 import { isDatabaseConfigured } from '../db/index.ts';
-import { registerDevMockRoutes } from './devMockRoutes.ts';
+import { isR2Configured } from './storage.ts';
 
 export async function createExpressApp(): Promise<Express> {
   await ensureAdminSchema();
@@ -26,12 +26,16 @@ export async function createExpressApp(): Promise<Express> {
   });
 
   app.get('/api/health', (_req, res) => {
+    const dbReady = isDatabaseConfigured;
+    const r2Ready = isR2Configured();
     res.json({
       status: 'ok',
       service: 'jabutefy-api',
       runtime: process.env.VERCEL ? 'vercel' : 'node',
-      databaseConfigured: isDatabaseConfigured,
-      mockMode: !isDatabaseConfigured,
+      databaseConfigured: dbReady,
+      databaseProvider: dbReady ? 'supabase_postgres' : 'unconfigured',
+      r2Configured: r2Ready,
+      storageProvider: r2Ready ? 'cloudflare_r2' : 'unconfigured',
     });
   });
 
@@ -39,11 +43,16 @@ export async function createExpressApp(): Promise<Express> {
     res.json(openApiSpec);
   });
 
-  // TEMPORARY DEV MOCK — delete this block (and src/server/devMockRoutes.ts) once done testing
-  if (!isDatabaseConfigured) {
-    registerDevMockRoutes(app);
-    return app;
-  }
+  app.use('/api', (req, res, next) => {
+    if (!isDatabaseConfigured) {
+      return res.status(503).json({
+        error:
+          'Database is not configured. Set DATABASE_URL (Supabase PostgreSQL) in your environment variables.',
+        code: 'DATABASE_NOT_CONFIGURED',
+      });
+    }
+    next();
+  });
 
   registerAuthRoutes(app);
   registerMediaRoutes(app);

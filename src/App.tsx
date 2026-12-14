@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { supabase } from './lib/supabase';
+import { getOrCreateSupabaseClient } from './lib/supabase';
 import { apiFetch } from './lib/api';
 import {
   loadAdminDashboardView,
@@ -54,6 +54,7 @@ function AuthenticatedShell() {
   const profileUsername = useAppStore((s) => s.profileUsername);
   const setSession = useAppStore((s) => s.setSession);
   const setAuthReady = useAppStore((s) => s.setAuthReady);
+  const openAuthModal = useAppStore((s) => s.openAuthModal);
 
   const [typingUsers, setTypingUsers] = useState<Record<number, number[]>>({});
 
@@ -72,6 +73,20 @@ function AuthenticatedShell() {
   useEffect(() => {
     let active = true;
     let lastSyncedToken: string | null = null;
+    let authSubscription: { unsubscribe: () => void } | null = null;
+
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const oauthError =
+      searchParams.get('error_description') ||
+      hashParams.get('error_description') ||
+      searchParams.get('error') ||
+      hashParams.get('error');
+    if (oauthError) {
+      openAuthModal(`Sign-in error: ${oauthError}`);
+      const cleanUrl = window.location.pathname;
+      window.history.replaceState({}, document.title, cleanUrl);
+    }
 
     const restoreCookieSession = async () => {
       try {
@@ -107,9 +122,44 @@ function AuthenticatedShell() {
 
     const initAuth = async () => {
       await restoreCookieSession();
-      if (supabase) {
+
+      let client = getOrCreateSupabaseClient();
+      if (!client) {
         try {
-          const { data } = await supabase.auth.getSession();
+          const providers = await apiFetch<{
+            supabaseUrl?: string;
+            supabaseAnonKey?: string;
+          }>('/api/auth/providers');
+          client = getOrCreateSupabaseClient(providers.supabaseUrl, providers.supabaseAnonKey);
+        } catch {
+          // Ignore provider config fetch error
+        }
+      }
+
+      if (client && active) {
+        const {
+          data: { subscription },
+        } = client.auth.onAuthStateChange((event, session) => {
+          if (event === 'SIGNED_OUT') {
+            lastSyncedToken = null;
+            fetch('/api/auth/logout', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            }).catch(() => {});
+            signOutState();
+            queryClient.clear();
+            return;
+          }
+          if (session?.access_token) {
+            void syncSupabaseSession(session.access_token);
+          }
+          if (active) setAuthReady(true);
+        });
+        authSubscription = subscription;
+
+        try {
+          const { data } = await client.auth.getSession();
           if (data.session?.access_token) {
             await syncSupabaseSession(data.session.access_token);
           }
@@ -117,42 +167,17 @@ function AuthenticatedShell() {
           // Ignore Supabase session fetch errors
         }
       }
+
       if (active) setAuthReady(true);
     };
 
     void initAuth();
 
-    if (!supabase) {
-      return () => {
-        active = false;
-      };
-    }
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') {
-        lastSyncedToken = null;
-        fetch('/api/auth/logout', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        }).catch(() => {});
-        signOutState();
-        queryClient.clear();
-        return;
-      }
-      if (session?.access_token) {
-        void syncSupabaseSession(session.access_token);
-      }
-      if (active) setAuthReady(true);
-    });
-
     return () => {
       active = false;
-      subscription.unsubscribe();
+      authSubscription?.unsubscribe();
     };
-  }, [setSession, setAuthReady, signOutState]);
+  }, [setSession, setAuthReady, signOutState, openAuthModal]);
 
   if (!authReady) {
     return (

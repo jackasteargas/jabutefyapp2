@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../store/useAppStore';
 import { resolveNotificationRoute } from '../lib/notificationRoute';
-import { supabase } from '../lib/supabase';
+import { getOrCreateSupabaseClient } from '../lib/supabase';
 
 type WsMessage = {
   event: string;
@@ -319,8 +319,9 @@ export function useWebSocket(
 
     connect();
 
-    const sbChannel = supabase
-      ? supabase
+    const activeSupabase = getOrCreateSupabaseClient();
+    const sbChannel = activeSupabase
+      ? activeSupabase
           .channel('jabutefy-live')
           .on('broadcast', { event: 'realtime' }, ({ payload }) => {
             if (!payload || typeof payload.event !== 'string') return;
@@ -347,8 +348,8 @@ export function useWebSocket(
       if (timer) clearTimeout(timer);
       wsRef.current?.close();
       wsRef.current = null;
-      if (sbChannel && supabase) {
-        supabase.removeChannel(sbChannel);
+      if (sbChannel && activeSupabase) {
+        activeSupabase.removeChannel(sbChannel);
       }
       setWsConnected(false);
     };

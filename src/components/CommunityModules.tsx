@@ -24,8 +24,6 @@ import { PostCard, type PostItem } from './PostCard';
 import { PostComposer } from './PostComposer';
 
 const DEFAULT_GROUP_COVER = '/src/assets/images/cover_studio_workspace_1796236544804.jpg';
-const SAMPLE_CAMERA_IMG = '/src/assets/images/marketplace_camera_vintage_1796236544700.jpg';
-const SAMPLE_CHAIR_IMG = '/src/assets/images/marketplace_ergonomic_chair_1796236545317.jpg';
 
 // ==================== GROUPS VIEW ====================
 export function GroupsView() {
@@ -766,12 +764,16 @@ export function MarketplaceView() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {listings.map((item) => (
             <Card key={item.id} className="overflow-hidden flex flex-col">
-              <div className="aspect-[4/3] bg-slate-100 dark:bg-[#3A3B3C]">
-                <img
-                  src={item.images[0] || SAMPLE_CAMERA_IMG}
-                  alt={item.title}
-                  className="h-full w-full object-cover"
-                />
+              <div className="aspect-[4/3] bg-slate-100 dark:bg-[#3A3B3C] flex items-center justify-center">
+                {item.images[0] ? (
+                  <img
+                    src={item.images[0]}
+                    alt={item.title}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <ShoppingBag className="h-10 w-10 text-slate-400" />
+                )}
               </div>
               <div className="flex flex-1 flex-col justify-between p-4">
                 <div>
@@ -901,20 +903,6 @@ export function MarketplaceView() {
               <span>Upload Photo</span>
               <input type="file" accept="image/*" onChange={handleUploadImg} className="hidden" />
             </label>
-            <button
-              type="button"
-              onClick={() => setImages([SAMPLE_CAMERA_IMG])}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 dark:border-[#3A3B3C] dark:text-[#B0B3B8]"
-            >
-              Use Camera Photo
-            </button>
-            <button
-              type="button"
-              onClick={() => setImages([SAMPLE_CHAIR_IMG])}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 dark:border-[#3A3B3C] dark:text-[#B0B3B8]"
-            >
-              Use Chair Photo
-            </button>
           </div>
 
           {images.length > 0 && (

@@ -7,29 +7,51 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
+function resolveDatabaseConnectionString(): string {
+  return (
+    process.env.DATABASE_URL ||
+    process.env.SUPABASE_DB_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    ''
+  ).trim();
+}
+
 export const isDatabaseConfigured = Boolean(
-  (process.env.DATABASE_URL || '').trim() || (process.env.SQL_HOST || '').trim()
+  resolveDatabaseConnectionString() || (process.env.SQL_HOST || '').trim()
 );
 
-function createMockPool(): Pool {
-  const emptyResult = { rows: [], rowCount: 0, command: '', oid: 0, fields: [] };
+function shouldUseSslForConnectionString(connectionString: string): boolean {
+  const lower = connectionString.toLowerCase();
+  if (lower.includes('sslmode=disable')) return false;
+  if (lower.includes('sslmode=require') || lower.includes('sslmode=verify')) return true;
+  try {
+    const parsed = new URL(connectionString);
+    const host = (parsed.hostname || '').toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+      return false;
+    }
+    return Boolean(host);
+  } catch {
+    return !lower.includes('localhost') && !lower.includes('127.0.0.1');
+  }
+}
+
+function createUnconfiguredPool(): Pool {
+  const errMsg =
+    'Database is not configured. Set DATABASE_URL (Supabase PostgreSQL connection string) in your environment variables.';
   const query = (...args: any[]) => {
     const maybeCb = args[args.length - 1];
+    const err = new Error(errMsg);
     if (typeof maybeCb === 'function') {
-      maybeCb(null, emptyResult);
+      maybeCb(err);
       return;
     }
-    return Promise.resolve(emptyResult);
-  };
-  const mockClient = {
-    query,
-    release: () => {},
-    on: () => {},
-    off: () => {},
+    return Promise.reject(err);
   };
   return {
     query,
-    connect: async () => mockClient,
+    connect: async () => Promise.reject(new Error(errMsg)),
     end: async () => {},
     on: () => {},
     off: () => {},
@@ -99,16 +121,11 @@ function attachQueryRetry(pool: Pool) {
 export const createPool = () => {
   if (!global._postgresPool) {
     if (!isDatabaseConfigured) {
-      console.warn('[AI Studio] Database not configured — using offline mock fallback');
-      global._postgresPool = createMockPool();
-      return global._postgresPool;
+      return createUnconfiguredPool();
     }
 
-    const connectionString = (process.env.DATABASE_URL || '').trim();
-    const isRemote =
-      connectionString.includes('supabase.co') ||
-      connectionString.includes('supabase.com') ||
-      connectionString.includes('sslmode=require');
+    const connectionString = resolveDatabaseConnectionString();
+    const isRemote = connectionString ? shouldUseSslForConnectionString(connectionString) : false;
 
     const newPool = connectionString
       ? new Pool({
@@ -135,8 +152,6 @@ export const createPool = () => {
         });
 
     newPool.on('error', (err) => {
-      // Cloud SQL scale-to-zero & network proxies close idle TCP sockets; pg.Pool automatically
-      // discards the dead client and creates a fresh connection on the next query.
       if (isTransientConnectionError(err)) {
         return;
       }

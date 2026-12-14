@@ -93,7 +93,7 @@ export const mediaAssets = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     kind: text('kind').notNull(), // image | video | file
-    storageProvider: text('storage_provider').notNull().default('local'), // local | r2 | stream
+    storageProvider: text('storage_provider').notNull().default('r2'), // r2 | stream
     storageKey: text('storage_key').notNull(),
     url: text('url').notNull(),
     thumbnailUrl: text('thumbnail_url').notNull().default(''),

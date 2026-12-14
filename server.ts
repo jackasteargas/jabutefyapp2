@@ -5,7 +5,7 @@ import path from 'path';
 import express from 'express';
 import { lt } from 'drizzle-orm';
 import { createServer as createViteServer } from 'vite';
-import { db } from './src/db/index.ts';
+import { db, isDatabaseConfigured } from './src/db/index.ts';
 import { stories } from './src/db/schema.ts';
 import { createExpressApp } from './src/server/app.ts';
 import { setupWebSocketServer } from './src/server/ws.ts';
@@ -15,6 +15,7 @@ async function startServer() {
 
   // Background story cleanup every 15 minutes (removes stories expired > 24h ago)
   const cleanupTimer = setInterval(async () => {
+    if (!isDatabaseConfigured) return;
     try {
       const cutoff = new Date(Date.now() - 24 * 3_600_000);
       await db.delete(stories).where(lt(stories.expiresAt, cutoff));

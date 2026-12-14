@@ -67,7 +67,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (!url.pathname.startsWith('/api/media/file/') && !url.pathname.startsWith('/mock-media/')) return;
+  if (!url.pathname.startsWith('/api/media/file/')) return;
 
   const rangeHeader = req.headers.get('range');
 

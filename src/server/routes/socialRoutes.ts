@@ -665,10 +665,15 @@ export function registerSocialRoutes(app: Express) {
         const now = Date.now();
         hydrated.sort((a, b) => {
           const score = (post: (typeof hydrated)[number]) => {
-            const hoursOld = Math.max(0.1, (now - new Date(post.createdAt).getTime()) / 3_600_000);
+            const ageMs = now - new Date(post.createdAt).getTime();
+            const hoursOld = Math.max(0.1, ageMs / 3_600_000);
             const recencyScore = 48 / (hoursOld + 2);
-            const relationScore =
-              viewer && post.authorId === viewer.id
+            const isFreshSelfPost = Boolean(
+              viewer && post.authorId === viewer.id && ageMs <= 15 * 60_000
+            );
+            const relationScore = isFreshSelfPost
+              ? 10_000
+              : viewer && post.authorId === viewer.id
                 ? 10
                 : friendIds.has(post.authorId)
                   ? 14

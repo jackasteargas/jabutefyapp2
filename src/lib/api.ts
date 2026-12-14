@@ -74,7 +74,16 @@ export async function apiFetch<T = unknown>(
     try {
       parsed = JSON.parse(text);
     } catch {
-      parsed = { error: text };
+      const trimmed = text.trim();
+      const looksLikeHtml =
+        /^<!doctype/i.test(trimmed) || /^<html/i.test(trimmed) || /<\/[a-z]+>/i.test(trimmed);
+      parsed = {
+        error: looksLikeHtml
+          ? res.status >= 500
+            ? 'The server encountered a temporary error. Please try again.'
+            : `Request failed (${res.status})`
+          : trimmed.slice(0, 220),
+      };
     }
   }
 
@@ -170,7 +179,6 @@ export async function uploadMediaWithProgress(
         method: 'POST',
         body: JSON.stringify({
           objectKey: presign.objectKey,
-          publicUrl: presign.publicUrl,
           mimeType: presign.resolvedMime,
           sizeBytes: file.size,
         }),

@@ -416,10 +416,8 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
           <PostComposer />
           <div className="h-[1px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />
 
-          {/* 2. Stories Carousel directly below composer on mobile */}
-          <div className="bg-[var(--fb-surface)] px-2 py-2 sm:bg-transparent sm:p-0">
-            <StoriesStrip />
-          </div>
+          {/* 2. Stories Bar directly below composer */}
+          <StoriesStrip />
           <div className="h-[2px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />
 
           {/* 3. Create Room & Active Contacts strip (desktop/tablet only for clean mobile feed) */}
