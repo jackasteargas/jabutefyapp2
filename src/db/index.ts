@@ -7,14 +7,32 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
-function resolveDatabaseConnectionString(): string {
+function isPlaceholderEnvValue(val: string): boolean {
+  const upper = val.toUpperCase();
   return (
-    process.env.DATABASE_URL ||
-    process.env.SUPABASE_DB_URL ||
-    process.env.POSTGRES_URL ||
-    process.env.POSTGRES_PRISMA_URL ||
-    ''
-  ).trim();
+    upper.includes('YOUR_URL_ENCODED_DB_PASSWORD') ||
+    upper.includes('YOUR-PASSWORD') ||
+    upper.includes('YOUR_PASSWORD') ||
+    upper.includes('YOUR_SUPABASE_') ||
+    upper.includes('YOUR_CLOUDFLARE_') ||
+    upper.includes('YOUR_R2_')
+  );
+}
+
+function resolveDatabaseConnectionString(): string {
+  const candidates = [
+    process.env.DATABASE_URL,
+    process.env.SUPABASE_DB_URL,
+    process.env.POSTGRES_URL,
+    process.env.POSTGRES_PRISMA_URL,
+  ];
+  for (const raw of candidates) {
+    const trimmed = (raw || '').trim();
+    if (trimmed && !isPlaceholderEnvValue(trimmed)) {
+      return trimmed;
+    }
+  }
+  return '';
 }
 
 export const isDatabaseConfigured = Boolean(

@@ -295,16 +295,30 @@ async function fetchSupabaseUserFromToken(token: string): Promise<{
     return null;
   }
 
-  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
-    .trim()
+  const pickValid = (candidates: Array<string | undefined>) => {
+    for (const raw of candidates) {
+      const t = (raw || '').trim();
+      if (!t) continue;
+      const u = t.toUpperCase();
+      if (u.includes('YOUR_SUPABASE_') || u.includes('PLACEHOLDER')) continue;
+      return t;
+    }
+    return '';
+  };
+
+  const supabaseUrl = pickValid([
+    process.env.SUPABASE_URL,
+    process.env.VITE_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+  ])
     .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
-  const supabaseAnonKey = (
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    ''
-  ).trim();
+  const supabaseAnonKey = pickValid([
+    process.env.SUPABASE_ANON_KEY,
+    process.env.VITE_SUPABASE_ANON_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+  ]);
 
   if (!supabaseUrl || !supabaseAnonKey) return null;
 

@@ -81,18 +81,45 @@ const updateProfileSchema = z.object({
 
 let cachedGoogleProviderStatus: { checkedAt: number; enabled: boolean } | null = null;
 
+function pickValidAuthEnv(candidates: Array<string | undefined>): string {
+  for (const raw of candidates) {
+    const t = (raw || '').trim();
+    if (!t) continue;
+    const u = t.toUpperCase();
+    if (u.includes('YOUR_SUPABASE_') || u.includes('PLACEHOLDER')) continue;
+    return t;
+  }
+  return '';
+}
+
+function isDatabaseConnectionFailure(err: unknown): boolean {
+  const code = String((err as { code?: string })?.code || '');
+  const msg = String((err as { message?: string })?.message || '').toLowerCase();
+  return (
+    code === '28P01' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    msg.includes('password authentication failed') ||
+    msg.includes('getaddrinfo') ||
+    msg.includes('connect econnrefused')
+  );
+}
+
 export function registerAuthRoutes(app: Express) {
   app.get('/api/auth/providers', async (_req, res: Response) => {
-    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
-      .trim()
+    const supabaseUrl = pickValidAuthEnv([
+      process.env.SUPABASE_URL,
+      process.env.VITE_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+    ])
       .replace(/\/rest\/v1\/?$/i, '')
       .replace(/\/+$/, '');
-    const supabaseAnon = (
-      process.env.SUPABASE_ANON_KEY ||
-      process.env.VITE_SUPABASE_ANON_KEY ||
-      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-      ''
-    ).trim();
+    const supabaseAnon = pickValidAuthEnv([
+      process.env.SUPABASE_ANON_KEY,
+      process.env.VITE_SUPABASE_ANON_KEY,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    ]);
 
     const configured = Boolean(supabaseUrl && supabaseAnon);
     let googleProviderReady = false;
@@ -221,6 +248,12 @@ export function registerAuthRoutes(app: Express) {
       });
     } catch (err) {
       console.error('Registration failed:', err);
+      if (isDatabaseConnectionFailure(err)) {
+        return res.status(503).json({
+          error:
+            'Database connection failed. Verify DATABASE_URL / POSTGRES_URL credentials in your environment variables.',
+        });
+      }
       return res.status(500).json({ error: 'Registration failed. Please try again.' });
     }
   });
@@ -261,6 +294,12 @@ export function registerAuthRoutes(app: Express) {
       });
     } catch (err) {
       console.error('Login failed:', err);
+      if (isDatabaseConnectionFailure(err)) {
+        return res.status(503).json({
+          error:
+            'Database connection failed. Verify DATABASE_URL / POSTGRES_URL credentials in your environment variables.',
+        });
+      }
       return res.status(500).json({ error: 'Login failed. Please try again.' });
     }
   });
