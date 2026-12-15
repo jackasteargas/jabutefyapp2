@@ -1,9 +1,16 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, ChevronUp, KeyRound, PauseCircle, ShieldAlert, Sliders, Trash2, UserX } from 'lucide-react';
 import { getOrCreateSupabaseClient } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
 import { Card, Modal } from './ui/Primitives';
+
+interface UserPreferencesData {
+  autoplay?: boolean;
+  ambientMode?: boolean;
+  subtitlesEnabled?: boolean;
+}
 
 export function SettingsView() {
   const user = useAppStore((s) => s.user);
@@ -12,15 +19,35 @@ export function SettingsView() {
   const queryClient = useQueryClient();
 
   const [savedBanner, setSavedBanner] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+
+  // Change password state
   const [currentPassword, setCurrentPassword] = useState('');
-  const [pwMsg, setPwMsg] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwMsg, setPwMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  // Deactivate & Delete confirmation modals
+  const [deactivateOpen, setDeactivateOpen] = useState(false);
+  const [deactivatePassword, setDeactivatePassword] = useState('');
+  const [deactivateAck, setDeactivateAck] = useState(false);
+  const [deactivateErr, setDeactivateErr] = useState<string | null>(null);
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
 
   const blocksQuery = useQuery({
     queryKey: ['blocks'],
     queryFn: () =>
       apiFetch<{ blocked: Array<{ id: number; username: string; fullName: string }> }>('/api/blocks'),
+    enabled: advancedOpen,
+  });
+
+  const prefsQuery = useQuery({
+    queryKey: ['user-preferences'],
+    queryFn: () => apiFetch<{ preferences: UserPreferencesData | null }>('/api/auth/preferences'),
+    enabled: advancedOpen,
   });
 
   const updateSettings = useMutation({
@@ -31,6 +58,19 @@ export function SettingsView() {
       }),
     onSuccess: (d) => {
       setUser(d.user);
+      setSavedBanner(true);
+      setTimeout(() => setSavedBanner(false), 2000);
+    },
+  });
+
+  const updatePrefsMutation = useMutation({
+    mutationFn: (payload: Partial<UserPreferencesData>) =>
+      apiFetch<{ preferences: UserPreferencesData }>('/api/auth/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (d) => {
+      queryClient.setQueryData(['user-preferences'], { preferences: d.preferences });
       setSavedBanner(true);
       setTimeout(() => setSavedBanner(false), 2000);
     },
@@ -53,52 +93,81 @@ export function SettingsView() {
         body: JSON.stringify({ currentPassword, newPassword }),
       }),
     onSuccess: () => {
-      setPwMsg('Password updated.');
+      setPwMsg({ text: 'Password updated successfully.' });
       setCurrentPassword('');
       setNewPassword('');
+      setConfirmPassword('');
     },
-    onError: (err: any) => setPwMsg(err.message || 'Could not update password'),
+    onError: (err: any) =>
+      setPwMsg({ text: err?.message || 'Could not update password.', isError: true }),
+  });
+
+  const performLocalSignOut = async () => {
+    await Promise.allSettled([
+      getOrCreateSupabaseClient()?.auth.signOut(),
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      }),
+    ]);
+    signOutState();
+    queryClient.clear();
+  };
+
+  const deactivateAccountMutation = useMutation({
+    mutationFn: () =>
+      apiFetch('/api/auth/deactivate', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: deactivatePassword }),
+      }),
+    onSuccess: async () => {
+      setDeactivateOpen(false);
+      await performLocalSignOut();
+    },
+    onError: (err: any) => {
+      setDeactivateErr(err?.message || 'Unable to deactivate account right now.');
+    },
   });
 
   const deleteAccountMutation = useMutation({
     mutationFn: () => apiFetch('/api/auth/me', { method: 'DELETE' }),
     onSuccess: async () => {
-      await Promise.allSettled([
-        getOrCreateSupabaseClient()?.auth.signOut(),
-        fetch('/api/auth/logout', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        }),
-      ]);
-      signOutState();
-      queryClient.clear();
+      setDeleteOpen(false);
+      await performLocalSignOut();
+    },
+    onError: (err: any) => {
+      setDeleteErr(err?.message || 'Unable to delete account right now.');
     },
   });
 
   if (!user) return null;
 
+  const prefs = prefsQuery.data?.preferences || {};
+  const canSubmitPassword =
+    newPassword.length >= 8 && newPassword === confirmPassword && !changePasswordMutation.isPending;
+
   return (
     <div className="space-y-4">
       <Card className="p-5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-[#E4E6EB]">
-              Settings & Privacy
-            </h1>
-            <p className="text-sm text-slate-500">
-              All privacy controls are enforced directly on the backend API.
+            <h1 className="text-xl font-bold text-[var(--fb-ink)]">Settings &amp; Privacy</h1>
+            <p className="text-sm text-[var(--fb-ink-muted)]">
+              Manage your privacy, notifications, and account preferences.
             </p>
           </div>
           {savedBanner && (
-            <span className="text-xs font-semibold text-emerald-600">Changes saved</span>
+            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              Changes saved
+            </span>
           )}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 dark:border-[#3A3B3C]">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--fb-border)] p-3.5">
           <div>
-            <p className="text-sm font-semibold text-slate-900 dark:text-[#E4E6EB]">{user.email}</p>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm font-semibold text-[var(--fb-ink)]">{user.email}</p>
+            <p className="text-xs text-[var(--fb-ink-muted)]">
               {user.emailVerified ? 'Email verified' : 'Email not yet verified'}
             </p>
           </div>
@@ -106,7 +175,7 @@ export function SettingsView() {
             <button
               type="button"
               onClick={() => verifyEmailMutation.mutate()}
-              className="rounded-lg bg-[#E7F3FF] px-3 py-1.5 text-xs font-semibold text-[#1877F2]"
+              className="rounded-lg bg-[#E7F3FF] px-3 py-1.5 text-xs font-semibold text-[#1877F2] dark:bg-[#263951] dark:text-[#5AA7FF]"
             >
               Verify Email
             </button>
@@ -115,17 +184,17 @@ export function SettingsView() {
       </Card>
 
       <Card className="space-y-4 p-5">
-        <h2 className="text-base font-bold text-slate-900 dark:text-[#E4E6EB]">Privacy Controls</h2>
+        <h2 className="text-base font-bold text-[var(--fb-ink)]">Privacy Controls</h2>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-[#B0B3B8]">
+            <label className="block text-xs font-semibold text-[var(--fb-ink-muted)]">
               Default post visibility
             </label>
             <select
               value={user.privacyPosts}
               onChange={(e) => updateSettings.mutate({ privacyPosts: e.target.value })}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-[#3A3B3C] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+              className="mt-1 w-full rounded-lg border border-[var(--fb-border)] bg-white px-3 py-2 text-sm text-[#071330] dark:bg-[#16181C] dark:text-[#E7E9EA]"
             >
               <option value="public">Public</option>
               <option value="friends">Friends</option>
@@ -134,13 +203,13 @@ export function SettingsView() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-[#B0B3B8]">
+            <label className="block text-xs font-semibold text-[var(--fb-ink-muted)]">
               Who can send friend requests
             </label>
             <select
               value={user.privacyFriendRequests}
               onChange={(e) => updateSettings.mutate({ privacyFriendRequests: e.target.value })}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-[#3A3B3C] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+              className="mt-1 w-full rounded-lg border border-[var(--fb-border)] bg-white px-3 py-2 text-sm text-[#071330] dark:bg-[#16181C] dark:text-[#E7E9EA]"
             >
               <option value="everyone">Everyone</option>
               <option value="friends_of_friends">Friends of friends</option>
@@ -148,13 +217,13 @@ export function SettingsView() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-[#B0B3B8]">
+            <label className="block text-xs font-semibold text-[var(--fb-ink-muted)]">
               Who can view your friends list
             </label>
             <select
               value={user.privacyFriendsList}
               onChange={(e) => updateSettings.mutate({ privacyFriendsList: e.target.value })}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-[#3A3B3C] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+              className="mt-1 w-full rounded-lg border border-[var(--fb-border)] bg-white px-3 py-2 text-sm text-[#071330] dark:bg-[#16181C] dark:text-[#E7E9EA]"
             >
               <option value="public">Everyone</option>
               <option value="friends">Friends</option>
@@ -163,13 +232,13 @@ export function SettingsView() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-[#B0B3B8]">
+            <label className="block text-xs font-semibold text-[var(--fb-ink-muted)]">
               Who can comment on your posts
             </label>
             <select
               value={user.privacyComments}
               onChange={(e) => updateSettings.mutate({ privacyComments: e.target.value })}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-[#3A3B3C] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+              className="mt-1 w-full rounded-lg border border-[var(--fb-border)] bg-white px-3 py-2 text-sm text-[#071330] dark:bg-[#16181C] dark:text-[#E7E9EA]"
             >
               <option value="everyone">Everyone</option>
               <option value="friends">Friends only</option>
@@ -178,7 +247,7 @@ export function SettingsView() {
         </div>
 
         <div className="space-y-2.5 pt-2">
-          <label className="flex items-center justify-between text-sm">
+          <label className="flex items-center justify-between text-sm text-[var(--fb-ink)]">
             <span>Allow my profile to appear in search results</span>
             <input
               type="checkbox"
@@ -186,7 +255,7 @@ export function SettingsView() {
               onChange={(e) => updateSettings.mutate({ privacySearchable: e.target.checked })}
             />
           </label>
-          <label className="flex items-center justify-between text-sm">
+          <label className="flex items-center justify-between text-sm text-[var(--fb-ink)]">
             <span>Show active online status to friends</span>
             <input
               type="checkbox"
@@ -198,9 +267,7 @@ export function SettingsView() {
       </Card>
 
       <Card className="space-y-3 p-5">
-        <h2 className="text-base font-bold text-slate-900 dark:text-[#E4E6EB]">
-          Notification Preferences
-        </h2>
+        <h2 className="text-base font-bold text-[var(--fb-ink)]">Notification Preferences</h2>
         {(
           [
             ['notifyLikes', 'Post reactions'],
@@ -209,7 +276,10 @@ export function SettingsView() {
             ['notifyMessages', 'Direct messages'],
           ] as const
         ).map(([field, label]) => (
-          <label key={field} className="flex items-center justify-between text-sm">
+          <label
+            key={field}
+            className="flex items-center justify-between text-sm text-[var(--fb-ink)]"
+          >
             <span>{label}</span>
             <input
               type="checkbox"
@@ -220,88 +290,300 @@ export function SettingsView() {
         ))}
       </Card>
 
-      <Card className="space-y-3 p-5">
-        <h2 className="text-base font-bold text-slate-900 dark:text-[#E4E6EB]">Password</h2>
-        {pwMsg && <p className="text-xs text-[#1877F2]">{pwMsg}</p>}
-        <input
-          type="password"
-          placeholder="Current password (if set)"
-          value={currentPassword}
-          onChange={(e) => setCurrentPassword(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-[#3A3B3C] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-        />
-        <input
-          type="password"
-          placeholder="New password (min 8 characters)"
-          value={newPassword}
-          onChange={(e) => setNewPassword(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-[#3A3B3C] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-        />
+      {/* ADVANCED SETTINGS — Password, playback preferences, blocked accounts, deactivate & delete */}
+      <Card className="overflow-hidden">
         <button
           type="button"
-          disabled={newPassword.length < 8}
-          onClick={() => changePasswordMutation.mutate()}
-          className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          onClick={() => setAdvancedOpen((v) => !v)}
+          aria-expanded={advancedOpen}
+          className="flex w-full items-center justify-between gap-3 p-5 text-left transition-colors hover:bg-[var(--fb-surface-alt)]/70"
         >
-          Update Password
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]">
+              <Sliders className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-[var(--fb-ink)]">Advanced Settings</h2>
+              <p className="text-xs text-[var(--fb-ink-muted)]">
+                Password security, media playback, blocked accounts, deactivation &amp; deletion
+              </p>
+            </div>
+          </div>
+          {advancedOpen ? (
+            <ChevronUp className="h-5 w-5 shrink-0 text-[var(--fb-ink-muted)]" />
+          ) : (
+            <ChevronDown className="h-5 w-5 shrink-0 text-[var(--fb-ink-muted)]" />
+          )}
         </button>
-      </Card>
 
-      <Card className="space-y-3 p-5">
-        <h2 className="text-base font-bold text-slate-900 dark:text-[#E4E6EB]">Blocked Users</h2>
-        {(blocksQuery.data?.blocked || []).length === 0 ? (
-          <p className="text-sm text-slate-500">You have not blocked anyone.</p>
-        ) : (
-          (blocksQuery.data?.blocked || []).map((b) => (
-            <div key={b.id} className="flex items-center justify-between text-sm">
-              <span>
-                {b.fullName} (@{b.username})
-              </span>
+        {advancedOpen && (
+          <div className="space-y-6 border-t border-[var(--fb-border)] p-5">
+            {/* Password Management */}
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-[var(--fb-blue)]" />
+                <h3 className="text-sm font-bold text-[var(--fb-ink)]">Change Password</h3>
+              </div>
+              {pwMsg && (
+                <p
+                  className={`text-xs font-medium ${
+                    pwMsg.isError
+                      ? 'text-[#E41E3F]'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                  }`}
+                >
+                  {pwMsg.text}
+                </p>
+              )}
+              <div className="space-y-2.5">
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="Current password (if set)"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--fb-border)] bg-white px-3 py-2 text-sm text-[#071330] placeholder:text-slate-400 focus:border-[var(--fb-blue)] focus:outline-none dark:bg-[#16181C] dark:text-[#E7E9EA] dark:placeholder:text-[#71767B]"
+                />
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="New password (min 8 characters)"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--fb-border)] bg-white px-3 py-2 text-sm text-[#071330] placeholder:text-slate-400 focus:border-[var(--fb-blue)] focus:outline-none dark:bg-[#16181C] dark:text-[#E7E9EA] dark:placeholder:text-[#71767B]"
+                />
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="Confirm new password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--fb-border)] bg-white px-3 py-2 text-sm text-[#071330] placeholder:text-slate-400 focus:border-[var(--fb-blue)] focus:outline-none dark:bg-[#16181C] dark:text-[#E7E9EA] dark:placeholder:text-[#71767B]"
+                />
+                {confirmPassword.length > 0 && newPassword !== confirmPassword && (
+                  <p className="text-xs text-[#E41E3F]">Passwords do not match.</p>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => unblockMutation.mutate(b.id)}
-                className="rounded-lg bg-[#F0F2F5] px-3 py-1 text-xs font-semibold"
+                disabled={!canSubmitPassword}
+                onClick={() => changePasswordMutation.mutate()}
+                className="rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--fb-blue-hover)] disabled:opacity-45"
               >
-                Unblock
+                {changePasswordMutation.isPending ? 'Updating...' : 'Update Password'}
               </button>
-            </div>
-          ))
+            </section>
+
+            {/* Playback & Media Preferences */}
+            <section className="space-y-2.5 border-t border-[var(--fb-border)] pt-5">
+              <h3 className="text-sm font-bold text-[var(--fb-ink)]">
+                Playback &amp; Experience
+              </h3>
+              <label className="flex items-center justify-between text-sm text-[var(--fb-ink)]">
+                <span>Autoplay videos while scrolling</span>
+                <input
+                  type="checkbox"
+                  checked={prefs.autoplay ?? true}
+                  onChange={(e) => updatePrefsMutation.mutate({ autoplay: e.target.checked })}
+                />
+              </label>
+              <label className="flex items-center justify-between text-sm text-[var(--fb-ink)]">
+                <span>Ambient cinema glow in video player</span>
+                <input
+                  type="checkbox"
+                  checked={prefs.ambientMode ?? true}
+                  onChange={(e) => updatePrefsMutation.mutate({ ambientMode: e.target.checked })}
+                />
+              </label>
+              <label className="flex items-center justify-between text-sm text-[var(--fb-ink)]">
+                <span>Show captions automatically when available</span>
+                <input
+                  type="checkbox"
+                  checked={prefs.subtitlesEnabled ?? false}
+                  onChange={(e) =>
+                    updatePrefsMutation.mutate({ subtitlesEnabled: e.target.checked })
+                  }
+                />
+              </label>
+            </section>
+
+            {/* Blocked Accounts */}
+            <section className="space-y-2.5 border-t border-[var(--fb-border)] pt-5">
+              <div className="flex items-center gap-2">
+                <UserX className="h-4 w-4 text-[var(--fb-ink-muted)]" />
+                <h3 className="text-sm font-bold text-[var(--fb-ink)]">Blocked Accounts</h3>
+              </div>
+              {(blocksQuery.data?.blocked || []).length === 0 ? (
+                <p className="text-xs text-[var(--fb-ink-muted)]">
+                  You have not blocked anyone.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {(blocksQuery.data?.blocked || []).map((b) => (
+                    <div
+                      key={b.id}
+                      className="flex items-center justify-between rounded-lg border border-[var(--fb-border)] px-3 py-2 text-sm"
+                    >
+                      <span className="text-[var(--fb-ink)]">
+                        {b.fullName} <span className="text-[var(--fb-ink-muted)]">@{b.username}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => unblockMutation.mutate(b.id)}
+                        className="rounded-lg bg-[var(--fb-button)] px-3 py-1 text-xs font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-button-hover)]"
+                      >
+                        Unblock
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Account Ownership: Deactivate vs Permanent Delete */}
+            <section className="space-y-3 border-t border-[var(--fb-border)] pt-5">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="h-4 w-4 text-[#E41E3F]" />
+                <h3 className="text-sm font-bold text-[var(--fb-ink)]">Account Ownership</h3>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--fb-border)] p-3.5">
+                <div>
+                  <p className="text-sm font-semibold text-[var(--fb-ink)]">
+                    Deactivate account
+                  </p>
+                  <p className="text-xs text-[var(--fb-ink-muted)]">
+                    Temporarily hide your profile and posts until you decide to sign back in.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeactivateErr(null);
+                    setDeactivatePassword('');
+                    setDeactivateAck(false);
+                    setDeactivateOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                >
+                  <PauseCircle className="h-3.5 w-3.5" />
+                  <span>Deactivate</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300/60 bg-red-50/40 p-3.5 dark:border-red-900/50 dark:bg-red-950/20">
+                <div>
+                  <p className="text-sm font-semibold text-red-600 dark:text-red-400">
+                    Delete account permanently
+                  </p>
+                  <p className="text-xs text-[var(--fb-ink-muted)]">
+                    Permanently close your account and remove your profile details.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteErr(null);
+                    setDeleteConfirmText('');
+                    setDeleteOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Account</span>
+                </button>
+              </div>
+            </section>
+          </div>
         )}
       </Card>
 
-      <Card className="flex items-center justify-between p-5 border-red-200 dark:border-red-900/40">
-        <div>
-          <h2 className="text-base font-bold text-red-600">Deactivate Account</h2>
-          <p className="text-xs text-slate-500">Disable your account and hide your profile.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setDeleteOpen(true)}
-          className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
-        >
-          Delete Account
-        </button>
-      </Card>
-
-      <Modal open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Confirm Account Deletion">
+      {/* Deactivate Confirmation Modal */}
+      <Modal
+        open={deactivateOpen}
+        onClose={() => setDeactivateOpen(false)}
+        title="Confirm Account Deactivation"
+      >
         <div className="space-y-4">
-          <p className="text-sm text-slate-600 dark:text-[#B0B3B8]">
-            Are you sure you want to deactivate your account? Your profile will be hidden immediately.
+          <p className="text-sm text-[var(--fb-ink-muted)]">
+            Deactivating pauses your profile and hides your posts from others. You can reactivate
+            by logging back in later.
           </p>
+          {deactivateErr && <p className="text-xs font-medium text-[#E41E3F]">{deactivateErr}</p>}
+          <input
+            type="password"
+            autoComplete="current-password"
+            placeholder="Current password (if set)"
+            value={deactivatePassword}
+            onChange={(e) => setDeactivatePassword(e.target.value)}
+            className="w-full rounded-lg border border-[var(--fb-border)] bg-white px-3 py-2 text-sm text-[#071330] placeholder:text-slate-400 focus:border-[var(--fb-blue)] focus:outline-none dark:bg-[#16181C] dark:text-[#E7E9EA] dark:placeholder:text-[#71767B]"
+          />
+          <label className="flex items-start gap-2 text-xs text-[var(--fb-ink)]">
+            <input
+              type="checkbox"
+              checked={deactivateAck}
+              onChange={(e) => setDeactivateAck(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>I understand my profile will be hidden until I reactivate it.</span>
+          </label>
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setDeleteOpen(false)}
-              className="rounded-lg bg-[#F0F2F5] px-4 py-2 text-sm font-semibold"
+              onClick={() => setDeactivateOpen(false)}
+              className="rounded-lg bg-[var(--fb-button)] px-4 py-2 text-sm font-semibold text-[var(--fb-ink)]"
             >
               Cancel
             </button>
             <button
               type="button"
-              onClick={() => deleteAccountMutation.mutate()}
-              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white"
+              disabled={!deactivateAck || deactivateAccountMutation.isPending}
+              onClick={() => deactivateAccountMutation.mutate()}
+              className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-45"
             >
-              Confirm Delete
+              {deactivateAccountMutation.isPending ? 'Deactivating...' : 'Confirm Deactivate'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Permanent Delete Confirmation Modal */}
+      <Modal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Confirm Permanent Account Deletion"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--fb-ink-muted)]">
+            This permanently closes your account and clears your profile information. Type{' '}
+            <span className="font-bold text-[var(--fb-ink)]">DELETE</span> below to confirm.
+          </p>
+          {deleteErr && <p className="text-xs font-medium text-[#E41E3F]">{deleteErr}</p>}
+          <input
+            type="text"
+            placeholder="Type DELETE to confirm"
+            value={deleteConfirmText}
+            onChange={(e) => setDeleteConfirmText(e.target.value)}
+            className="w-full rounded-lg border border-[var(--fb-border)] bg-white px-3 py-2 text-sm text-[#071330] placeholder:text-slate-400 focus:border-red-500 focus:outline-none dark:bg-[#16181C] dark:text-[#E7E9EA] dark:placeholder:text-[#71767B]"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(false)}
+              className="rounded-lg bg-[var(--fb-button)] px-4 py-2 text-sm font-semibold text-[var(--fb-ink)]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={
+                deleteConfirmText.trim().toUpperCase() !== 'DELETE' ||
+                deleteAccountMutation.isPending
+              }
+              onClick={() => deleteAccountMutation.mutate()}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-45"
+            >
+              {deleteAccountMutation.isPending ? 'Deleting...' : 'Confirm Delete'}
             </button>
           </div>
         </div>

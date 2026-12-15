@@ -174,9 +174,9 @@ export const uploadMiddleware = multer({
 export { isR2Configured };
 
 function sendR2NotConfigured(res: Response) {
-  const missing = getMissingR2ConfigKeys();
+  getMissingR2ConfigKeys();
   return res.status(503).json({
-    error: `Cloudflare R2 storage is not configured. Missing environment variables: ${missing.join(', ')}.`,
+    error: 'Media upload service is temporarily unavailable. Please try again later.',
     code: 'STORAGE_NOT_CONFIGURED',
   });
 }
@@ -240,8 +240,8 @@ export function registerMediaRoutes(app: Express) {
         resolvedMime,
       });
     } catch (err) {
-      console.error('R2 presign error:', err);
-      return res.status(500).json({ error: 'Failed to prepare Cloudflare R2 upload' });
+      console.error('Presign error:', err);
+      return res.status(500).json({ error: 'Failed to prepare upload. Please try again.' });
     }
   });
 
@@ -360,9 +360,9 @@ export function registerMediaRoutes(app: Express) {
         });
         url = uploaded.url;
       } catch (uploadErr) {
-        console.error('Cloudflare R2 upload failed:', uploadErr);
+        console.error('Media upload failed:', uploadErr);
         await fs.promises.unlink(file.path).catch(() => {});
-        return res.status(500).json({ error: 'Failed to upload media to Cloudflare R2' });
+        return res.status(500).json({ error: 'Failed to upload media. Please try again.' });
       }
 
       try {
@@ -475,9 +475,9 @@ export function registerMediaRoutes(app: Express) {
       res.on('close', () => obj.stream.destroy());
       return obj.stream.pipe(res);
     } catch (err) {
-      console.error('R2 media stream error:', err);
+      console.error('Media stream error:', err);
       if (!res.headersSent) {
-        return res.status(500).json({ error: 'Failed to stream media from Cloudflare R2' });
+        return res.status(500).json({ error: 'Failed to load media. Please try again.' });
       }
     }
   });

@@ -1,10 +1,11 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { getOrCreateSupabaseClient } from './lib/supabase';
 import { apiFetch } from './lib/api';
 import {
   loadAdminDashboardView,
   loadCreateView,
+  loadCreatorDashboardView,
   loadDownloadsView,
   loadEventsView,
   loadGroupsView,
@@ -17,9 +18,10 @@ import {
 } from './lib/routePrefetch';
 import { useAppStore, type SelfUser } from './store/useAppStore';
 import { useWebSocket } from './hooks/useWebSocket';
-import { AuthModal, KithWordmark } from './components/AuthGate';
+import { AuthModal, CompleteNewAccountModal, KithWordmark } from './components/AuthGate';
 import { Layout, MobileMenuView, MobileNotificationsView } from './components/Layout';
 import { FeedView } from './components/FeedView';
+import { PostCard, type PostItem } from './components/PostCard';
 import { RouteFallback } from './components/ui/Primitives';
 
 const ReelsView = lazy(loadReelsView);
@@ -32,7 +34,64 @@ const EventsView = lazy(loadEventsView);
 const SearchResultsView = lazy(loadSearchResultsView);
 const SettingsView = lazy(loadSettingsView);
 const DownloadsView = lazy(loadDownloadsView);
+const CreatorDashboardView = lazy(loadCreatorDashboardView);
 const AdminDashboardView = lazy(loadAdminDashboardView);
+
+function PostInspectorModal() {
+  const inspectPostId = useAppStore((s) => s.inspectPostId);
+  const closePostInspector = useAppStore((s) => s.closePostInspector);
+
+  const postQuery = useQuery({
+    queryKey: ['post', inspectPostId],
+    queryFn: () => apiFetch<{ post: PostItem }>(`/api/posts/${inspectPostId}`),
+    enabled: Boolean(inspectPostId),
+  });
+
+  if (!inspectPostId) return null;
+
+  if (postQuery.data?.post) {
+    return (
+      <PostCard
+        key={`inspect-post-${postQuery.data.post.id}`}
+        post={postQuery.data.post}
+        initialDetailOpen
+        modalOnly
+        onDetailClose={closePostInspector}
+      />
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) closePostInspector();
+      }}
+    >
+      <div className="w-full max-w-sm rounded-xl bg-[var(--fb-surface)] p-6 text-center shadow-2xl">
+        {postQuery.isError ? (
+          <>
+            <p className="text-[15px] font-semibold text-[var(--fb-ink)]">Post unavailable</p>
+            <p className="mt-1 text-[13px] text-[var(--fb-ink-muted)]">
+              This post may have been deleted or its privacy changed.
+            </p>
+            <button
+              type="button"
+              onClick={closePostInspector}
+              className="mt-4 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
+            >
+              Close
+            </button>
+          </>
+        ) : (
+          <p className="text-[14px] font-medium text-[var(--fb-ink-muted)]">
+            Opening original post...
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -107,12 +166,25 @@ function AuthenticatedShell() {
       if (!accessToken || accessToken === lastSyncedToken) return;
       lastSyncedToken = accessToken;
       try {
-        const data = await apiFetch<{ token?: string; user: SelfUser }>('/api/auth/supabase-sync', {
-          method: 'POST',
-          tokenOverride: accessToken,
-        });
+        const data = await apiFetch<{ token?: string; user: SelfUser; isNewUser?: boolean }>(
+          '/api/auth/supabase-sync',
+          {
+            method: 'POST',
+            tokenOverride: accessToken,
+          }
+        );
         if (active) {
           setSession(data.token || accessToken, data.user);
+          if (data.isNewUser) {
+            try {
+              const alreadyDone = window.localStorage.getItem(`jabutefy_onboarded_${data.user.id}`);
+              if (!alreadyDone) {
+                useAppStore.getState().setOnboardingNewUser(true);
+              }
+            } catch {
+              useAppStore.getState().setOnboardingNewUser(true);
+            }
+          }
           queryClient.invalidateQueries();
           if (
             window.location.search.includes('code=') ||
@@ -220,12 +292,16 @@ function AuthenticatedShell() {
             ? 'list'
             : 'feed';
 
-  if (activeNav === 'admin') {
+  const canAccessAdmin =
+    user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'moderator';
+
+  if (activeNav === 'admin' && canAccessAdmin) {
     return (
       <>
         <Suspense fallback={<RouteFallback variant={fallbackVariant} />}>
           <AdminDashboardView />
         </Suspense>
+        <PostInspectorModal />
         <AuthModal />
       </>
     );
@@ -253,9 +329,14 @@ function AuthenticatedShell() {
         {activeNav === 'search' && <SearchResultsView />}
         {activeNav === 'settings' && <SettingsView />}
         {activeNav === 'downloads' && <DownloadsView />}
+        {(activeNav === 'dashboard' || (activeNav === 'admin' && !canAccessAdmin)) && (
+          <CreatorDashboardView />
+        )}
         {activeNav === 'create' && <CreateView />}
       </Suspense>
+      <PostInspectorModal />
       <AuthModal />
+      <CompleteNewAccountModal />
     </Layout>
   );
 }

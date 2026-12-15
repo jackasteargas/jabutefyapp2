@@ -100,6 +100,26 @@ export async function getFriendIds(userId: number): Promise<Set<number>> {
   return friends;
 }
 
+export async function getFollowingIds(userId: number): Promise<Set<number>> {
+  const rows = await db
+    .select()
+    .from(friendships)
+    .where(
+      or(
+        and(
+          eq(friendships.status, 'accepted'),
+          or(eq(friendships.requesterId, userId), eq(friendships.addresseeId, userId))
+        ),
+        and(eq(friendships.status, 'pending'), eq(friendships.requesterId, userId))
+      )
+    );
+  const following = new Set<number>();
+  for (const r of rows) {
+    following.add(r.requesterId === userId ? r.addresseeId : r.requesterId);
+  }
+  return following;
+}
+
 export function canViewPost(params: {
   viewerId: number | null;
   authorId: number;

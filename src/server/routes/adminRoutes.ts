@@ -7,6 +7,7 @@ import {
   comments,
   contentFilterRules,
   events,
+  friendships,
   groups,
   marketplaceListings,
   mediaAssets,
@@ -243,15 +244,81 @@ export function registerAdminRoutes(app: Express) {
             id: posts.id,
             content: posts.content,
             postType: posts.postType,
+            viewCount: posts.viewCount,
             createdAt: posts.createdAt,
             reactionCount: sql<number>`(SELECT count(*)::int FROM post_reactions pr WHERE pr.post_id = ${posts.id})`,
             commentCount: sql<number>`(SELECT count(*)::int FROM comments c WHERE c.post_id = ${posts.id} AND c.is_deleted = false)`,
           })
           .from(posts)
           .where(and(eq(posts.authorId, me.id), eq(posts.isDeleted, false)))
-          .orderBy(desc(posts.createdAt))
-          .limit(12),
+          .orderBy(desc(posts.viewCount), desc(posts.createdAt))
+          .limit(20),
       ]);
+
+      const [totalsRow, followerRow, topMediaRows] = await Promise.all([
+        db
+          .select({
+            totalPostViews: sql<number>`coalesce(sum(${posts.viewCount}), 0)::int`,
+          })
+          .from(posts)
+          .where(and(eq(posts.authorId, me.id), eq(posts.isDeleted, false))),
+        db
+          .select({
+            count: sql<number>`count(*)::int`,
+          })
+          .from(friendships)
+          .where(
+            and(
+              or(
+                and(
+                  eq(friendships.status, 'accepted'),
+                  or(eq(friendships.requesterId, me.id), eq(friendships.addresseeId, me.id))
+                ),
+                and(eq(friendships.status, 'pending'), eq(friendships.addresseeId, me.id))
+              )
+            )
+          ),
+        topPostsRows.length > 0
+          ? db
+              .select({
+                postId: postMedia.postId,
+                url: postMedia.url,
+                thumbnailUrl: postMedia.thumbnailUrl,
+                mediaType: postMedia.mediaType,
+              })
+              .from(postMedia)
+              .where(inArray(postMedia.postId, topPostsRows.map((p) => p.id)))
+              .orderBy(postMedia.sortOrder)
+          : Promise.resolve([]),
+      ]);
+
+      const mediaPreviewMap = new Map<
+        number,
+        { url: string; thumbnailUrl: string; mediaType: string }
+      >();
+      for (const m of topMediaRows) {
+        if (!mediaPreviewMap.has(m.postId)) {
+          mediaPreviewMap.set(m.postId, {
+            url: m.url,
+            thumbnailUrl: m.thumbnailUrl || '',
+            mediaType: m.mediaType,
+          });
+        }
+      }
+
+      const rankedTopPosts = [...topPostsRows]
+        .map((p) => ({
+          ...p,
+          media: mediaPreviewMap.get(p.id) || null,
+        }))
+        .sort(
+          (a, b) =>
+            b.viewCount +
+            b.reactionCount * 3 +
+            b.commentCount * 5 -
+            (a.viewCount + a.reactionCount * 3 + a.commentCount * 5)
+        )
+        .slice(0, 12);
 
       const curReactions = curReactionsRow[0]?.count ?? 0;
       const prevReactions = prevReactionsRow[0]?.count ?? 0;
@@ -261,8 +328,10 @@ export function registerAdminRoutes(app: Express) {
       const prevStoryViews = prevStoryViewsRow[0]?.count ?? 0;
       const curPosts = curPostsRow[0]?.count ?? 0;
       const prevPosts = prevPostsRow[0]?.count ?? 0;
+      const totalPostViews = totalsRow[0]?.totalPostViews ?? 0;
+      const followerCount = followerRow[0]?.count ?? 0;
 
-      const currentViews = curStoryViews + curReactions + curComments;
+      const currentViews = curStoryViews + curReactions + curComments + totalPostViews;
       const previousViews = prevStoryViews + prevReactions + prevComments;
       const viewsDeltaPct =
         previousViews === 0
@@ -312,6 +381,8 @@ export function registerAdminRoutes(app: Express) {
         startDate: startCurrent.toISOString(),
         endDate: now.toISOString(),
         totalPostsAllTime: myPostsCountRow[0]?.count ?? 0,
+        totalPostViews,
+        followerCount,
         currentPosts: curPosts,
         previousPosts: prevPosts,
         currentViews,
@@ -328,7 +399,7 @@ export function registerAdminRoutes(app: Express) {
         engagementDeltaPct,
         approximateEarningsUsd: 0,
         series,
-        recentPosts: topPostsRows,
+        recentPosts: rankedTopPosts,
       });
     } catch (err) {
       console.error('Insights error:', err);

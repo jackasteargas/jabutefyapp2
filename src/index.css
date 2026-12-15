@@ -89,6 +89,29 @@
     font-weight: 400;
     letter-spacing: 0.01em;
   }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-text-fill-color: #071330;
+    -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+    box-shadow: 0 0 0 1000px #ffffff inset;
+    caret-color: #071330;
+    transition: background-color 5000s ease-in-out 0s;
+  }
+
+  .dark input:-webkit-autofill,
+  .dark input:-webkit-autofill:hover,
+  .dark input:-webkit-autofill:focus,
+  .dark textarea:-webkit-autofill,
+  .dark select:-webkit-autofill {
+    -webkit-text-fill-color: #f1f5f9;
+    -webkit-box-shadow: 0 0 0 1000px #16181c inset;
+    box-shadow: 0 0 0 1000px #16181c inset;
+    caret-color: #f1f5f9;
+  }
 }
 
 .fb-card-shadow {
@@ -394,7 +417,18 @@
 .animate-like-spark-5 { animation: likeSpark5 500ms ease-out forwards; }
 .animate-like-spark-6 { animation: likeSpark6 500ms ease-out forwards; }
 
+.feed-tabs-fade {
+  transition-property: opacity, transform;
+  transition-duration: 2000ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .feed-tabs-fade {
+    transition-duration: 1ms !important;
+  }
+
   .animate-heart-burst,
   .animate-heart-burst-ring,
   .animate-view-right,

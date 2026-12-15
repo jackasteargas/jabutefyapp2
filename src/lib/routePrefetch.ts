@@ -22,6 +22,8 @@ export const loadSettingsView = () =>
   import('../components/SettingsView').then((m) => ({ default: m.SettingsView }));
 export const loadDownloadsView = () =>
   import('../components/DownloadsView').then((m) => ({ default: m.DownloadsView }));
+export const loadCreatorDashboardView = () =>
+  import('../components/CreatorDashboardView').then((m) => ({ default: m.CreatorDashboardView }));
 export const loadAdminDashboardView = () =>
   import('../components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }));
 
@@ -39,6 +41,7 @@ const chunkLoaders: Partial<Record<NavSection, () => Promise<unknown>>> = {
   search: loadSearchResultsView,
   settings: loadSettingsView,
   downloads: loadDownloadsView,
+  dashboard: loadCreatorDashboardView,
   admin: loadAdminDashboardView,
 };
 

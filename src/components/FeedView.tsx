@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Hash, Loader2, X } from 'lucide-react';
+import { Clock, Flame, Hash, Loader2, Users, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { patchPostInCaches } from '../lib/realtimeCache';
 import {
   VIDEOS_FEED_QUERY_KEY,
   fetchVideosFeed,
@@ -35,13 +36,16 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   const pendingPostId = useAppStore((s) => s.pendingPostId);
   const clearPendingPost = useAppStore((s) => s.clearPendingPost);
   const homeTapNonce = useAppStore((s) => s.homeTapNonce);
+  const filter = useAppStore((s) => s.homeFeedFilter);
+  const setFilter = useAppStore((s) => s.setHomeFeedFilter);
   const queryClient = useQueryClient();
   const isSmUp = useMediaQuery('(min-width: 640px)');
 
-  const [filter, setFilter] = useState<'home' | 'friends' | 'recent' | 'suggested'>('home');
   const [selectedTag, setSelectedTag] = useState<string>('');
+  const [selectedCreatorId, setSelectedCreatorId] = useState<number | null>(null);
   const [limit, setLimit] = useState(15);
   const [homeRefreshing, setHomeRefreshing] = useState(false);
+  const [feedBarFaded, setFeedBarFaded] = useState(false);
   const [hiddenShelves, setHiddenShelves] = useState<Set<string>>(() => new Set());
   const [dismissedShelfBanners, setDismissedShelfBanners] = useState<Set<string>>(() => new Set());
   const [dismissedMediaIds, setDismissedMediaIds] = useState<Set<number>>(() => new Set());
@@ -49,10 +53,11 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   const [savedOverrides, setSavedOverrides] = useState<Record<number, boolean>>({});
   const [shelfMenuTarget, setShelfMenuTarget] = useState<{ post: PostItem; kind: HomeMediaKind } | null>(null);
 
-  const showInlineMediaShelves = mode === 'home' && filter === 'home' && !selectedTag;
+  const showInlineMediaShelves = mode === 'home' && filter === 'for_you' && !selectedTag;
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const lastHomeTapRef = useRef(homeTapNonce);
+  const lastScrollYRef = useRef(0);
   const isFetchingMoreRef = useRef(false);
 
   const effectiveFilter =
@@ -67,7 +72,17 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['feed', effectiveFilter, selectedTag, limit],
     queryFn: () =>
-      apiFetch<{ posts: PostItem[]; hasMore: boolean }>(
+      apiFetch<{
+        posts: PostItem[];
+        hasMore: boolean;
+        followingCreators?: Array<{
+          id: number;
+          username: string;
+          fullName: string;
+          avatarUrl: string;
+          isOnline?: boolean;
+        }>;
+      }>(
         `/api/posts/feed?filter=${encodeURIComponent(effectiveFilter)}&limit=${limit}${
           selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : ''
         }`
@@ -103,7 +118,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     enabled: mode === 'home',
   });
 
-  // Only fetch contacts strip on sm+ viewports where the room strip is displayed
+  // Only fetch contacts strip on sm+ For you viewports where the room strip is displayed
   const friendsQuery = useQuery({
     queryKey: ['friends'],
     queryFn: () =>
@@ -116,7 +131,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
           isOnline: boolean;
         }>;
       }>('/api/friends'),
-    enabled: Boolean(user && mode === 'home' && isSmUp),
+    enabled: Boolean(user && mode === 'home' && filter === 'for_you' && isSmUp),
   });
 
   const openChatMutation = useMutation({
@@ -133,7 +148,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       apiFetch<{ isSaved: boolean }>(`/api/posts/${postId}/save`, { method: 'POST' }),
     onSuccess: (res, postId) => {
       setSavedOverrides((prev) => ({ ...prev, [postId]: res.isSaved }));
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      patchPostInCaches(queryClient, postId, (p) => ({ ...p, isSaved: res.isSaved }));
     },
     onError: (_err, postId) => {
       setSavedOverrides((prev) => {
@@ -291,12 +306,74 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     };
   }, [homeTapNonce, mode, handleRefresh]);
 
-  const posts = data?.posts || [];
+  // Smooth 2-second fade out on scroll down and fade back in on scroll up for feed discovery tabs
+  useEffect(() => {
+    if (mode !== 'home') {
+      setFeedBarFaded(false);
+      return;
+    }
+
+    lastScrollYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
+
+    const handleScroll = () => {
+      const y = Math.max(0, window.scrollY);
+      const delta = y - lastScrollYRef.current;
+
+      if (y <= 16) {
+        setFeedBarFaded(false);
+        lastScrollYRef.current = y;
+        return;
+      }
+
+      if (delta > 8 && y > 44) {
+        setFeedBarFaded(true);
+        lastScrollYRef.current = y;
+      } else if (delta < -8) {
+        setFeedBarFaded(false);
+        lastScrollYRef.current = y;
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [mode]);
+
+  const posts = useMemo(() => data?.posts || [], [data?.posts]);
   const shelfSupplementPosts = shelfMediaQuery.data?.posts || [];
   const hasMore = Boolean(data?.hasMore);
   const friends = friendsQuery.data?.friends || [];
   const cachedTargetPost =
     mode === 'home' && pendingPostId ? posts.find((p) => p.id === pendingPostId) : undefined;
+
+  const followedCreatorsList = useMemo(() => {
+    const map = new Map<
+      number,
+      { id: number; username: string; fullName: string; avatarUrl: string; isOnline?: boolean }
+    >();
+    for (const c of data?.followingCreators || []) {
+      map.set(c.id, c);
+    }
+    for (const p of posts) {
+      if (p.author && !map.has(p.author.id) && p.author.id !== user?.id) {
+        map.set(p.author.id, {
+          id: p.author.id,
+          username: p.author.username,
+          fullName: p.author.fullName,
+          avatarUrl: p.author.avatarUrl,
+          isOnline: p.author.isOnline,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [data?.followingCreators, posts, user?.id]);
+
+  const selectedCreator = useMemo(
+    () =>
+      selectedCreatorId !== null
+        ? followedCreatorsList.find((c) => c.id === selectedCreatorId) || null
+        : null,
+    [followedCreatorsList, selectedCreatorId]
+  );
 
   const visibleCreators = useMemo(
     () =>
@@ -308,7 +385,11 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
 
   const homeTimeline = useMemo(() => {
     if (!showInlineMediaShelves) {
-      return posts.map((post) => ({ type: 'post' as const, key: `post-${post.id}`, post }));
+      const sourcePosts =
+        mode === 'home' && filter === 'following' && selectedCreatorId !== null
+          ? posts.filter((p) => p.authorId === selectedCreatorId)
+          : posts;
+      return sourcePosts.map((post) => ({ type: 'post' as const, key: `post-${post.id}`, post }));
     }
 
     const regularPosts: PostItem[] = [];
@@ -316,13 +397,13 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     const videoMap = new Map<number, PostItem>();
 
     for (const post of posts) {
+      if (dismissedMediaIds.has(post.id)) continue;
+      regularPosts.push(post);
       const kind = getPostMediaKind(post);
       if (kind === 'reel') {
-        if (!dismissedMediaIds.has(post.id)) reelMap.set(post.id, post);
+        reelMap.set(post.id, post);
       } else if (kind === 'video') {
-        if (!dismissedMediaIds.has(post.id)) videoMap.set(post.id, post);
-      } else {
-        regularPosts.push(post);
+        videoMap.set(post.id, post);
       }
     }
 
@@ -370,6 +451,9 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     ];
   }, [
     showInlineMediaShelves,
+    mode,
+    filter,
+    selectedCreatorId,
     posts,
     shelfSupplementPosts,
     dismissedMediaIds,
@@ -411,12 +495,240 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     <div className="sm:space-y-2.5">
       {mode === 'home' && (
         <>
-          {/* 1. Stories Bar at top of home feed */}
-          <StoriesStrip />
-          <div className="h-[2px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />
+          {/* 0. Scrollable "For you · Trending · Following" bar above Stories with smooth 2s scroll fade */}
+          <div
+            aria-hidden={feedBarFaded}
+            className={`feed-tabs-fade sticky top-[calc(44px+env(safe-area-inset-top,0px))] z-30 border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 backdrop-blur-md md:top-14 sm:rounded-xl sm:border sm:fb-card-shadow ${
+              feedBarFaded
+                ? 'pointer-events-none -translate-y-2 opacity-0'
+                : 'translate-y-0 opacity-100'
+            }`}
+          >
+            <nav
+              aria-label="Feed feeds"
+              className="flex items-center gap-1 overflow-x-auto px-2 no-scrollbar sm:px-3"
+            >
+              {(
+                [
+                  ['for_you', 'For you'],
+                  ['trending', 'Trending'],
+                  ['following', 'Following'],
+                ] as const
+              ).map(([key, label]) => {
+                const isActive = filter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => {
+                      setFilter(key);
+                      setSelectedCreatorId(null);
+                      setLimit(15);
+                      setFeedBarFaded(false);
+                    }}
+                    className={`relative flex min-h-[44px] flex-1 shrink-0 items-center justify-center whitespace-nowrap px-4 text-[14.5px] tracking-[-0.01em] transition-colors active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:min-h-[42px] ${
+                      isActive
+                        ? 'font-bold text-[var(--fb-blue)]'
+                        : 'font-semibold text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-4 right-4 h-[2.5px] rounded-full bg-[var(--fb-blue)]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
 
-          {/* 3. Create Room & Active Contacts strip (desktop/tablet only for clean mobile feed) */}
-          {user && friends.length > 0 && (
+          {/* 1. Stories Bar — Strictly ONLY on For you tab */}
+          {filter === 'for_you' && (
+            <>
+              <StoriesStrip />
+              <div className="h-[2px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />
+            </>
+          )}
+
+          {/* TRENDING UNIQUE UI: Ranked Velocity Header & Clickable Topic Bar */}
+          {filter === 'trending' && (
+            <>
+              <div className="border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 py-3 sm:rounded-xl sm:border sm:fb-card-shadow">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FF5A1F]/12 text-[#FF5A1F]">
+                      <Flame className="h-4.5 w-4.5 fill-current" />
+                    </span>
+                    <div>
+                      <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
+                        Trending right now
+                      </h2>
+                      <p className="text-[12px] text-[var(--fb-ink-muted)]">
+                        Ranked by live engagement velocity &amp; discussion
+                      </p>
+                    </div>
+                  </div>
+                  {selectedTag && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTag('');
+                        setLimit(15);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--fb-blue)] px-2.5 py-1 text-[12px] font-semibold text-white transition-transform active:scale-95"
+                    >
+                      <span>{normalizeHashtag(selectedTag)}</span>
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+
+                {(trendingTagsQuery.data?.hashtags || []).length > 0 && (
+                  <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {(trendingTagsQuery.data?.hashtags || []).map((h) => {
+                      const active = selectedTag === h.tag;
+                      return (
+                        <button
+                          key={h.tag}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTag(active ? '' : h.tag);
+                            setLimit(15);
+                          }}
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-semibold transition-[background-color,color,transform] duration-150 active:scale-95 ${
+                            active
+                              ? 'bg-[var(--fb-blue)] text-white'
+                              : 'border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] text-[var(--fb-ink)] hover:border-[var(--fb-blue)]/40 hover:text-[var(--fb-blue)]'
+                          }`}
+                        >
+                          <span>{normalizeHashtag(h.tag)}</span>
+                          <span
+                            className={`text-[11px] font-mono-tabular ${
+                              active ? 'text-white/85' : 'text-[var(--fb-ink-muted)]'
+                            }`}
+                          >
+                            {h.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <MobileBand />
+            </>
+          )}
+
+          {/* FOLLOWING UNIQUE UI: Clean Chronological Stream with Followed Creator Avatar Strip */}
+          {filter === 'following' && (
+            <>
+              <div className="border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 py-3 sm:rounded-xl sm:border sm:fb-card-shadow">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Clock className="h-4 w-4 shrink-0 text-[var(--fb-blue)]" />
+                    <span className="truncate text-[14px] font-bold tracking-[-0.01em] text-[var(--fb-ink)]">
+                      {selectedCreator
+                        ? `${selectedCreator.fullName}'s latest posts`
+                        : 'Following · Latest chronological'}
+                    </span>
+                  </div>
+                  {selectedCreator && (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate('profile', { username: selectedCreator.username })}
+                        className="text-[12.5px] font-semibold text-[var(--fb-blue)] hover:underline"
+                      >
+                        View profile
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCreatorId(null)}
+                        className="rounded-full bg-[var(--fb-surface-alt)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]"
+                      >
+                        All
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {followedCreatorsList.length > 0 && (
+                  <div className="mt-2.5 flex items-center gap-3 overflow-x-auto pb-0.5 no-scrollbar">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCreatorId(null)}
+                      className="flex shrink-0 flex-col items-center gap-1"
+                    >
+                      <span
+                        className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors ${
+                          selectedCreatorId === null
+                            ? 'border-[var(--fb-blue)] bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]'
+                            : 'border-[var(--fb-border)] bg-[var(--fb-surface-alt)] text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
+                        }`}
+                      >
+                        <Users className="h-5 w-5" />
+                      </span>
+                      <span
+                        className={`max-w-[54px] truncate text-[11px] font-semibold ${
+                          selectedCreatorId === null
+                            ? 'text-[var(--fb-blue)]'
+                            : 'text-[var(--fb-ink-muted)]'
+                        }`}
+                      >
+                        All
+                      </span>
+                    </button>
+
+                    {followedCreatorsList.map((creator) => {
+                      const active = selectedCreatorId === creator.id;
+                      const firstLabel = creator.fullName.split(' ')[0] || creator.username;
+                      return (
+                        <button
+                          key={creator.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedCreatorId((prev) => (prev === creator.id ? null : creator.id))
+                          }
+                          title={`${creator.fullName} (@${creator.username})`}
+                          className="flex shrink-0 flex-col items-center gap-1 transition-transform active:scale-95"
+                        >
+                          <span
+                            className={`rounded-full p-[2px] transition-colors ${
+                              active
+                                ? 'ring-2 ring-[var(--fb-blue)]'
+                                : 'ring-1 ring-[var(--fb-border)]'
+                            }`}
+                          >
+                            <Avatar
+                              src={creator.avatarUrl}
+                              name={creator.fullName}
+                              size="md"
+                              isOnline={creator.isOnline}
+                            />
+                          </span>
+                          <span
+                            className={`max-w-[56px] truncate text-[11px] font-semibold ${
+                              active ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
+                            }`}
+                          >
+                            {firstLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <MobileBand />
+            </>
+          )}
+
+          {/* 2. Create Room & Active Contacts strip (desktop/tablet For you only) */}
+          {filter === 'for_you' && user && friends.length > 0 && (
             <Card className="hidden sm:block px-4 py-3">
               <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
                 <button
@@ -448,40 +760,12 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
             </Card>
           )}
 
-          {/* 4. Compact Feed Filter Tabs (desktop & larger screens) */}
-          <Card className="hidden sm:flex items-center gap-1 p-1.5">
-            {(
-              [
-                ['home', 'All'],
-                ['friends', 'Friends'],
-                ['recent', 'Recent'],
-                ['suggested', 'Explore'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => {
-                  setFilter(key);
-                  setLimit(15);
-                }}
-                className={`flex-1 rounded-full px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
-                  filter === key
-                    ? 'bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]'
-                    : 'text-[var(--fb-ink-muted)] hover:bg-[var(--fb-surface-alt)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </Card>
-
-          {/* 5. Trending Hashtags Bar (shown only when real hashtags exist in posts) */}
-          {(trendingTagsQuery.data?.hashtags || []).length > 0 && (
+          {/* 5. For you Hashtags Bar (shown on For you when real hashtags exist in posts) */}
+          {filter === 'for_you' && (trendingTagsQuery.data?.hashtags || []).length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto bg-[var(--fb-surface)] px-3 py-2 no-scrollbar sm:rounded-xl sm:fb-card-shadow">
               <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[var(--fb-ink-muted)]">
                 <Hash className="h-3.5 w-3.5 text-[var(--fb-blue)]" />
-                <span>Trending</span>
+                <span>Topics</span>
               </span>
               {selectedTag && (
                 <button
@@ -559,20 +843,46 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       ) : homeTimeline.length === 0 ? (
         <Card flushMobile className="p-8 text-center">
           <h3 className="text-[16px] font-bold text-[var(--fb-ink)]">
-            No posts yet
+            {mode === 'home' && filter === 'following' && selectedCreator
+              ? `No posts from ${selectedCreator.fullName} yet`
+              : mode === 'home' && filter === 'following'
+                ? 'Nothing in Following yet'
+                : mode === 'home' && filter === 'trending'
+                  ? 'No trending posts yet'
+                  : 'No posts yet'}
           </h3>
           <p className="mt-1 text-[14px] text-[var(--fb-ink-muted)]">
-            {mode === 'home' && user
-              ? 'Share your first update above or follow creators to see their posts here.'
-              : 'Posts matching this view will appear here once shared.'}
+            {mode === 'home' && filter === 'following' && selectedCreator
+              ? 'Try another creator from the strip above or view all following updates.'
+              : mode === 'home' && filter === 'following'
+                ? user
+                  ? 'Follow creators or add friends to see their latest posts here.'
+                  : 'Sign in and follow creators to see their posts here.'
+                : mode === 'home' && filter === 'trending'
+                  ? 'Popular posts with reactions and active discussions will appear here.'
+                  : mode === 'home' && user
+                    ? 'Share your first update above or follow creators to see their posts here.'
+                    : 'Posts matching this view will appear here once shared.'}
           </p>
+          {mode === 'home' && filter === 'following' && selectedCreator && (
+            <button
+              type="button"
+              onClick={() => setSelectedCreatorId(null)}
+              className="mt-4 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
+            >
+              Show all following
+            </button>
+          )}
         </Card>
       ) : (
         <div className="sm:space-y-2.5">
           {homeTimeline.map((entry, idx) => (
             <React.Fragment key={entry.key}>
               {entry.type === 'post' ? (
-                <PostCard post={entry.post} />
+                <PostCard
+                  post={entry.post}
+                  trendingRank={mode === 'home' && filter === 'trending' ? idx + 1 : undefined}
+                />
               ) : entry.type === 'creators' ? (
                 <HomeCreatorsShelf
                   creators={visibleCreators}

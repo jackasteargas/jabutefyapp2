@@ -49,8 +49,7 @@ export async function createExpressApp(): Promise<Express> {
     }
     if (!isDatabaseConfigured) {
       return res.status(503).json({
-        error:
-          'Database is not configured. Set DATABASE_URL (Supabase PostgreSQL) in your environment variables.',
+        error: 'Service is temporarily unavailable. Please try again shortly.',
         code: 'DATABASE_NOT_CONFIGURED',
       });
     }

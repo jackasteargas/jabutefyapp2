@@ -4,11 +4,17 @@ import { getOrCreateSupabaseClient, isSupabaseConfigured, supabase } from '../li
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Check, Eye, EyeOff, Loader2, X } from 'lucide-react';
+import { Check, Eye, EyeOff, Loader2, Sparkles, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
 
 const HERO_IMAGE = '/src/assets/images/kith_welcome_hero_1796236543581.jpg';
+
+const INPUT_CLASS =
+  'w-full rounded-md border border-[#CBD5E1] bg-white px-4 py-3 text-[15px] text-[#071330] placeholder:text-[#64748B] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#0866FF]/20 dark:border-[#333639] dark:bg-[#16181C] dark:text-[#F1F5F9] dark:placeholder:text-[#8E96A0] dark:focus:border-[#1D9BF0] dark:focus:ring-[#1D9BF0]/25';
+
+const COMPACT_INPUT_CLASS =
+  'w-full rounded-[6px] border border-[#CBD5E1] bg-white px-3 py-2.5 text-[14px] text-[#071330] placeholder:text-[#64748B] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#0866FF]/20 dark:border-[#333639] dark:bg-[#16181C] dark:text-[#F1F5F9] dark:placeholder:text-[#8E96A0] dark:focus:border-[#1D9BF0] dark:focus:ring-[#1D9BF0]/25';
 
 const loginSchema = z.object({
   identifier: z.string().trim().min(1, 'Enter your email or username'),
@@ -31,6 +37,23 @@ const registerSchema = z.object({
 
 type LoginForm = z.infer<typeof loginSchema>;
 type RegisterForm = z.infer<typeof registerSchema>;
+
+function deriveNameFromEmail(email: string): string {
+  const prefix = email.split('@')[0] || '';
+  const word = prefix.split(/[._-]+/)[0] || '';
+  const cleaned = word.replace(/[^a-zA-Z]/g, '');
+  if (!cleaned) return '';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+}
+
+function sanitizeHandleCandidate(seed: string): string {
+  const cleaned = seed
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 22);
+  if (cleaned.length >= 3) return cleaned;
+  return `${cleaned || 'member'}_${Math.floor(100 + Math.random() * 899)}`;
+}
 
 export const JABUTEFY_WORDMARK_SRC = '/assets/aistudio/Glossy_Cyan_Jabutefy_Wordmark_a753788c.png';
 
@@ -69,6 +92,9 @@ export function AuthGate({
   const setSession = useAppStore((s) => s.setSession);
   const queryClient = useQueryClient();
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [autoSignupBanner, setAutoSignupBanner] = useState<string | null>(null);
+  const [deactivatedCreds, setDeactivatedCreds] = useState<LoginForm | null>(null);
+  const [reactivating, setReactivating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [regErrorMsg, setRegErrorMsg] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -77,6 +103,7 @@ export function AuthGate({
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
+  const [usernameHint, setUsernameHint] = useState<string>('');
 
   const providersQuery = useQuery({
     queryKey: ['auth-providers'],
@@ -116,35 +143,46 @@ export function AuthGate({
   useEffect(() => {
     if (!registerOpen) return;
     const cleaned = (watchedUsername || '').trim().toLowerCase();
-    if (cleaned.length < 3 || !/^[a-z0-9_]+$/.test(cleaned)) {
+    if (cleaned.length < 3) {
       setUsernameStatus('idle');
+      setUsernameHint('');
       return;
     }
+    if (!/^[a-z0-9_]{3,30}$/.test(cleaned)) {
+      setUsernameStatus('idle');
+      setUsernameHint('Use letters, numbers, and underscores only.');
+      return;
+    }
+    setUsernameHint('');
     setUsernameStatus('checking');
     const t = setTimeout(async () => {
       try {
-        const res = await apiFetch<{ available: boolean }>(
+        const res = await apiFetch<{ available: boolean; reason?: string }>(
           `/api/auth/check-username?username=${encodeURIComponent(cleaned)}`
         );
         setUsernameStatus(res.available ? 'available' : 'taken');
+        if (res.reason) setUsernameHint(res.reason);
       } catch {
         setUsernameStatus('idle');
       }
-    }, 350);
+    }, 300);
     return () => clearTimeout(t);
   }, [watchedUsername, registerOpen]);
 
+  const applySuggestedUsername = async () => {
+    const base = sanitizeHandleCandidate(
+      regForm.getValues('username') || regForm.getValues('firstName') || 'member'
+    );
+    const candidate = `${base.slice(0, 18)}${Math.floor(10 + Math.random() * 899)}`;
+    regForm.setValue('username', candidate, { shouldValidate: true });
+  };
+
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
+    setDeactivatedCreds(null);
     setIframeGoogleUrl(null);
-    if (!activeSupabase) {
-      setErrorMsg('Google sign-in is unavailable because Supabase auth keys are not configured.');
-      return;
-    }
-    if (providersQuery.data?.googleProviderReady === false) {
-      setErrorMsg(
-        'Google sign-in is not turned on in Supabase yet. Enable Google under Authentication → Sign In / Providers in your Supabase Dashboard.'
-      );
+    if (!activeSupabase || providersQuery.data?.googleProviderReady === false) {
+      setErrorMsg('Google sign-in is currently unavailable. Please sign in with email or create an account below.');
       return;
     }
     const isEmbeddedIframe = typeof window !== 'undefined' && window.self !== window.top;
@@ -167,13 +205,41 @@ export function AuthGate({
         setGoogleBusy(false);
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Google sign-in could not be completed.');
+      setErrorMsg(err?.message || 'Google sign-in could not be completed. Try again or use email.');
       setGoogleBusy(false);
     }
   };
 
+  const triggerAutoCreateAccount = (values: LoginForm, payload?: { email?: string; username?: string; suggestedUsername?: string }) => {
+    const rawId = values.identifier.trim().toLowerCase();
+    const looksLikeEmail = rawId.includes('@');
+    const prefillEmail = payload?.email || (looksLikeEmail ? rawId : '');
+    const prefillUsername =
+      payload?.suggestedUsername ||
+      payload?.username ||
+      (looksLikeEmail ? sanitizeHandleCandidate(rawId.split('@')[0]) : sanitizeHandleCandidate(rawId));
+    const derivedFirst = looksLikeEmail ? deriveNameFromEmail(rawId) : '';
+
+    regForm.reset({
+      firstName: derivedFirst,
+      lastName: '',
+      username: prefillUsername,
+      email: prefillEmail,
+      password: values.password,
+      dateOfBirth: '',
+    });
+    setRegErrorMsg(null);
+    setAutoSignupBanner(
+      looksLikeEmail
+        ? `No account found for ${prefillEmail}. Confirm a few quick details below to create your account.`
+        : `No account found for @${prefillUsername}. Complete the quick form below to create it.`
+    );
+    setRegisterOpen(true);
+  };
+
   const onLogin = async (values: LoginForm) => {
     setErrorMsg(null);
+    setDeactivatedCreds(null);
     try {
       const data = await apiFetch<{ token: string; user: SelfUser }>('/api/auth/login', {
         method: 'POST',
@@ -182,7 +248,33 @@ export function AuthGate({
       setSession(data.token, data.user);
       await queryClient.invalidateQueries();
     } catch (err: any) {
+      if (err?.code === 'ACCOUNT_NOT_FOUND') {
+        triggerAutoCreateAccount(values, err?.data);
+        return;
+      }
+      if (err?.code === 'ACCOUNT_DEACTIVATED') {
+        setDeactivatedCreds(values);
+      }
       setErrorMsg(err?.message || 'The email or password you entered is incorrect.');
+    }
+  };
+
+  const handleReactivateAndSignIn = async () => {
+    if (!deactivatedCreds) return;
+    setReactivating(true);
+    setErrorMsg(null);
+    try {
+      const data = await apiFetch<{ token: string; user: SelfUser }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ ...deactivatedCreds, reactivate: true }),
+      });
+      setDeactivatedCreds(null);
+      setSession(data.token, data.user);
+      await queryClient.invalidateQueries();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not reactivate account.');
+    } finally {
+      setReactivating(false);
     }
   };
 
@@ -202,6 +294,7 @@ export function AuthGate({
         }),
       });
       setRegisterOpen(false);
+      setAutoSignupBanner(null);
       setSession(data.token, data.user);
       await queryClient.invalidateQueries();
     } catch (err: any) {
@@ -298,7 +391,17 @@ export function AuthGate({
                   role="alert"
                   className="mb-3 rounded-md border border-[#E41E3F]/30 bg-[#FFF0F2] px-3 py-2 text-[13px] text-[#C41230] dark:bg-red-950/40 dark:text-red-300"
                 >
-                  {errorMsg}
+                  <p>{errorMsg}</p>
+                  {deactivatedCreds && (
+                    <button
+                      type="button"
+                      disabled={reactivating}
+                      onClick={handleReactivateAndSignIn}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-[#0866FF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#075CE6] disabled:opacity-50"
+                    >
+                      {reactivating ? 'Reactivating...' : 'Reactivate & Sign In'}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -309,7 +412,7 @@ export function AuthGate({
                     autoComplete="username"
                     placeholder="Email address or username"
                     {...loginForm.register('identifier')}
-                    className="w-full rounded-md border border-[#DDDFE2] bg-white px-4 py-3.5 text-[16px] text-[#1D2129] placeholder:text-[#8A8D91] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#E7F3FF] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8] dark:focus:ring-[#263951]"
+                    className={INPUT_CLASS}
                   />
                   {loginForm.formState.errors.identifier && (
                     <p className="mt-1 text-xs text-[#E41E3F]">
@@ -325,13 +428,13 @@ export function AuthGate({
                       autoComplete="current-password"
                       placeholder="Password"
                       {...loginForm.register('password')}
-                      className="w-full rounded-md border border-[#DDDFE2] bg-white px-4 py-3.5 pr-11 text-[16px] text-[#1D2129] placeholder:text-[#8A8D91] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#E7F3FF] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8] dark:focus:ring-[#263951]"
+                      className={`${INPUT_CLASS} pr-11`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowLoginPassword((prev) => !prev)}
                       aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#4E4F50]"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#2F3336]"
                     >
                       {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -346,7 +449,7 @@ export function AuthGate({
                 <button
                   type="submit"
                   disabled={loginForm.formState.isSubmitting}
-                  className="w-full rounded-md bg-[#0866FF] py-3 text-[19px] font-bold text-white transition-colors hover:bg-[#075CE6] active:scale-[0.99] disabled:opacity-60"
+                  className="w-full rounded-md bg-[#0866FF] py-3 text-[18px] font-bold text-white transition-colors hover:bg-[#075CE6] active:scale-[0.99] disabled:opacity-60"
                 >
                   {loginForm.formState.isSubmitting ? 'Logging in...' : 'Log in'}
                 </button>
@@ -358,7 +461,7 @@ export function AuthGate({
                     type="button"
                     disabled={googleBusy}
                     onClick={handleGoogleSignIn}
-                    className="mt-3 flex w-full items-center justify-center gap-2.5 rounded-md border border-[#DDDFE2] bg-white px-4 py-2.5 text-[14px] font-semibold text-[#1C1E21] transition-colors hover:bg-[#F5F6F7] disabled:opacity-60 dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]"
+                    className="mt-3 flex w-full items-center justify-center gap-2.5 rounded-md border border-[#CBD5E1] bg-white px-4 py-2.5 text-[14px] font-semibold text-[#071330] transition-colors hover:bg-[#F5F6F7] disabled:opacity-60 dark:border-[#333639] dark:bg-[#16181C] dark:text-[#F1F5F9] dark:hover:bg-[#1D1F23]"
                   >
                     {googleBusy ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -400,13 +503,22 @@ export function AuthGate({
                 </>
               )}
 
-              <div className="my-5 border-b border-[#DADDE1] dark:border-[#3E4042]" />
+              <div className="my-5 border-b border-[var(--fb-border)]" />
 
               <div className="flex justify-center pb-1">
                 <button
                   type="button"
                   onClick={() => {
                     setRegErrorMsg(null);
+                    setAutoSignupBanner(null);
+                    regForm.reset({
+                      firstName: '',
+                      lastName: '',
+                      username: '',
+                      email: '',
+                      password: '',
+                      dateOfBirth: '',
+                    });
                     setRegisterOpen(true);
                   }}
                   className="rounded-md bg-[#42B72A] px-5 py-3 text-[16px] font-bold text-white transition-colors hover:bg-[#36A420] active:scale-[0.99]"
@@ -416,14 +528,14 @@ export function AuthGate({
               </div>
             </div>
 
-            <p className="mt-6 text-center text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
+            <p className="mt-6 text-center text-[13px] text-[var(--fb-ink-muted)]">
               Share moments, message friends in real time, and join local communities.
             </p>
           </div>
         </div>
       </div>
 
-      {/* Classic Sign Up Modal */}
+      {/* Streamlined Sign Up / Auto Create Account Modal */}
       {registerOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--fb-canvas)]/80 p-4 backdrop-blur-[2px] dark:bg-black/75"
@@ -434,24 +546,31 @@ export function AuthGate({
           <div className="w-full max-w-[432px] overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-2xl">
             <div className="flex items-start justify-between border-b border-[var(--fb-border)] px-4 py-3">
               <div>
-                <h2 className="text-[28px] font-bold leading-tight text-[#1C1E21] dark:text-[#E4E6EB]">
-                  Sign Up
+                <h2 className="text-[26px] font-bold leading-tight text-[var(--fb-ink)]">
+                  Create Account
                 </h2>
-                <p className="text-[14px] text-[#606770] dark:text-[#B0B3B8]">
-                  It&apos;s quick and easy.
+                <p className="text-[13.5px] text-[var(--fb-ink-muted)]">
+                  Quick &amp; simple setup to join jabutefy.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setRegisterOpen(false)}
                 aria-label="Close sign up"
-                className="rounded-full p-1 text-[#606770] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
+                className="rounded-full p-1 text-[var(--fb-ink-muted)] hover:bg-[var(--fb-surface-alt)]"
               >
                 <X className="h-6 w-6" />
               </button>
             </div>
 
             <form onSubmit={regForm.handleSubmit(onRegister)} className="space-y-3 p-4">
+              {autoSignupBanner && (
+                <div className="flex items-start gap-2 rounded-lg border border-[#0866FF]/30 bg-[#EBF5FF] px-3 py-2 text-[12.5px] font-medium text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#0A2538] dark:text-[#60A5FA]">
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{autoSignupBanner}</span>
+                </div>
+              )}
+
               {regErrorMsg && (
                 <div
                   role="alert"
@@ -468,7 +587,7 @@ export function AuthGate({
                     autoComplete="given-name"
                     placeholder="First name"
                     {...regForm.register('firstName')}
-                    className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                    className={COMPACT_INPUT_CLASS}
                   />
                   {regForm.formState.errors.firstName && (
                     <p className="mt-1 text-xs text-[#E41E3F]">
@@ -479,25 +598,47 @@ export function AuthGate({
                 <input
                   type="text"
                   autoComplete="family-name"
-                  placeholder="Surname"
+                  placeholder="Surname (optional)"
                   {...regForm.register('lastName')}
-                  className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                  className={COMPACT_INPUT_CLASS}
                 />
               </div>
 
-              <div className="relative">
-                <input
-                  type="text"
-                  autoComplete="username"
-                  placeholder="Username (e.g. alex_morgan)"
-                  {...regForm.register('username')}
-                  className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 pr-9 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-                />
+              <div>
+                <div className="relative">
+                  <input
+                    type="text"
+                    autoComplete="username"
+                    placeholder="Username (e.g. alex_morgan)"
+                    {...regForm.register('username')}
+                    className={`${COMPACT_INPUT_CLASS} pr-9`}
+                  />
+                  {usernameStatus === 'checking' && (
+                    <Loader2 className="absolute right-3 top-3 h-4 w-4 animate-spin text-[var(--fb-blue)]" />
+                  )}
+                  {usernameStatus === 'available' && (
+                    <Check className="absolute right-3 top-3 h-4 w-4 text-[#2EAD4B]" />
+                  )}
+                </div>
                 {usernameStatus === 'available' && (
-                  <Check className="absolute right-3 top-3 h-4 w-4 text-[#31A24C]" />
+                  <p className="mt-1 text-xs font-medium text-[#2EAD4B]">
+                    Username is available
+                  </p>
                 )}
                 {usernameStatus === 'taken' && (
-                  <p className="mt-1 text-xs text-[#E41E3F]">That username is already taken</p>
+                  <div className="mt-1 flex items-center justify-between text-xs">
+                    <span className="text-[#E41E3F]">That username is already taken</span>
+                    <button
+                      type="button"
+                      onClick={applySuggestedUsername}
+                      className="font-semibold text-[var(--fb-blue)] hover:underline"
+                    >
+                      Try another
+                    </button>
+                  </div>
+                )}
+                {usernameHint && usernameStatus !== 'taken' && (
+                  <p className="mt-1 text-xs text-[var(--fb-ink-muted)]">{usernameHint}</p>
                 )}
                 {regForm.formState.errors.username && (
                   <p className="mt-1 text-xs text-[#E41E3F]">
@@ -512,7 +653,7 @@ export function AuthGate({
                   autoComplete="email"
                   placeholder="Email address"
                   {...regForm.register('email')}
-                  className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                  className={COMPACT_INPUT_CLASS}
                 />
                 {regForm.formState.errors.email && (
                   <p className="mt-1 text-xs text-[#E41E3F]">
@@ -528,13 +669,13 @@ export function AuthGate({
                     autoComplete="new-password"
                     placeholder="New password (min 8 characters)"
                     {...regForm.register('password')}
-                    className="w-full rounded-[5px] border border-[#CCD0D5] bg-[#F5F6F7] px-3 py-2.5 pr-10 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:bg-white focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                    className={`${COMPACT_INPUT_CLASS} pr-10`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowRegPassword((prev) => !prev)}
                     aria-label={showRegPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#606770] hover:bg-[#E4E6EB] dark:text-[#B0B3B8] dark:hover:bg-[#4E4F50]"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#606770] hover:bg-[#E4E6EB] dark:text-[#B0B3B8] dark:hover:bg-[#2F3336]"
                   >
                     {showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -547,29 +688,197 @@ export function AuthGate({
               </div>
 
               <div>
-                <label className="block text-[12px] font-medium text-[#606770] dark:text-[#B0B3B8]">
+                <label className="block text-[12px] font-medium text-[var(--fb-ink-muted)]">
                   Birthday (optional)
                 </label>
                 <input
                   type="date"
                   {...regForm.register('dateOfBirth')}
-                  className="mt-1 w-full rounded-[5px] border border-[#CCD0D5] bg-white px-3 py-2 text-[14px] text-[#1C1E21] focus:border-[#0866FF] focus:outline-none dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                  className={`mt-1 ${COMPACT_INPUT_CLASS}`}
                 />
               </div>
 
               <div className="flex justify-center pt-2">
                 <button
                   type="submit"
-                  disabled={regForm.formState.isSubmitting}
-                  className="min-w-[194px] rounded-md bg-[#00A400] px-8 py-2.5 text-[17px] font-bold text-white transition-colors hover:bg-[#008F00] disabled:opacity-60"
+                  disabled={regForm.formState.isSubmitting || usernameStatus === 'taken'}
+                  className="min-w-[200px] rounded-md bg-[#00A400] px-8 py-2.5 text-[16.5px] font-bold text-white transition-colors hover:bg-[#008F00] disabled:opacity-50"
                 >
-                  {regForm.formState.isSubmitting ? 'Signing up...' : 'Sign Up'}
+                  {regForm.formState.isSubmitting ? 'Creating account...' : 'Create Account'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+export function CompleteNewAccountModal() {
+  const user = useAppStore((s) => s.user);
+  const onboardingNewUser = useAppStore((s) => s.onboardingNewUser);
+  const setOnboardingNewUser = useAppStore((s) => s.setOnboardingNewUser);
+  const setUser = useAppStore((s) => s.setUser);
+  const queryClient = useQueryClient();
+
+  const [username, setUsername] = useState(user?.username || '');
+  const [firstName, setFirstName] = useState(user?.firstName || '');
+  const [status, setStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
+  const [saving, setSaving] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (onboardingNewUser && user) {
+      setUsername(user.username);
+      setFirstName(user.firstName);
+      setErrMsg(null);
+      setStatus('available');
+    }
+  }, [onboardingNewUser, user]);
+
+  useEffect(() => {
+    if (!onboardingNewUser || !user) return;
+    const cleaned = username.trim().toLowerCase();
+    if (cleaned === user.username) {
+      setStatus('available');
+      return;
+    }
+    if (!/^[a-z0-9_]{3,30}$/.test(cleaned)) {
+      setStatus('idle');
+      return;
+    }
+    setStatus('checking');
+    const t = setTimeout(async () => {
+      try {
+        const res = await apiFetch<{ available: boolean }>(
+          `/api/auth/check-username?username=${encodeURIComponent(cleaned)}`
+        );
+        setStatus(res.available ? 'available' : 'taken');
+      } catch {
+        setStatus('idle');
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [username, onboardingNewUser, user]);
+
+  if (!onboardingNewUser || !user) return null;
+
+  const dismiss = () => {
+    try {
+      window.localStorage.setItem(`jabutefy_onboarded_${user.id}`, '1');
+    } catch {
+      // Ignore storage error
+    }
+    setOnboardingNewUser(false);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg(null);
+    const cleaned = username.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,30}$/.test(cleaned)) {
+      setErrMsg('Username must be 3–30 letters, numbers, or underscores.');
+      return;
+    }
+    if (status === 'taken') {
+      setErrMsg('That username is already taken.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await apiFetch<{ user: SelfUser }>('/api/auth/me', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          username: cleaned,
+          firstName: firstName.trim() || user.firstName,
+        }),
+      });
+      setUser(res.user);
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+      dismiss();
+    } catch (err: any) {
+      setErrMsg(err?.message || 'Could not update username.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]">
+      <div className="w-full max-w-[400px] overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-2xl">
+        <div className="border-b border-[var(--fb-border)] px-5 py-4">
+          <h2 className="text-[20px] font-bold text-[var(--fb-ink)]">Finish your account</h2>
+          <p className="mt-0.5 text-[13px] text-[var(--fb-ink-muted)]">
+            Welcome! Choose your unique handle so friends can find you.
+          </p>
+        </div>
+
+        <form onSubmit={handleSave} className="space-y-3.5 p-5">
+          {errMsg && (
+            <div className="rounded-md border border-[#E41E3F]/30 bg-[#FFF0F2] px-3 py-2 text-xs text-[#C41230] dark:bg-red-950/40 dark:text-red-300">
+              {errMsg}
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[var(--fb-ink-muted)]">
+              Display name
+            </label>
+            <input
+              type="text"
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              placeholder="First name"
+              className={COMPACT_INPUT_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[var(--fb-ink-muted)]">
+              Username
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Choose a username"
+                className={`${COMPACT_INPUT_CLASS} pr-9`}
+              />
+              {status === 'checking' && (
+                <Loader2 className="absolute right-3 top-3 h-4 w-4 animate-spin text-[var(--fb-blue)]" />
+              )}
+              {status === 'available' && (
+                <Check className="absolute right-3 top-3 h-4 w-4 text-[#2EAD4B]" />
+              )}
+            </div>
+            {status === 'available' && (
+              <p className="mt-1 text-xs font-medium text-[#2EAD4B]">Username is available</p>
+            )}
+            {status === 'taken' && (
+              <p className="mt-1 text-xs text-[#E41E3F]">That username is already taken</p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={dismiss}
+              className="rounded-lg bg-[var(--fb-button)] px-4 py-2 text-sm font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-button-hover)]"
+            >
+              Keep @{user.username}
+            </button>
+            <button
+              type="submit"
+              disabled={saving || status === 'taken'}
+              className="rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--fb-blue-hover)] disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : 'Continue'}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

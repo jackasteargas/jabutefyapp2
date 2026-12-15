@@ -7,13 +7,14 @@ import { userPreferences, users } from '../../db/schema.ts';
 import {
   clearSessionCookie,
   extractAuthToken,
+  generateUniqueUsername,
   hashPassword,
   loadUserPermissions,
   verifyPassword,
   verifyTokenAndLoadUser,
   setSessionCookie,
   signSessionToken,
-  upsertSupabaseUser,
+  upsertSupabaseUserWithMeta,
   requireAuth,
   rateLimit,
   type AuthRequest,
@@ -41,6 +42,7 @@ const registerSchema = z.object({
 const loginSchema = z.object({
   identifier: z.string().min(1).max(180),
   password: z.string().min(1).max(128),
+  reactivate: z.boolean().optional().default(false),
 });
 
 const updateProfileSchema = z.object({
@@ -251,8 +253,7 @@ export function registerAuthRoutes(app: Express) {
       console.error('Registration failed:', err);
       if (isDatabaseConnectionFailure(err)) {
         return res.status(503).json({
-          error:
-            'Database connection failed. Verify DATABASE_URL / POSTGRES_URL credentials in your environment variables.',
+          error: 'Service temporarily unavailable. Please try again in a moment.',
         });
       }
       return res.status(500).json({ error: 'Registration failed. Please try again.' });
@@ -314,7 +315,7 @@ export function registerAuthRoutes(app: Express) {
               };
               if (sbJson.user?.id) {
                 const meta = sbJson.user.user_metadata || {};
-                user = await upsertSupabaseUser({
+                const synced = await upsertSupabaseUserWithMeta({
                   uid: sbJson.user.id,
                   email: sbJson.user.email || identifier,
                   name:
@@ -331,6 +332,7 @@ export function registerAuthRoutes(app: Express) {
                         : undefined,
                   emailVerified: Boolean(sbJson.user.email_confirmed_at),
                 });
+                user = synced.user;
                 passwordMatchedViaSupabase = true;
               }
             }
@@ -342,7 +344,21 @@ export function registerAuthRoutes(app: Express) {
 
       const authenticated = passwordMatchedLocally || passwordMatchedViaSupabase;
       if (!user) {
-        return res.status(401).json({ error: 'Invalid credentials' });
+        if (identifier.includes('@')) {
+          const emailPrefix = identifier.split('@')[0] || 'member';
+          const suggestedUsername = await generateUniqueUsername(emailPrefix);
+          return res.status(404).json({
+            error: 'No account found for this email. Complete sign up below.',
+            code: 'ACCOUNT_NOT_FOUND',
+            email: identifier,
+            suggestedUsername,
+          });
+        }
+        return res.status(404).json({
+          error: 'No account found for that username. Complete sign up below.',
+          code: 'ACCOUNT_NOT_FOUND',
+          username: identifier,
+        });
       }
       if (!authenticated && !user.passwordHash) {
         return res.status(401).json({
@@ -350,16 +366,31 @@ export function registerAuthRoutes(app: Express) {
         });
       }
       if (!authenticated) {
-        return res.status(401).json({ error: 'Invalid credentials' });
+        return res.status(401).json({ error: 'Incorrect password. Please try again.' });
       }
       if (user.status === 'suspended') {
         return res.status(403).json({ error: 'Your account has been suspended' });
       }
       if (user.status === 'deleted') {
-        return res.status(403).json({ error: 'This account has been deactivated' });
+        return res.status(403).json({ error: 'This account is no longer active' });
+      }
+      if (user.status === 'deactivated') {
+        if (!parsed.data.reactivate) {
+          return res.status(403).json({
+            error: 'Your account is currently deactivated. Reactivate it to sign back in.',
+            code: 'ACCOUNT_DEACTIVATED',
+          });
+        }
+        const [reactivated] = await db
+          .update(users)
+          .set({ status: 'active', lastSeenAt: new Date(), updatedAt: new Date() })
+          .where(eq(users.id, user.id))
+          .returning();
+        user = reactivated;
+      } else {
+        await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, user.id));
       }
 
-      await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, user.id));
       const token = signSessionToken(user.id, user.uid);
       const perms = await loadUserPermissions(user);
       setSessionCookie(res, token, req);
@@ -371,8 +402,7 @@ export function registerAuthRoutes(app: Express) {
       console.error('Login failed:', err);
       if (isDatabaseConnectionFailure(err)) {
         return res.status(503).json({
-          error:
-            'Database connection failed. Verify DATABASE_URL / POSTGRES_URL credentials in your environment variables.',
+          error: 'Service temporarily unavailable. Please try again in a moment.',
         });
       }
       return res.status(500).json({ error: 'Login failed. Please try again.' });
@@ -386,7 +416,11 @@ export function registerAuthRoutes(app: Express) {
     const token = signSessionToken(req.currentUser.id, req.currentUser.uid);
     const perms = await loadUserPermissions(req.currentUser);
     setSessionCookie(res, token, req);
-    return res.json({ token, user: { ...sanitizeSelfUser(req.currentUser), ...perms } });
+    return res.json({
+      token,
+      user: { ...sanitizeSelfUser(req.currentUser), ...perms },
+      isNewUser: Boolean(req.isNewUser),
+    });
   });
 
   app.get('/api/auth/me', requireAuth, async (req: AuthRequest, res: Response) => {
@@ -487,6 +521,30 @@ export function registerAuthRoutes(app: Express) {
     }
   });
 
+  app.post('/api/auth/deactivate', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
+    const currentPassword =
+      typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    if (req.currentUser.passwordHash) {
+      if (!currentPassword || !verifyPassword(currentPassword, req.currentUser.passwordHash)) {
+        return res.status(400).json({ error: 'Enter your current password to deactivate your account' });
+      }
+    }
+    try {
+      await db
+        .update(users)
+        .set({
+          status: 'deactivated',
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, req.currentUser.id));
+      clearSessionCookie(res, req);
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to deactivate account' });
+    }
+  });
+
   app.delete('/api/auth/me', requireAuth, async (req: AuthRequest, res: Response) => {
     if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
     try {
@@ -500,7 +558,7 @@ export function registerAuthRoutes(app: Express) {
           updatedAt: new Date(),
         })
         .where(eq(users.id, req.currentUser.id));
-      clearSessionCookie(res);
+      clearSessionCookie(res, req);
       return res.json({ success: true });
     } catch {
       return res.status(500).json({ error: 'Failed to delete account' });

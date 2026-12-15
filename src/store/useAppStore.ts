@@ -52,7 +52,10 @@ export type NavSection =
   | 'notifications'
   | 'downloads'
   | 'create'
+  | 'dashboard'
   | 'admin';
+
+export type HomeFeedFilter = 'for_you' | 'trending' | 'following';
 
 export type CreateMode = 'post' | 'video' | 'reel';
 
@@ -109,6 +112,8 @@ export interface LiveToast {
 interface SavedRoute {
   nav: NavSection;
   opts?: NavigateOptions;
+  scrollY?: number;
+  homeFeedFilter?: HomeFeedFilter;
 }
 
 interface AppState {
@@ -117,10 +122,13 @@ interface AppState {
   authReady: boolean;
   authModalOpen: boolean;
   authPromptReason: string | null;
+  onboardingNewUser: boolean;
   darkMode: boolean;
   activeNav: NavSection;
+  homeFeedFilter: HomeFeedFilter;
   lastNavDirection: -1 | 0 | 1;
   homeTapNonce: number;
+  navHistory: SavedRoute[];
   prevNonMenuRoute: SavedRoute;
   prevCreateRoute: SavedRoute;
   prevNonReelsRoute: SavedRoute;
@@ -139,6 +147,7 @@ interface AppState {
   isWatchPlayerOpen: boolean;
   pendingPostId: number | null;
   pendingPostOpenComments: boolean;
+  inspectPostId: number | null;
   toasts: LiveToast[];
   adminEvents: Array<{ id: string; event: string; summary: string; severity: 'info' | 'warning' | 'danger'; createdAt: number }>;
   videoQueue: Array<{ postId: number; mediaId: number; mediaUrl: string; thumbnailUrl?: string; title: string; authorName: string; durationSec?: number }>;
@@ -149,8 +158,11 @@ interface AppState {
   setAuthReady: (ready: boolean) => void;
   openAuthModal: (reason?: string) => void;
   closeAuthModal: () => void;
+  setOnboardingNewUser: (open: boolean) => void;
   toggleDarkMode: () => void;
+  setHomeFeedFilter: (filter: HomeFeedFilter) => void;
   navigate: (nav: NavSection, opts?: NavigateOptions) => void;
+  goBack: () => void;
   triggerHomeTap: () => void;
   openCreate: (ctx?: Partial<CreateContext>) => void;
   closeCreate: () => void;
@@ -163,6 +175,8 @@ interface AppState {
   clearPendingVideoTab: () => void;
   setWatchPlayerOpen: (open: boolean) => void;
   clearPendingPost: () => void;
+  openPostInspector: (postId: number) => void;
+  closePostInspector: () => void;
   pushToast: (toast: Omit<LiveToast, 'id' | 'createdAt'>) => void;
   dismissToast: (id: string) => void;
   pushAdminEvent: (ev: { event: string; summary: string; severity?: 'info' | 'warning' | 'danger' }) => void;
@@ -180,6 +194,8 @@ interface AppState {
 function captureRoute(state: AppState): SavedRoute {
   return {
     nav: state.activeNav === 'menu' ? 'home' : state.activeNav,
+    scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+    homeFeedFilter: state.homeFeedFilter,
     opts: {
       username: state.profileUsername ?? undefined,
       groupId: state.selectedGroupId ?? undefined,
@@ -189,6 +205,27 @@ function captureRoute(state: AppState): SavedRoute {
       searchQuery: state.searchQuery || undefined,
     },
   };
+}
+
+function restoreScrollOffset(y?: number) {
+  if (typeof window === 'undefined') return;
+  const targetY = typeof y === 'number' && Number.isFinite(y) ? Math.max(0, y) : 0;
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+    });
+  });
+}
+
+function isSameRouteSnapshot(a: SavedRoute, nav: NavSection, opts?: NavigateOptions): boolean {
+  if (a.nav !== nav) return false;
+  return (
+    (a.opts?.username ?? null) === (opts?.username ?? null) &&
+    (a.opts?.groupId ?? null) === (opts?.groupId ?? null) &&
+    (a.opts?.pageId ?? null) === (opts?.pageId ?? null) &&
+    (a.opts?.eventId ?? null) === (opts?.eventId ?? null) &&
+    (a.opts?.conversationId ?? null) === (opts?.conversationId ?? null)
+  );
 }
 
 const PRIMARY_TAB_ORDER: NavSection[] = ['home', 'reels', 'video', 'notifications', 'profile'];
@@ -209,6 +246,7 @@ const AUTH_REQUIRED_REASONS: Partial<Record<NavSection, string>> = {
   settings: 'Sign in to manage account settings',
   downloads: 'Sign in to access offline downloads',
   create: 'Sign in to create posts, videos, or reels',
+  dashboard: 'Sign in to view your creator analytics',
   admin: 'Sign in to access the admin dashboard',
 };
 
@@ -230,10 +268,13 @@ export const useAppStore = create<AppState>((set) => ({
   authReady: false,
   authModalOpen: false,
   authPromptReason: null,
+  onboardingNewUser: false,
   darkMode: getInitialDarkMode(),
   activeNav: 'home',
+  homeFeedFilter: 'for_you',
   lastNavDirection: 0,
   homeTapNonce: 0,
+  navHistory: [],
   prevNonMenuRoute: { nav: 'home' },
   prevCreateRoute: { nav: 'home' },
   prevNonReelsRoute: { nav: 'home' },
@@ -252,6 +293,7 @@ export const useAppStore = create<AppState>((set) => ({
   isWatchPlayerOpen: false,
   pendingPostId: null,
   pendingPostOpenComments: false,
+  inspectPostId: null,
   toasts: [],
   videoQueue: [],
   queueIndex: 0,
@@ -275,6 +317,7 @@ export const useAppStore = create<AppState>((set) => ({
       authModalOpen: false,
       authPromptReason: null,
     }),
+  setOnboardingNewUser: (onboardingNewUser) => set({ onboardingNewUser }),
   toggleDarkMode: () =>
     set((state) => {
       const next = !state.darkMode;
@@ -288,6 +331,7 @@ export const useAppStore = create<AppState>((set) => ({
       }
       return { darkMode: next };
     }),
+  setHomeFeedFilter: (homeFeedFilter) => set({ homeFeedFilter }),
   navigate: (activeNav, opts) =>
     set((state) => {
       if (!state.user) {
@@ -305,9 +349,35 @@ export const useAppStore = create<AppState>((set) => ({
           };
         }
       }
+
+      const currentSnapshot: SavedRoute = {
+        nav: state.activeNav,
+        scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+        homeFeedFilter: state.homeFeedFilter,
+        opts: {
+          username: state.profileUsername ?? undefined,
+          groupId: state.selectedGroupId ?? undefined,
+          pageId: state.selectedPageId ?? undefined,
+          eventId: state.selectedEventId ?? undefined,
+          conversationId: state.selectedConversationId ?? undefined,
+          searchQuery: state.searchQuery || undefined,
+        },
+      };
+
+      const changedDestination = !isSameRouteSnapshot(currentSnapshot, activeNav, opts);
+      const nextHistory =
+        changedDestination && state.activeNav !== 'create'
+          ? [...state.navHistory.slice(-29), currentSnapshot]
+          : state.navHistory;
+
+      if (changedDestination && activeNav !== 'home') {
+        restoreScrollOffset(0);
+      }
+
       return {
         activeNav,
         lastNavDirection: computeNavDirection(state.activeNav, activeNav),
+        navHistory: nextHistory,
         prevNonMenuRoute:
           activeNav === 'menu'
             ? state.activeNav !== 'menu'
@@ -349,6 +419,41 @@ export const useAppStore = create<AppState>((set) => ({
         pendingPostId: opts?.postId ?? (activeNav === 'home' ? state.pendingPostId : null),
         pendingPostOpenComments:
           opts?.postId !== undefined ? Boolean(opts.openComments) : state.pendingPostOpenComments,
+      };
+    }),
+  goBack: () =>
+    set((state) => {
+      const historyCopy = [...state.navHistory];
+      const previous = historyCopy.pop();
+      if (!previous) {
+        restoreScrollOffset(0);
+        return {
+          activeNav: 'home',
+          lastNavDirection: -1,
+          navHistory: [],
+          profileUsername: null,
+          selectedGroupId: null,
+          selectedPageId: null,
+          selectedEventId: null,
+          selectedConversationId: null,
+          isWatchPlayerOpen: false,
+        };
+      }
+      restoreScrollOffset(previous.scrollY);
+      return {
+        activeNav: previous.nav,
+        lastNavDirection: -1,
+        navHistory: historyCopy,
+        homeFeedFilter: previous.homeFeedFilter ?? state.homeFeedFilter,
+        profileUsername: previous.opts?.username ?? null,
+        selectedGroupId: previous.opts?.groupId ?? null,
+        selectedPageId: previous.opts?.pageId ?? null,
+        selectedEventId: previous.opts?.eventId ?? null,
+        selectedConversationId: previous.opts?.conversationId ?? null,
+        searchQuery: previous.opts?.searchQuery ?? state.searchQuery,
+        pendingWatchPostId: null,
+        pendingWatchFormat: null,
+        isWatchPlayerOpen: false,
       };
     }),
   triggerHomeTap: () =>
@@ -452,6 +557,8 @@ export const useAppStore = create<AppState>((set) => ({
   clearPendingVideoTab: () => set({ pendingVideoTab: null }),
   setWatchPlayerOpen: (isWatchPlayerOpen) => set({ isWatchPlayerOpen }),
   clearPendingPost: () => set({ pendingPostId: null, pendingPostOpenComments: false }),
+  openPostInspector: (inspectPostId) => set({ inspectPostId }),
+  closePostInspector: () => set({ inspectPostId: null }),
   pushToast: (toast) =>
     set((state) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -510,6 +617,8 @@ export const useAppStore = create<AppState>((set) => ({
       token: null,
       user: null,
       activeNav: 'home',
+      homeFeedFilter: 'for_you',
+      navHistory: [],
       prevNonMenuRoute: { nav: 'home' },
       prevCreateRoute: { nav: 'home' },
       prevNonReelsRoute: { nav: 'home' },
@@ -524,8 +633,10 @@ export const useAppStore = create<AppState>((set) => ({
       isWatchPlayerOpen: false,
       pendingPostId: null,
       pendingPostOpenComments: false,
+      inspectPostId: null,
       toasts: [],
       videoQueue: [],
       queueIndex: 0,
+      onboardingNewUser: false,
     }),
 }));

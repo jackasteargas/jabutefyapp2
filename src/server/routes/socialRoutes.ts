@@ -26,11 +26,12 @@ import {
   canViewFriendsList,
   canViewPost,
   getBlockedUserIds,
+  getFollowingIds,
   getFriendIds,
   sanitizeUserPublic,
 } from '../privacy.ts';
 import { createNotification, hydratePosts, isSafeMediaOrHttpUrl } from '../helpers.ts';
-import { broadcastAll, broadcastToAdmins, getOnlineUserIds } from '../ws.ts';
+import { broadcastAll, broadcastToAdmins, broadcastToUser, getOnlineUserIds } from '../ws.ts';
 import {
   classifyPostTargetType,
   evaluateContentFilters,
@@ -566,9 +567,12 @@ export function registerSocialRoutes(app: Express) {
     const offset = Math.max(Number(req.query.offset) || 0, 0);
 
     try {
-      const [friendIds, blockedIds, hiddenRows, savedRows, myGroupRows, allGroupRows] =
+      const [friendIds, followingIds, blockedIds, hiddenRows, savedRows, myGroupRows, allGroupRows] =
         await Promise.all([
           viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+          viewer && filter === 'following'
+            ? getFollowingIds(viewer.id)
+            : Promise.resolve(new Set<number>()),
           viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
           viewer
             ? db.select().from(hiddenPosts).where(eq(hiddenPosts.userId, viewer.id))
@@ -634,6 +638,10 @@ export function registerSocialRoutes(app: Express) {
 
       if (filter === 'friends' && viewer) {
         visible = visible.filter((p) => friendIds.has(p.authorId) || p.authorId === viewer.id);
+      } else if (filter === 'following') {
+        visible = viewer
+          ? visible.filter((p) => followingIds.has(p.authorId) || p.authorId === viewer.id)
+          : [];
       } else if (filter === 'saved' && viewer) {
         visible = visible.filter((p) => savedSet.has(p.id));
       } else if (filter === 'videos') {
@@ -658,7 +666,7 @@ export function registerSocialRoutes(app: Express) {
 
       let paged;
       let totalCount = visible.length;
-      if (filter === 'home') {
+      if (filter === 'home' || filter === 'for_you') {
         const hydrated = await hydratePosts(visible, viewer?.id ?? null);
         totalCount = hydrated.length;
         // Scalable ranking: relationship + recency + engagement
@@ -684,15 +692,52 @@ export function registerSocialRoutes(app: Express) {
           return score(b) - score(a);
         });
         paged = hydrated.slice(offset, offset + limit);
+      } else if (filter === 'trending') {
+        const hydrated = await hydratePosts(visible, viewer?.id ?? null);
+        totalCount = hydrated.length;
+        const now = Date.now();
+        hydrated.sort((a, b) => {
+          const velocityScore = (post: (typeof hydrated)[number]) => {
+            const ageMs = Math.max(0, now - new Date(post.createdAt).getTime());
+            const hoursOld = Math.max(0.25, ageMs / 3_600_000);
+            const engagementWeight =
+              post.totalReactions * 2.5 +
+              post.commentCount * 4 +
+              Math.log2(Math.max(1, (post.viewCount ?? 0) + 1)) * 1.5 +
+              1;
+            return engagementWeight / Math.pow(hoursOld + 2, 0.85);
+          };
+          return velocityScore(b) - velocityScore(a);
+        });
+        paged = hydrated.slice(offset, offset + limit);
       } else {
-        // Chronological tabs (including videos) slice before hydrating related metadata
+        // Chronological tabs (including following and videos) slice before hydrating related metadata
         const pageSlice = visible.slice(offset, offset + limit);
         paged = await hydratePosts(pageSlice, viewer?.id ?? null);
       }
+      let followingCreators: Array<ReturnType<typeof sanitizeUserPublic>> = [];
+      if (filter === 'following' && viewer && followingIds.size > 0) {
+        const followedRows = await db
+          .select()
+          .from(users)
+          .where(
+            and(
+              inArray(users.id, Array.from(followingIds)),
+              eq(users.status, 'active')
+            )
+          )
+          .limit(30);
+        const onlineSet = getOnlineUserIds();
+        followingCreators = followedRows
+          .filter((u) => !blockedIds.has(u.id))
+          .map((u) => sanitizeUserPublic(u, onlineSet));
+      }
+
       return res.json({
         posts: paged,
         hasMore: offset + limit < totalCount,
         nextOffset: offset + paged.length,
+        ...(filter === 'following' ? { followingCreators } : {}),
       });
     } catch (err) {
       console.error('Feed load failed:', err);
@@ -1053,6 +1098,17 @@ export function registerSocialRoutes(app: Express) {
       }
 
       const [hydrated] = await hydratePosts([created], me.id);
+      if (
+        hydrated &&
+        !created.isDeleted &&
+        created.audience === 'public' &&
+        created.moderationStatus !== 'hidden' &&
+        created.moderationStatus !== 'removed'
+      ) {
+        broadcastAll('post:created', {
+          post: { ...hydrated, myReaction: null, isSaved: false },
+        });
+      }
       return res.status(201).json({ post: hydrated });
     } catch (err) {
       console.error('Create post failed:', err);
@@ -1087,6 +1143,21 @@ export function registerSocialRoutes(app: Express) {
         .where(eq(posts.id, postId))
         .returning();
       const [hydrated] = await hydratePosts([updated], me.id);
+      if (updated.audience !== 'only_me') {
+        broadcastAll('post:updated', {
+          postId,
+          content: updated.content,
+          audience: updated.audience,
+          location: updated.location,
+        });
+      } else {
+        broadcastToUser(me.id, 'post:updated', {
+          postId,
+          content: updated.content,
+          audience: updated.audience,
+          location: updated.location,
+        });
+      }
       return res.json({ post: hydrated });
     } catch {
       return res.status(500).json({ error: 'Failed to update post' });
@@ -1106,6 +1177,7 @@ export function registerSocialRoutes(app: Express) {
         return res.status(403).json({ error: 'Not authorized to delete this post' });
       }
       await db.update(posts).set({ isDeleted: true, updatedAt: new Date() }).where(eq(posts.id, postId));
+      broadcastAll('post:deleted', { postId });
       return res.json({ success: true });
     } catch {
       return res.status(500).json({ error: 'Failed to delete post' });
@@ -1229,6 +1301,19 @@ export function registerSocialRoutes(app: Express) {
       const reactionCounts: Record<string, number> = {};
       for (const r of allReactions) {
         reactionCounts[r.type] = (reactionCounts[r.type] || 0) + 1;
+      }
+
+      const reactionPayload = {
+        postId,
+        actorId: me.id,
+        myReaction,
+        reactionCounts,
+        totalReactions: allReactions.length,
+      };
+      if (post.audience === 'only_me') {
+        broadcastToUser(me.id, 'post:reaction', reactionPayload);
+      } else {
+        broadcastAll('post:reaction', reactionPayload);
       }
 
       return res.json({
@@ -1453,20 +1538,50 @@ export function registerSocialRoutes(app: Express) {
         }
       }
 
+      const commentPayload = {
+        id: created.id,
+        postId: created.postId,
+        parentId: created.parentId,
+        content: created.content,
+        mediaUrl: created.mediaUrl || '',
+        mediaType: created.mediaType || '',
+        createdAt: created.createdAt.toISOString(),
+        updatedAt: created.updatedAt.toISOString(),
+        author: sanitizeUserPublic(me, getOnlineUserIds()),
+        reactionCount: 0,
+        myReaction: false,
+      };
+
+      const [countRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(comments)
+        .where(and(eq(comments.postId, postId), eq(comments.isDeleted, false)));
+      const commentCount = countRow?.count ?? 0;
+
+      if (
+        !created.isDeleted &&
+        created.moderationStatus !== 'hidden' &&
+        created.moderationStatus !== 'removed'
+      ) {
+        if (post.audience === 'only_me') {
+          broadcastToUser(me.id, 'comment:created', {
+            postId,
+            commentCount,
+            comment: commentPayload,
+          });
+          broadcastToUser(me.id, 'post:comment_count', { postId, commentCount });
+        } else {
+          broadcastAll('comment:created', {
+            postId,
+            commentCount,
+            comment: commentPayload,
+          });
+          broadcastAll('post:comment_count', { postId, commentCount });
+        }
+      }
+
       return res.status(201).json({
-        comment: {
-          id: created.id,
-          postId: created.postId,
-          parentId: created.parentId,
-          content: created.content,
-          mediaUrl: created.mediaUrl || '',
-          mediaType: created.mediaType || '',
-          createdAt: created.createdAt.toISOString(),
-          updatedAt: created.updatedAt.toISOString(),
-          author: sanitizeUserPublic(me, getOnlineUserIds()),
-          reactionCount: 0,
-          myReaction: false,
-        },
+        comment: commentPayload,
       });
     } catch {
       return res.status(500).json({ error: 'Failed to create comment' });
@@ -1493,6 +1608,12 @@ export function registerSocialRoutes(app: Express) {
         .set({ content, updatedAt: new Date() })
         .where(eq(comments.id, commentId))
         .returning();
+      broadcastAll('comment:updated', {
+        postId: existing[0].postId,
+        commentId,
+        content: updated.content,
+        updatedAt: updated.updatedAt.toISOString(),
+      });
       return res.json({ comment: updated });
     } catch {
       return res.status(500).json({ error: 'Failed to update comment' });
@@ -1512,6 +1633,20 @@ export function registerSocialRoutes(app: Express) {
         return res.status(403).json({ error: 'Not authorized to delete comment' });
       }
       await db.update(comments).set({ isDeleted: true }).where(eq(comments.id, commentId));
+      const [countRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(comments)
+        .where(and(eq(comments.postId, existing[0].postId), eq(comments.isDeleted, false)));
+      const commentCount = countRow?.count ?? 0;
+      broadcastAll('comment:deleted', {
+        postId: existing[0].postId,
+        commentId,
+        commentCount,
+      });
+      broadcastAll('post:comment_count', {
+        postId: existing[0].postId,
+        commentCount,
+      });
       return res.json({ success: true });
     } catch {
       return res.status(500).json({ error: 'Failed to delete comment' });
@@ -1523,6 +1658,15 @@ export function registerSocialRoutes(app: Express) {
     const commentId = Number(req.params.id);
     if (!Number.isInteger(commentId)) return res.status(400).json({ error: 'Invalid comment ID' });
     try {
+      const targetCommentRows = await db
+        .select({ postId: comments.postId, isDeleted: comments.isDeleted })
+        .from(comments)
+        .where(eq(comments.id, commentId))
+        .limit(1);
+      if (!targetCommentRows[0] || targetCommentRows[0].isDeleted) {
+        return res.status(404).json({ error: 'Comment not found' });
+      }
+
       const existing = await db
         .select()
         .from(commentReactions)
@@ -1537,9 +1681,18 @@ export function registerSocialRoutes(app: Express) {
         .select()
         .from(commentReactions)
         .where(eq(commentReactions.commentId, commentId));
+      const reactionCount = all.length;
+      const myReaction = existing.length === 0;
+      broadcastAll('comment:reaction', {
+        postId: targetCommentRows[0].postId,
+        commentId,
+        actorId: me.id,
+        reactionCount,
+        myReaction,
+      });
       return res.json({
-        reactionCount: all.length,
-        myReaction: existing.length === 0,
+        reactionCount,
+        myReaction,
       });
     } catch {
       return res.status(500).json({ error: 'Failed to react to comment' });

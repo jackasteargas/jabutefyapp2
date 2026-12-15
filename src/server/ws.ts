@@ -45,6 +45,7 @@ interface AuthedSocket extends WebSocket {
 }
 
 const userSockets = new Map<number, Set<AuthedSocket>>();
+const publicSockets = new Set<AuthedSocket>();
 const adminUserIds = new Set<number>();
 
 export function getOnlineUserIds(): Set<number> {
@@ -117,6 +118,11 @@ export function broadcastAll(event: string, data: unknown) {
       }
     }
   }
+  for (const sock of publicSockets) {
+    if (sock.readyState === WebSocket.OPEN) {
+      sock.send(payload);
+    }
+  }
 }
 
 export function setupWebSocketServer(server: HttpServer) {
@@ -130,8 +136,8 @@ export function setupWebSocketServer(server: HttpServer) {
       }
 
       const token = url.searchParams.get('token') || '';
-      const user = await verifyTokenAndLoadUser(token);
-      if (!user || user.status !== 'active') {
+      const user = token ? await verifyTokenAndLoadUser(token) : null;
+      if (token && (!user || user.status !== 'active')) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
         return;
@@ -139,8 +145,8 @@ export function setupWebSocketServer(server: HttpServer) {
 
       wss.handleUpgrade(req, socket, head, (ws) => {
         const authedWs = ws as AuthedSocket;
-        authedWs.userId = user.id;
-        authedWs.isAdmin = isAdminPanelRole(user.role);
+        authedWs.userId = user?.id;
+        authedWs.isAdmin = user ? isAdminPanelRole(user.role) : false;
         authedWs.isAlive = true;
         wss.emit('connection', authedWs, req);
       });
@@ -151,8 +157,17 @@ export function setupWebSocketServer(server: HttpServer) {
 
   wss.on('connection', (ws: AuthedSocket) => {
     const userId = ws.userId;
+
+    ws.on('pong', () => {
+      ws.isAlive = true;
+    });
+
     if (!userId) {
-      ws.close();
+      publicSockets.add(ws);
+      ws.send(JSON.stringify({ event: 'connected', data: { userId: null } }));
+      ws.on('close', () => {
+        publicSockets.delete(ws);
+      });
       return;
     }
 
@@ -165,10 +180,6 @@ export function setupWebSocketServer(server: HttpServer) {
     }
 
     ws.send(JSON.stringify({ event: 'connected', data: { userId } }));
-
-    ws.on('pong', () => {
-      ws.isAlive = true;
-    });
 
     ws.on('message', (raw) => {
       try {

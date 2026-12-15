@@ -214,6 +214,7 @@ export interface AuthRequest extends Request {
   currentPermissions?: AdminPermission[];
   isMainAdmin?: boolean;
   currentRoleLabel?: string;
+  isNewUser?: boolean;
 }
 
 function slugifyUsername(base: string): string {
@@ -236,13 +237,13 @@ export async function generateUniqueUsername(seed: string): Promise<string> {
   return `${base}_${crypto.randomBytes(3).toString('hex')}`;
 }
 
-export async function upsertSupabaseUser(params: {
+export async function upsertSupabaseUserWithMeta(params: {
   uid: string;
   email: string;
   name?: string;
   picture?: string;
   emailVerified?: boolean;
-}): Promise<DbUser> {
+}): Promise<{ user: DbUser; isNewUser: boolean }> {
   const normalizedEmail = params.email.trim().toLowerCase();
   const existingByUid = await db.select().from(users).where(eq(users.uid, params.uid));
   if (existingByUid.length > 0) {
@@ -257,7 +258,7 @@ export async function upsertSupabaseUser(params: {
       })
       .where(eq(users.id, current.id))
       .returning();
-    return updated;
+    return { user: updated, isNewUser: false };
   }
 
   const existingByEmail = normalizedEmail
@@ -276,7 +277,7 @@ export async function upsertSupabaseUser(params: {
       })
       .where(eq(users.id, current.id))
       .returning();
-    return updated;
+    return { user: updated, isNewUser: false };
   }
 
   const allExisting = await db.select({ id: users.id }).from(users).limit(1);
@@ -311,7 +312,18 @@ export async function upsertSupabaseUser(params: {
     })
     .returning();
 
-  return created;
+  return { user: created, isNewUser: true };
+}
+
+export async function upsertSupabaseUser(params: {
+  uid: string;
+  email: string;
+  name?: string;
+  picture?: string;
+  emailVerified?: boolean;
+}): Promise<DbUser> {
+  const res = await upsertSupabaseUserWithMeta(params);
+  return res.user;
 }
 
 async function fetchSupabaseUserFromToken(token: string): Promise<{
@@ -385,7 +397,9 @@ async function fetchSupabaseUserFromToken(token: string): Promise<{
   };
 }
 
-export async function verifyTokenAndLoadUser(token: string): Promise<DbUser | null> {
+export async function verifyTokenAndLoadUserWithMeta(
+  token: string
+): Promise<{ user: DbUser; isNewUser: boolean } | null> {
   if (!token) return null;
 
   const localPayload = verifySessionToken(token);
@@ -393,7 +407,7 @@ export async function verifyTokenAndLoadUser(token: string): Promise<DbUser | nu
     const rows = await db.select().from(users).where(eq(users.id, localPayload.userId));
     if (rows.length === 0) return null;
     if (rows[0].uid !== localPayload.uid) return null;
-    return rows[0];
+    return { user: rows[0], isNewUser: false };
   }
 
   try {
@@ -412,7 +426,7 @@ export async function verifyTokenAndLoadUser(token: string): Promise<DbUser | nu
         : typeof meta.picture === 'string'
           ? meta.picture
           : undefined;
-    return await upsertSupabaseUser({
+    return await upsertSupabaseUserWithMeta({
       uid: sbUser.id,
       email: sbUser.email || `${sbUser.id}@users.jabutefy.local`,
       name: fullName,
@@ -424,6 +438,11 @@ export async function verifyTokenAndLoadUser(token: string): Promise<DbUser | nu
   }
 }
 
+export async function verifyTokenAndLoadUser(token: string): Promise<DbUser | null> {
+  const res = await verifyTokenAndLoadUserWithMeta(token);
+  return res ? res.user : null;
+}
+
 export async function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
   const { token, source } = extractAuthToken(req);
   if (!token || !source) {
@@ -432,18 +451,23 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
   if (source === 'cookie' && !verifyCookieCsrf(req)) {
     return res.status(403).json({ error: 'Cross-site request blocked' });
   }
-  const user = await verifyTokenAndLoadUser(token);
-  if (!user) {
+  const verified = await verifyTokenAndLoadUserWithMeta(token);
+  if (!verified) {
     if (source === 'cookie') clearSessionCookie(res, req);
     return res.status(401).json({ error: 'Invalid or expired session token' });
   }
+  const { user, isNewUser } = verified;
   if (user.status === 'suspended') {
     return res.status(403).json({ error: 'Account has been suspended by an administrator' });
+  }
+  if (user.status === 'deactivated') {
+    return res.status(403).json({ error: 'Account is currently deactivated', code: 'ACCOUNT_DEACTIVATED' });
   }
   if (user.status === 'deleted') {
     return res.status(403).json({ error: 'Account is no longer active' });
   }
   req.currentUser = user;
+  req.isNewUser = isNewUser;
   next();
 }
 

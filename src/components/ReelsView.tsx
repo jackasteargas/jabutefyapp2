@@ -27,6 +27,14 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
+  patchAuthorFollowInCaches,
+  patchCommentReactionInCache,
+  patchPostInCaches,
+  removeCommentFromCache,
+  updateCommentInCache,
+  upsertCommentInCache,
+} from '../lib/realtimeCache';
+import {
   VIDEOS_FEED_QUERY_KEY,
   fetchVideosFeed,
   getSeededVideosFromCache,
@@ -316,19 +324,31 @@ function YouTubeWatchView({
   }, []);
 
   useEffect(() => {
-    setLocalReaction(post.myReaction);
-    setLocalTotal(post.totalReactions);
-    setLocalSaved(post.isSaved);
-    setLocalViews(getRealViewsCount(post));
     setDescOpen(false);
     setCommentsOpen(false);
     setMoreMenuOpen(false);
     setDownloadNotice(null);
     setIsTransitioning(false);
     watchScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [post.id, post.myReaction, post.totalReactions, post.isSaved, post.viewCount]);
+  }, [post.id]);
 
-  // Record a genuine view in PostgreSQL only after 2s of active playback
+  useEffect(() => {
+    setLocalReaction(post.myReaction);
+  }, [post.id, post.myReaction]);
+
+  useEffect(() => {
+    setLocalTotal(post.totalReactions);
+  }, [post.id, post.totalReactions]);
+
+  useEffect(() => {
+    setLocalSaved(post.isSaved);
+  }, [post.id, post.isSaved]);
+
+  useEffect(() => {
+    setLocalViews(getRealViewsCount(post));
+  }, [post.id, post.viewCount]);
+
+  // Record a genuine view only after 2s of active playback
   const recordRealView = useCallback(() => {
     if (!isOnline) return;
     if (viewedVideoIdsInSession.has(post.id)) {
@@ -338,16 +358,10 @@ function YouTubeWatchView({
     apiFetch<{ viewCount: number }>(`/api/posts/${post.id}/view`, { method: 'POST' })
       .then((res) => {
         setLocalViews(res.viewCount);
-        queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
-          if (!old || !Array.isArray(old.posts)) return old;
-          return {
-            ...old,
-            posts: old.posts.map((p: any) =>
-              p.id === post.id ? { ...p, viewCount: res.viewCount } : p
-            ),
-          };
-        });
-        queryClient.invalidateQueries({ queryKey: ['video-recommendations'] });
+        patchPostInCaches(queryClient, post.id, (p) => ({
+          ...p,
+          viewCount: res.viewCount,
+        }));
       })
       .catch(() => {
         viewedVideoIdsInSession.delete(post.id);
@@ -512,31 +526,70 @@ function YouTubeWatchView({
 
   const reactMutation = useMutation({
     mutationFn: () =>
-      apiFetch<{ myReaction: string | null; totalReactions: number }>(
+      apiFetch<{ myReaction: string | null; reactionCounts: Record<string, number>; totalReactions: number }>(
         `/api/posts/${post.id}/react`,
         { method: 'POST', body: JSON.stringify({ type: 'love' }) }
       ),
     onMutate: () => {
-      const wasLoved = Boolean(localReaction);
-      setLocalReaction(wasLoved ? null : 'love');
-      setLocalTotal((t) => Math.max(0, t + (wasLoved ? -1 : 1)));
+      const prevReaction = localReaction;
+      const prevTotal = localTotal;
+      const wasLoved = Boolean(prevReaction);
+      const nextReaction = wasLoved ? null : 'love';
+      const nextTotal = Math.max(0, prevTotal + (wasLoved ? -1 : 1));
+      setLocalReaction(nextReaction);
+      setLocalTotal(nextTotal);
       if (!wasLoved) {
         setLoveBurstKey((k) => k + 1);
+      }
+      patchPostInCaches(queryClient, post.id, (p) => ({
+        ...p,
+        myReaction: nextReaction,
+        totalReactions: nextTotal,
+      }));
+      return { prevReaction, prevTotal };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx) {
+        setLocalReaction(ctx.prevReaction);
+        setLocalTotal(ctx.prevTotal);
+        patchPostInCaches(queryClient, post.id, (p) => ({
+          ...p,
+          myReaction: ctx.prevReaction,
+          totalReactions: ctx.prevTotal,
+        }));
       }
     },
     onSuccess: (d) => {
       setLocalReaction(d.myReaction);
       setLocalTotal(d.totalReactions);
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      patchPostInCaches(queryClient, post.id, (p) => ({
+        ...p,
+        myReaction: d.myReaction,
+        totalReactions: d.totalReactions,
+        reactionCounts: d.reactionCounts ?? p.reactionCounts,
+      }));
     },
   });
 
   const saveMutation = useMutation({
     mutationFn: () =>
       apiFetch<{ isSaved: boolean }>(`/api/posts/${post.id}/save`, { method: 'POST' }),
+    onMutate: () => {
+      const prev = localSaved;
+      const next = !prev;
+      setLocalSaved(next);
+      patchPostInCaches(queryClient, post.id, (p) => ({ ...p, isSaved: next }));
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx) {
+        setLocalSaved(ctx.prev);
+        patchPostInCaches(queryClient, post.id, (p) => ({ ...p, isSaved: ctx.prev }));
+      }
+    },
     onSuccess: (d) => {
       setLocalSaved(d.isSaved);
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      patchPostInCaches(queryClient, post.id, (p) => ({ ...p, isSaved: d.isSaved }));
     },
   });
 
@@ -565,7 +618,7 @@ function YouTubeWatchView({
       parentId: number | null;
       media?: CommentMediaPayload;
     }) =>
-      apiFetch(`/api/posts/${post.id}/comments`, {
+      apiFetch<{ comment: ThreadComment }>(`/api/posts/${post.id}/comments`, {
         method: 'POST',
         body: JSON.stringify({
           content,
@@ -573,16 +626,39 @@ function YouTubeWatchView({
           ...(media ? { mediaUrl: media.mediaUrl, mediaType: media.mediaType } : {}),
         }),
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['comments', post.id] });
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+    onSuccess: (res) => {
+      if (res?.comment) {
+        const existing = queryClient.getQueryData<{ comments?: ThreadComment[] }>([
+          'comments',
+          post.id,
+        ])?.comments;
+        const alreadyPresent = Boolean(existing?.some((c) => c.id === res.comment.id));
+        upsertCommentInCache(queryClient, post.id, res.comment);
+        if (!alreadyPresent) {
+          patchPostInCaches(queryClient, post.id, (p) => ({
+            ...p,
+            commentCount: p.commentCount + 1,
+          }));
+        }
+      }
     },
   });
 
   const reactCommentMutation = useMutation({
     mutationFn: (commentId: number) =>
-      apiFetch(`/api/comments/${commentId}/react`, { method: 'POST' }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['comments', post.id] }),
+      apiFetch<{ reactionCount: number; myReaction: boolean }>(
+        `/api/comments/${commentId}/react`,
+        { method: 'POST' }
+      ),
+    onSuccess: (data, commentId) => {
+      patchCommentReactionInCache(
+        queryClient,
+        post.id,
+        commentId,
+        data.reactionCount,
+        data.myReaction
+      );
+    },
   });
 
   const updateCommentMutation = useMutation({
@@ -591,14 +667,26 @@ function YouTubeWatchView({
         method: 'PATCH',
         body: JSON.stringify({ content }),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['comments', post.id] }),
+    onSuccess: (_data, vars) => {
+      updateCommentInCache(queryClient, post.id, vars.id, vars.content);
+    },
   });
 
   const deleteCommentMutation = useMutation({
     mutationFn: (id: number) => apiFetch(`/api/comments/${id}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['comments', post.id] });
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+    onSuccess: (_data, id) => {
+      const existing = queryClient.getQueryData<{ comments?: ThreadComment[] }>([
+        'comments',
+        post.id,
+      ])?.comments;
+      const wasPresent = Boolean(existing?.some((c) => c.id === id));
+      removeCommentFromCache(queryClient, post.id, id);
+      if (wasPresent) {
+        patchPostInCaches(queryClient, post.id, (p) => ({
+          ...p,
+          commentCount: Math.max(0, p.commentCount - 1),
+        }));
+      }
     },
   });
 
@@ -1420,39 +1508,70 @@ function ReelSlide({
 
   const reactMutation = useMutation({
     mutationFn: (type: string) =>
-      apiFetch<{ myReaction: string | null; totalReactions: number }>(
+      apiFetch<{ myReaction: string | null; reactionCounts: Record<string, number>; totalReactions: number }>(
         `/api/posts/${post.id}/react`,
         { method: 'POST', body: JSON.stringify({ type }) }
       ),
     onMutate: () => {
-      const wasLoved = Boolean(localReaction);
+      const prevReaction = localReaction;
+      const prevTotal = localTotal;
+      const wasLoved = Boolean(prevReaction);
       const nextReaction = wasLoved ? null : 'love';
-      const nextTotal = Math.max(0, localTotal + (wasLoved ? -1 : 1));
+      const nextTotal = Math.max(0, prevTotal + (wasLoved ? -1 : 1));
       setLocalReaction(nextReaction);
       setLocalTotal(nextTotal);
       if (!wasLoved) {
         setLoveBurstKey((k) => k + 1);
       }
-      return { prevReaction: localReaction, prevTotal: localTotal };
+      patchPostInCaches(queryClient, post.id, (p) => ({
+        ...p,
+        myReaction: nextReaction,
+        totalReactions: nextTotal,
+      }));
+      return { prevReaction, prevTotal };
     },
     onError: (_err, _vars, ctx) => {
       if (ctx) {
         setLocalReaction(ctx.prevReaction);
         setLocalTotal(ctx.prevTotal);
+        patchPostInCaches(queryClient, post.id, (p) => ({
+          ...p,
+          myReaction: ctx.prevReaction,
+          totalReactions: ctx.prevTotal,
+        }));
       }
     },
     onSuccess: (d) => {
       setLocalReaction(d.myReaction);
       setLocalTotal(d.totalReactions);
+      patchPostInCaches(queryClient, post.id, (p) => ({
+        ...p,
+        myReaction: d.myReaction,
+        totalReactions: d.totalReactions,
+        reactionCounts: d.reactionCounts ?? p.reactionCounts,
+      }));
     },
   });
 
   const saveMutation = useMutation({
     mutationFn: () =>
       apiFetch<{ isSaved: boolean }>(`/api/posts/${post.id}/save`, { method: 'POST' }),
+    onMutate: () => {
+      const prev = localSaved;
+      const next = !prev;
+      setLocalSaved(next);
+      patchPostInCaches(queryClient, post.id, (p) => ({ ...p, isSaved: next }));
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx) {
+        setLocalSaved(ctx.prev);
+        patchPostInCaches(queryClient, post.id, (p) => ({ ...p, isSaved: ctx.prev }));
+      }
+    },
     onSuccess: (d) => {
       setLocalSaved(d.isSaved);
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      patchPostInCaches(queryClient, post.id, (p) => ({ ...p, isSaved: d.isSaved }));
     },
   });
 
@@ -1474,21 +1593,27 @@ function ReelSlide({
     },
     onMutate: () => {
       const prev = localFollowStatus;
-      setLocalFollowStatus(
+      const next =
         prev === 'friends' || prev === 'outgoing'
           ? 'none'
           : prev === 'incoming'
             ? 'friends'
-            : 'outgoing'
-      );
+            : 'outgoing';
+      setLocalFollowStatus(next);
+      patchAuthorFollowInCaches(queryClient, post.authorId, next);
       return { prev };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) setLocalFollowStatus(ctx.prev);
+      if (ctx?.prev) {
+        setLocalFollowStatus(ctx.prev);
+        patchAuthorFollowInCaches(queryClient, post.authorId, ctx.prev);
+      }
     },
     onSuccess: (res) => {
-      if (res?.status) setLocalFollowStatus(res.status);
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      if (res?.status) {
+        setLocalFollowStatus(res.status);
+        patchAuthorFollowInCaches(queryClient, post.authorId, res.status);
+      }
       queryClient.invalidateQueries({ queryKey: ['friends'] });
     },
   });
@@ -1724,16 +1849,10 @@ function ReelSlide({
                 viewedVideoIdsInSession.add(post.id);
                 apiFetch<{ viewCount: number }>(`/api/posts/${post.id}/view`, { method: 'POST' })
                   .then((res) => {
-                    queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
-                      if (!old || !Array.isArray(old.posts)) return old;
-                      return {
-                        ...old,
-                        posts: old.posts.map((p: any) =>
-                          p.id === post.id ? { ...p, viewCount: res.viewCount } : p
-                        ),
-                      };
-                    });
-                    queryClient.invalidateQueries({ queryKey: ['video-recommendations'] });
+                    patchPostInCaches(queryClient, post.id, (p) => ({
+                      ...p,
+                      viewCount: res.viewCount,
+                    }));
                   })
                   .catch(() => {
                     viewedVideoIdsInSession.delete(post.id);
@@ -2423,7 +2542,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
       parentId: number | null;
       media?: CommentMediaPayload;
     }) =>
-      apiFetch(`/api/posts/${commentPost!.id}/comments`, {
+      apiFetch<{ comment: ThreadComment }>(`/api/posts/${commentPost!.id}/comments`, {
         method: 'POST',
         body: JSON.stringify({
           content,
@@ -2431,17 +2550,40 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
           ...(media ? { mediaUrl: media.mediaUrl, mediaType: media.mediaType } : {}),
         }),
       }),
-    onSuccess: () => {
-      setCommentPost((prev) => (prev ? { ...prev, commentCount: prev.commentCount + 1 } : prev));
-      queryClient.invalidateQueries({ queryKey: ['comments', commentPost?.id] });
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+    onSuccess: (res) => {
+      if (!commentPost || !res?.comment) return;
+      const pid = commentPost.id;
+      const existing = queryClient.getQueryData<{ comments?: ThreadComment[] }>([
+        'comments',
+        pid,
+      ])?.comments;
+      const alreadyPresent = Boolean(existing?.some((c) => c.id === res.comment.id));
+      upsertCommentInCache(queryClient, pid, res.comment);
+      if (!alreadyPresent) {
+        setCommentPost((prev) => (prev ? { ...prev, commentCount: prev.commentCount + 1 } : prev));
+        patchPostInCaches(queryClient, pid, (p) => ({
+          ...p,
+          commentCount: p.commentCount + 1,
+        }));
+      }
     },
   });
 
   const drawerReactComment = useMutation({
     mutationFn: (commentId: number) =>
-      apiFetch(`/api/comments/${commentId}/react`, { method: 'POST' }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['comments', commentPost?.id] }),
+      apiFetch<{ reactionCount: number; myReaction: boolean }>(
+        `/api/comments/${commentId}/react`,
+        { method: 'POST' }
+      ),
+    onSuccess: (data, commentId) => {
+      patchCommentReactionInCache(
+        queryClient,
+        commentPost?.id,
+        commentId,
+        data.reactionCount,
+        data.myReaction
+      );
+    },
   });
 
   const drawerUpdateComment = useMutation({
@@ -2450,14 +2592,33 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
         method: 'PATCH',
         body: JSON.stringify({ content }),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['comments', commentPost?.id] }),
+    onSuccess: (_data, vars) => {
+      if (commentPost?.id) {
+        updateCommentInCache(queryClient, commentPost.id, vars.id, vars.content);
+      }
+    },
   });
 
   const drawerDeleteComment = useMutation({
     mutationFn: (id: number) => apiFetch(`/api/comments/${id}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['comments', commentPost?.id] });
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+    onSuccess: (_data, id) => {
+      if (!commentPost?.id) return;
+      const pid = commentPost.id;
+      const existing = queryClient.getQueryData<{ comments?: ThreadComment[] }>([
+        'comments',
+        pid,
+      ])?.comments;
+      const wasPresent = Boolean(existing?.some((c) => c.id === id));
+      removeCommentFromCache(queryClient, pid, id);
+      if (wasPresent) {
+        setCommentPost((prev) =>
+          prev ? { ...prev, commentCount: Math.max(0, prev.commentCount - 1) } : prev
+        );
+        patchPostInCaches(queryClient, pid, (p) => ({
+          ...p,
+          commentCount: Math.max(0, p.commentCount - 1),
+        }));
+      }
     },
   });
 

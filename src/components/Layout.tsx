@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getOrCreateSupabaseClient } from '../lib/supabase';
 import {
+  ArrowLeft,
+  BarChart3,
   Bell,
   Bookmark,
   Calendar,
@@ -19,7 +21,6 @@ import {
   Plus,
   Search,
   Settings,
-  ShieldCheck,
   Sun,
   Users,
   X,
@@ -43,6 +44,43 @@ function MessengerBoltIcon({ className = 'h-5 w-5' }: { className?: string }) {
   );
 }
 
+function useSecretAdminLongPress(isAdmin: boolean, onSecretTrigger: () => void) {
+  const timerRef = useRef<number | null>(null);
+  const firedRef = useRef(false);
+
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearTimer(), []);
+
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (!isAdmin || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      clearTimer();
+      firedRef.current = false;
+      timerRef.current = window.setTimeout(() => {
+        firedRef.current = true;
+        onSecretTrigger();
+      }, 650);
+    },
+    onPointerUp: clearTimer,
+    onPointerLeave: clearTimer,
+    onPointerCancel: clearTimer,
+    consumeIfFired: () => {
+      clearTimer();
+      if (firedRef.current) {
+        firedRef.current = false;
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
 export function MobileMenuView() {
   const user = useAppStore((s) => s.user);
   const darkMode = useAppStore((s) => s.darkMode);
@@ -54,6 +92,7 @@ export function MobileMenuView() {
 
   const isAdmin =
     user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'moderator';
+  const menuDashboardPress = useSecretAdminLongPress(isAdmin, () => navigate('admin'));
 
   const handleSignOut = async () => {
     await Promise.allSettled([
@@ -206,18 +245,30 @@ export function MobileMenuView() {
           </button>
         ))}
 
-        {isAdmin && (
+        {user && (
           <button
             type="button"
-            onClick={() => navigate('admin')}
-            className="flex flex-col items-start gap-2 rounded-xl bg-[var(--fb-surface)] p-3.5 text-left fb-card-shadow transition-colors hover:bg-[var(--fb-surface-alt)]"
+            onPointerEnter={() => prefetchRoute('dashboard', queryClient, { isAuthenticated: true })}
+            onTouchStart={() => prefetchRoute('dashboard', queryClient, { isAuthenticated: true })}
+            onPointerDown={menuDashboardPress.onPointerDown}
+            onPointerUp={menuDashboardPress.onPointerUp}
+            onPointerLeave={menuDashboardPress.onPointerLeave}
+            onPointerCancel={menuDashboardPress.onPointerCancel}
+            onClick={() => {
+              if (menuDashboardPress.consumeIfFired()) return;
+              navigate('dashboard');
+            }}
+            className="flex select-none flex-col items-start gap-2 rounded-xl bg-[var(--fb-surface)] p-3.5 text-left fb-card-shadow transition-[transform,background-color] duration-150 active:scale-[0.97] hover:bg-[var(--fb-surface-alt)]"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--fb-blue)]/12 text-[var(--fb-blue)]">
-              <ShieldCheck className="h-5 w-5" />
+              <BarChart3 className="h-5 w-5" />
             </span>
-            <p className="text-[14px] font-semibold text-[var(--fb-blue)]">
-              Admin Panel
-            </p>
+            <div>
+              <p className="text-[14px] font-semibold text-[var(--fb-ink)]">
+                Dashboard
+              </p>
+              <p className="text-[12px] text-[var(--fb-ink-muted)]">Content insights</p>
+            </div>
           </button>
         )}
       </div>
@@ -383,7 +434,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const lastNavDirection = useAppStore((s) => s.lastNavDirection);
   const profileUsername = useAppStore((s) => s.profileUsername);
   const isWatchPlayerOpen = useAppStore((s) => s.isWatchPlayerOpen);
+  const navHistoryCount = useAppStore((s) => s.navHistory.length);
   const navigate = useAppStore((s) => s.navigate);
+  const goBack = useAppStore((s) => s.goBack);
   const triggerHomeTap = useAppStore((s) => s.triggerHomeTap);
   const openCreate = useAppStore((s) => s.openCreate);
   const openAuthModal = useAppStore((s) => s.openAuthModal);
@@ -402,15 +455,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const desktopSearchRef = useRef<QuickSearchHandle | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
-  const [mobileBottomNavHidden, setMobileBottomNavHidden] = useState(false);
-  const bottomNavLastYRef = useRef(0);
-  const bottomNavFadeTimerRef = useRef<number | null>(null);
+  const brandTapRef = useRef<{ count: number; lastTs: number }>({ count: 0, lastTs: 0 });
   const showRightSidebar =
     isLargeDesktop &&
     activeNav !== 'video' &&
     activeNav !== 'reels' &&
     activeNav !== 'create' &&
     activeNav !== 'messages' &&
+    activeNav !== 'dashboard' &&
     activeNav !== 'admin';
 
   const notificationsQuery = useQuery({
@@ -580,6 +632,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const isAdmin =
     user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'moderator';
 
+  const leftDashboardPress = useSecretAdminLongPress(isAdmin, () => navigate('admin'));
+  const accountDashboardPress = useSecretAdminLongPress(isAdmin, () => {
+    setAccountOpen(false);
+    navigate('admin');
+  });
+
   const submitSearch = (qStr: string) => {
     const trimmed = qStr.trim();
     if (!trimmed) return;
@@ -596,6 +654,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
     } else {
       navigate('home');
     }
+  };
+
+  const handleBrandLogoTap = () => {
+    if (isAdmin) {
+      const now = Date.now();
+      const prev = brandTapRef.current;
+      const nextCount = now - prev.lastTs <= 2200 ? prev.count + 1 : 1;
+      brandTapRef.current = { count: nextCount, lastTs: now };
+      if (nextCount >= 5) {
+        brandTapRef.current = { count: 0, lastTs: 0 };
+        setMobileSearchOpen(false);
+        navigate('admin');
+        return;
+      }
+    }
+    handleHomeNavClick();
   };
 
   const warmRoute = (nav: NavSection) => {
@@ -633,53 +707,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const isReels = activeNav === 'video' || activeNav === 'reels';
   const isCreate = activeNav === 'create';
-  const isDashboard = activeNav === 'admin';
+  const isAdminView = activeNav === 'admin';
   const isOwnProfile =
     activeNav === 'profile' && (!profileUsername || profileUsername === user?.username);
   const showMobileBottomNav =
-    !isDashboard &&
+    !isAdminView &&
     !isCreate &&
     !isWatchPlayerOpen &&
     (activeNav === 'home' ||
       activeNav === 'video' ||
       activeNav === 'notifications' ||
       isOwnProfile);
-
-  // Hide mobile bottom navigation only while scrolling down; reveal smoothly on scroll up
-  useEffect(() => {
-    if (bottomNavFadeTimerRef.current !== null) {
-      window.clearTimeout(bottomNavFadeTimerRef.current);
-      bottomNavFadeTimerRef.current = null;
-    }
-
-    if (!showMobileBottomNav || mobileSearchOpen) {
-      setMobileBottomNavHidden(false);
-      return;
-    }
-
-    bottomNavLastYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
-
-    const onScroll = () => {
-      if (window.innerWidth >= 768) {
-        setMobileBottomNavHidden(false);
-        return;
-      }
-      const y = Math.max(0, window.scrollY);
-      const delta = y - bottomNavLastYRef.current;
-      bottomNavLastYRef.current = y;
-      if (y <= 16 || delta < -4) {
-        setMobileBottomNavHidden(false);
-      } else if (delta > 6 && y > 48) {
-        setMobileBottomNavHidden(true);
-      }
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-    };
-  }, [activeNav, showMobileBottomNav, mobileSearchOpen]);
+  const showBackNavControls = !showMobileBottomNav && !isReels && !isCreate && !isAdminView;
 
   // Horizontal swipe gesture on mobile to jump between bottom navigation tabs
   const swipeOrder: NavSection[] = ['home', 'reels', 'video', 'notifications', 'profile'];
@@ -757,7 +796,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       className="min-h-[100dvh] w-full bg-[var(--fb-canvas)] text-[var(--fb-ink)]"
     >
       {/* MOBILE TOP BAR — Permanently fixed at top */}
-      {!isReels && !isCreate && !isDashboard && (
+      {!isReels && !isCreate && !isAdminView && (
         <>
           <header
             className="fixed left-0 right-0 top-0 z-40 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md fb-header-shadow md:hidden"
@@ -808,22 +847,29 @@ export function Layout({ children }: { children: React.ReactNode }) {
               ) : (
                 <>
                   <div className="flex items-center gap-1.5">
+                    {showBackNavControls ? (
+                      <button
+                        type="button"
+                        onClick={goBack}
+                        aria-label="Go back"
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--fb-ink)] transition-[transform,background-color] duration-150 active:scale-95 hover:bg-[var(--fb-surface-alt)]"
+                      >
+                        <ArrowLeft className="h-[21px] w-[21px] stroke-[2.2]" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={toggleMobileMenu}
+                        aria-label="Open menu"
+                        aria-expanded={false}
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--fb-ink)] transition-[transform,background-color] duration-150 active:scale-95 hover:bg-[var(--fb-surface-alt)]"
+                      >
+                        <Menu className="h-[22px] w-[22px] stroke-[2.2]" />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={toggleMobileMenu}
-                      aria-label={activeNav === 'menu' ? 'Close menu' : 'Open menu'}
-                      aria-expanded={activeNav === 'menu'}
-                      className={`flex h-10 w-10 items-center justify-center rounded-full transition-[transform,background-color] duration-150 active:scale-95 ${
-                        activeNav === 'menu'
-                          ? 'bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]'
-                          : 'text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]'
-                      }`}
-                    >
-                      <Menu className="h-[22px] w-[22px] stroke-[2.2]" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleHomeNavClick}
+                      onClick={handleBrandLogoTap}
                       aria-label="jabutefy Home"
                       className="flex items-center transition-transform active:scale-[0.97]"
                     >
@@ -909,8 +955,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {/* DESKTOP TOP STICKY BAR — Full-width 3-zone bar */}
       <header className="fixed left-0 right-0 top-0 z-40 hidden h-14 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-4 fb-header-shadow md:block">
         <div className="flex h-full w-full items-center justify-between gap-4">
-          {/* LEFT: Sidebar Toggle + Wordmark Logo & Search Pill */}
+          {/* LEFT: Sidebar Toggle + Optional Back + Wordmark Logo & Search Pill */}
           <div className="flex w-[320px] shrink-0 items-center gap-2 lg:w-[370px] xl:w-[400px]">
+            {showBackNavControls && navHistoryCount > 0 && (
+              <button
+                type="button"
+                onClick={goBack}
+                aria-label="Go back"
+                title="Back"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#050505] transition-colors hover:bg-[#F0F2F5] active:scale-95 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setLeftNavExpanded((v) => !v)}
@@ -924,7 +981,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
             <button
               type="button"
-              onClick={handleHomeNavClick}
+              onClick={handleBrandLogoTap}
               aria-label="jabutefy Home"
               className="flex shrink-0 items-center transition-transform active:scale-95"
             >
@@ -1264,21 +1321,25 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       <span>Settings &amp; privacy</span>
                     </button>
 
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigate('admin');
-                          setAccountOpen(false);
-                        }}
-                        className="flex w-full items-center gap-3 rounded-lg p-2 text-[15px] font-semibold text-[#0866FF] hover:bg-[#F0F2F5] dark:text-[#5AA7FF] dark:hover:bg-[#3A3B3C]"
-                      >
-                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EBF5FF] dark:bg-[#263951]">
-                          <ShieldCheck className="h-5 w-5" />
-                        </span>
-                        <span>Professional dashboard</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onPointerEnter={() => warmRoute('dashboard')}
+                      onPointerDown={accountDashboardPress.onPointerDown}
+                      onPointerUp={accountDashboardPress.onPointerUp}
+                      onPointerLeave={accountDashboardPress.onPointerLeave}
+                      onPointerCancel={accountDashboardPress.onPointerCancel}
+                      onClick={() => {
+                        if (accountDashboardPress.consumeIfFired()) return;
+                        navigate('dashboard');
+                        setAccountOpen(false);
+                      }}
+                      className="flex w-full select-none items-center gap-3 rounded-lg p-2 text-[15px] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
+                    >
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
+                        <BarChart3 className="h-5 w-5" />
+                      </span>
+                      <span>Dashboard</span>
+                    </button>
 
                     <button
                       type="button"
@@ -1337,7 +1398,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           showMobileBottomNav
             ? 'pb-[calc(44px+env(safe-area-inset-bottom,0px))]'
             : 'pb-[env(safe-area-inset-bottom,0px)]'
-        } ${!isDashboard ? 'pt-[calc(44px+env(safe-area-inset-top,0px))] md:pt-[64px]' : 'pt-0'}`}
+        } ${!isAdminView ? 'pt-[calc(44px+env(safe-area-inset-top,0px))] md:pt-[64px]' : 'pt-0'}`}
       >
         {/* Left Sidebar (Desktop) — Icons-only rail by default like YouTube, toggles to text */}
         <aside
@@ -1406,21 +1467,29 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
             <button
               type="button"
-              title="Professional dashboard"
-              aria-label="Professional dashboard"
-              onClick={() => navigate('admin')}
-              className={`flex w-full items-center rounded-xl py-2.5 text-[14.5px] font-semibold transition-colors ${
+              title="Dashboard"
+              aria-label="Dashboard"
+              onPointerEnter={() => warmRoute('dashboard')}
+              onPointerDown={leftDashboardPress.onPointerDown}
+              onPointerUp={leftDashboardPress.onPointerUp}
+              onPointerLeave={leftDashboardPress.onPointerLeave}
+              onPointerCancel={leftDashboardPress.onPointerCancel}
+              onClick={() => {
+                if (leftDashboardPress.consumeIfFired()) return;
+                navigate('dashboard');
+              }}
+              className={`flex w-full select-none items-center rounded-xl py-2.5 text-[14.5px] font-semibold transition-colors ${
                 leftNavExpanded ? 'gap-3 px-2.5 text-left' : 'justify-center px-0'
               } ${
-                activeNav === 'admin'
+                activeNav === 'dashboard'
                   ? 'bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]'
                   : 'text-[#050505] hover:bg-[#E4E6EB]/70 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]'
               }`}
             >
               <span className="flex h-8 w-8 shrink-0 items-center justify-center">
-                <ShieldCheck className="h-6 w-6 text-[#0866FF]" />
+                <BarChart3 className="h-6 w-6 text-[#0866FF]" />
               </span>
-              {leftNavExpanded && <span className="truncate">Professional dashboard</span>}
+              {leftNavExpanded && <span className="truncate">Dashboard</span>}
             </button>
 
             {leftNavExpanded && (
@@ -1436,11 +1505,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
           className={`min-w-0 flex-1 ${
             activeNav === 'messages' || activeNav === 'admin'
               ? 'w-full'
-              : activeNav === 'profile'
-                ? 'mx-auto w-full max-w-[1120px]'
-                : leftNavExpanded
-                  ? 'mx-auto w-full max-w-[820px]'
-                  : 'mx-auto w-full max-w-[960px]'
+              : activeNav === 'dashboard'
+                ? 'mx-auto w-full max-w-[1040px]'
+                : activeNav === 'profile'
+                  ? 'mx-auto w-full max-w-[1120px]'
+                  : leftNavExpanded
+                    ? 'mx-auto w-full max-w-[820px]'
+                    : 'mx-auto w-full max-w-[960px]'
           }`}
         >
           <div key={viewTransitionKey} className={viewTransitionClass}>
@@ -1449,25 +1520,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </main>
 
         {/* Right Sidebar (Desktop) */}
-        {activeNav !== 'messages' && activeNav !== 'admin' && (
+        {activeNav !== 'messages' && activeNav !== 'admin' && activeNav !== 'dashboard' && (
           <aside className="hidden w-[290px] shrink-0 lg:block">
             <div className="sticky top-[70px] space-y-4">
               {/* Sponsored */}
-              {((sponsoredQuery.data?.items || []).length > 0 || isAdmin) && (
+              {(sponsoredQuery.data?.items || []).length > 0 && (
                 <div>
                   <div className="mb-2 flex items-center justify-between px-2">
                     <h2 className="text-[16px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
                       Sponsored
                     </h2>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => navigate('admin')}
-                        className="text-[13px] font-medium text-[#0866FF] hover:underline dark:text-[#5AA7FF]"
-                      >
-                        Manage
-                      </button>
-                    )}
                   </div>
                   {(sponsoredQuery.data?.items || []).length === 0 ? (
                     <p className="px-2 text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
@@ -1635,16 +1697,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION — Fades out smoothly (~2s) on scroll down; returns on scroll up */}
+      {/* MOBILE BOTTOM NAVIGATION — Permanently visible for fast one-handed tab switching */}
       {showMobileBottomNav && (
       <nav
         aria-label="Mobile navigation"
-        aria-hidden={mobileBottomNavHidden}
-        className={`fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-[var(--fb-border)]/70 bg-[var(--fb-surface)]/95 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-2px_10px_rgba(15,36,74,0.06)] backdrop-blur-md transition-[opacity,transform] duration-[2000ms] ease-in-out will-change-[opacity,transform] motion-reduce:transition-none dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)] md:hidden ${
-          mobileBottomNavHidden
-            ? 'pointer-events-none opacity-0 [transform:translate3d(0,12px,0)]'
-            : 'pointer-events-auto opacity-100 [transform:translate3d(0,0,0)]'
-        }`}
+        className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-[var(--fb-border)]/70 bg-[var(--fb-surface)]/95 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-2px_10px_rgba(15,36,74,0.06)] backdrop-blur-md dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)] md:hidden"
       >
         {[
           {
@@ -1675,7 +1732,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <button
               key={tab.id}
               type="button"
-              tabIndex={mobileBottomNavHidden ? -1 : 0}
               title={tab.label}
               aria-label={tab.label}
               onPointerEnter={() => warmRoute(tab.id)}
@@ -1684,11 +1740,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               className="relative flex h-[50px] min-h-[50px] items-center justify-center py-1 transition-transform duration-100 active:scale-90"
             >
               <span
-                className={`relative flex items-center justify-center rounded-full px-3.5 py-1.5 transition-[opacity,transform,background-color] duration-[2000ms] ease-in-out will-change-[opacity,transform] motion-reduce:transition-none ${
-                  mobileBottomNavHidden
-                    ? 'opacity-0 [transform:translate3d(0,6px,0)]'
-                    : 'opacity-100 [transform:translate3d(0,0,0)]'
-                } ${isActive ? 'bg-[var(--fb-blue-soft)]' : ''}`}
+                className={`relative flex items-center justify-center rounded-full px-3.5 py-1.5 transition-colors duration-150 ${
+                  isActive ? 'bg-[var(--fb-blue-soft)]' : ''
+                }`}
               >
                 <Icon
                   className={`h-[26px] w-[26px] ${
@@ -1709,7 +1763,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         <button
           type="button"
-          tabIndex={mobileBottomNavHidden ? -1 : 0}
           title="Profile"
           aria-label="Profile"
           onPointerEnter={() => warmRoute('profile')}
@@ -1720,11 +1773,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
           className="relative flex h-[50px] min-h-[50px] items-center justify-center py-1 transition-transform duration-100 active:scale-90"
         >
           <span
-            className={`flex items-center justify-center rounded-full px-3 py-1 transition-[opacity,transform,background-color] duration-[2000ms] ease-in-out will-change-[opacity,transform] motion-reduce:transition-none ${
-              mobileBottomNavHidden
-                ? 'opacity-0 [transform:translate3d(0,6px,0)]'
-                : 'opacity-100 [transform:translate3d(0,0,0)]'
-            } ${activeNav === 'profile' ? 'bg-[var(--fb-blue-soft)]' : ''}`}
+            className={`flex items-center justify-center rounded-full px-3 py-1 transition-colors duration-150 ${
+              activeNav === 'profile' ? 'bg-[var(--fb-blue-soft)]' : ''
+            }`}
           >
             <span
               className={`rounded-full ${

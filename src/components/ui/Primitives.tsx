@@ -335,6 +335,7 @@ export function SmoothImage({
   alt,
   className = '',
   wrapperClassName = '',
+  wrapperStyle,
   loading = 'lazy',
   draggable = false,
   onDimensions,
@@ -343,6 +344,7 @@ export function SmoothImage({
   alt: string;
   className?: string;
   wrapperClassName?: string;
+  wrapperStyle?: React.CSSProperties;
   loading?: 'lazy' | 'eager';
   draggable?: boolean;
   onDimensions?: (width: number, height: number) => void;
@@ -366,6 +368,7 @@ export function SmoothImage({
       <div
         role="img"
         aria-label={alt}
+        style={wrapperStyle}
         className={`flex min-h-[220px] w-full items-center justify-center bg-[#E9ECEF] text-[13px] font-medium text-[#65676B] dark:bg-[#2F3032] dark:text-[#B0B3B8] ${wrapperClassName}`}
       >
         Image unavailable
@@ -374,7 +377,10 @@ export function SmoothImage({
   }
 
   return (
-    <div className={`relative w-full overflow-hidden bg-[#E9ECEF] dark:bg-[#2C2D2F] ${wrapperClassName}`}>
+    <div
+      style={wrapperStyle}
+      className={`relative w-full overflow-hidden bg-[#E9ECEF] dark:bg-[#2C2D2F] ${wrapperClassName}`}
+    >
       {!loaded && (
         <div
           aria-hidden="true"

@@ -205,44 +205,90 @@ export function FeedMediaCarousel({
     }
   };
 
+  const [singleVideoRatio, setSingleVideoRatio] = useState<number | null>(() => {
+    const first = media[0];
+    if (first && first.mediaType === 'video' && first.width && first.height) {
+      return first.width / first.height;
+    }
+    return null;
+  });
+
   if (count === 1) {
     const item = media[0];
     if (item.mediaType === 'video') {
+      const resolvedVideoRatio =
+        item.width && item.height
+          ? item.width / item.height
+          : singleVideoRatio;
+      const frameStyle: React.CSSProperties | undefined =
+        resolvedVideoRatio && Number.isFinite(resolvedVideoRatio) && resolvedVideoRatio > 0
+          ? {
+              aspectRatio: String(resolvedVideoRatio),
+              width:
+                resolvedVideoRatio < 1.1
+                  ? `min(100%, calc(min(540px, 70dvh) * ${resolvedVideoRatio}))`
+                  : '100%',
+            }
+          : undefined;
+
       return (
-        <div className="mt-2.5 w-full overflow-hidden rounded-2xl bg-black">
-          <AutoPlayVideo
-            src={item.url}
-            poster={item.thumbnailUrl || undefined}
-            accent="blue"
-            videoStateRef={videoStateRef}
-            onRealView={onVideoRealView}
-            onClickVideo={onOpenVideo ? () => onOpenVideo(item) : undefined}
-            className="max-h-[560px] w-full"
-            videoClassName="max-h-[560px] w-full object-cover"
-          />
+        <div className="flex w-full justify-center">
+          <div
+            style={frameStyle}
+            className="w-full overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 bg-black"
+          >
+            <AutoPlayVideo
+              src={item.url}
+              poster={item.thumbnailUrl || undefined}
+              accent="blue"
+              videoStateRef={videoStateRef}
+              onRealView={onVideoRealView}
+              onClickVideo={onOpenVideo ? () => onOpenVideo(item) : undefined}
+              onMetadataRatio={(ratio) => {
+                if (!Number.isFinite(ratio) || ratio <= 0) return;
+                setSingleVideoRatio((prev) =>
+                  prev && Math.abs(prev - ratio) < 0.01 ? prev : ratio
+                );
+              }}
+              className={frameStyle ? 'h-full w-full' : 'max-h-[540px] w-full'}
+              videoClassName={
+                frameStyle
+                  ? 'h-full w-full object-cover'
+                  : 'max-h-[540px] w-full object-contain'
+              }
+            />
+          </div>
         </div>
       );
     }
 
     const knownWidth = item.width && item.width > 0 ? item.width : singleDimensions?.width;
     const knownHeight = item.height && item.height > 0 ? item.height : singleDimensions?.height;
-    const aspectRatio = knownWidth && knownHeight ? knownWidth / knownHeight : null;
-    const isWideLandscape = aspectRatio !== null && aspectRatio >= 1.55;
+    const naturalRatio = knownWidth && knownHeight ? knownWidth / knownHeight : null;
+    const clampedPhotoRatio =
+      naturalRatio !== null && Number.isFinite(naturalRatio) && naturalRatio > 0
+        ? Math.max(0.8, Math.min(2.4, naturalRatio))
+        : null;
 
     return (
       <div
-        className="relative mt-2.5 cursor-pointer touch-manipulation overflow-hidden select-none"
+        className="relative w-full cursor-pointer touch-manipulation overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 select-none"
         onClick={(e) => handleMediaClick(e, () => onOpenLightbox(0))}
       >
         <SmoothImage
           src={item.url}
           alt={item.caption || 'Post photo'}
           onDimensions={handleSingleDimensions}
-          wrapperClassName={isWideLandscape ? 'aspect-video max-h-[380px] sm:max-h-[420px]' : 'bg-black/5 dark:bg-black'}
+          wrapperStyle={
+            clampedPhotoRatio !== null
+              ? { aspectRatio: String(clampedPhotoRatio) }
+              : undefined
+          }
+          wrapperClassName="bg-transparent dark:bg-transparent"
           className={
-            isWideLandscape
+            clampedPhotoRatio !== null
               ? 'h-full w-full object-cover'
-              : 'max-h-[360px] sm:max-h-[400px] w-full object-contain'
+              : 'block w-full max-h-[680px] object-cover'
           }
         />
         <DoubleTapHeartOverlay bursts={bursts} />
@@ -254,7 +300,7 @@ export function FeedMediaCarousel({
   return (
     <div
       data-no-swipe="true"
-      className="group relative mt-2.5 overflow-hidden rounded-2xl bg-black select-none"
+      className="group relative overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 bg-black select-none"
       onMouseDown={(e) => {
         if (e.button !== 0) return;
         mouseStartRef.current = { x: e.clientX, y: e.clientY };

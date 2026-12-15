@@ -1,10 +1,26 @@
 import { useAppStore } from '../store/useAppStore';
 
+function sanitizeUserErrorMessage(raw: string): string {
+  if (!raw) return 'Something went wrong. Please try again.';
+  if (
+    /\b(supabase|postgres|postgresql|drizzle|cloudflare|r2|database_url|postgres_url|backend)\b/i.test(
+      raw
+    )
+  ) {
+    return 'Service is temporarily unavailable. Please try again in a moment.';
+  }
+  return raw;
+}
+
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
-    super(message);
+  code?: string;
+  data?: any;
+  constructor(message: string, status: number, code?: string, data?: any) {
+    super(sanitizeUserErrorMessage(message));
     this.status = status;
+    this.code = code;
+    this.data = data;
   }
 }
 
@@ -97,7 +113,12 @@ export async function apiFetch<T = unknown>(
         store.openAuthModal('Sign in to continue');
       }
     }
-    throw new ApiError(parsed?.error || `Request failed (${res.status})`, res.status);
+    throw new ApiError(
+      parsed?.error || `Request failed (${res.status})`,
+      res.status,
+      parsed?.code,
+      parsed
+    );
   }
   return parsed as T;
 }
@@ -156,7 +177,7 @@ export async function uploadMediaWithProgress(
           if (xhr.status >= 200 && xhr.status < 300) {
             resolve();
           } else {
-            reject(new Error(`Direct R2 upload failed (${xhr.status})`));
+            reject(new Error(`Media upload failed (${xhr.status})`));
           }
         };
         xhr.ontimeout = () => {
@@ -165,7 +186,7 @@ export async function uploadMediaWithProgress(
         };
         xhr.onerror = () => {
           cleanup();
-          reject(new Error('Network error during direct storage upload (check R2 CORS)'));
+          reject(new Error('Network error while uploading media. Please try again.'));
         };
         xhr.send(file);
       });

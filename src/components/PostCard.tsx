@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  ArrowUpRight,
   Bookmark,
   Check,
   Copy,
   ExternalLink,
   EyeOff,
+  Flame,
   Flag,
   Globe,
   Lock,
@@ -21,6 +23,16 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import {
+  patchAuthorFollowInCaches,
+  patchCommentReactionInCache,
+  patchPostInCaches,
+  prependPublicPostToFeeds,
+  removeCommentFromCache,
+  removePostFromCaches,
+  updateCommentInCache,
+  upsertCommentInCache,
+} from '../lib/realtimeCache';
 import { useAppStore } from '../store/useAppStore';
 import {
   AnimatedHeartIcon,
@@ -192,14 +204,17 @@ export function PostCard({
   initialDetailOpen = false,
   modalOnly = false,
   onDetailClose,
+  trendingRank,
 }: {
   post: PostItem;
   initialDetailOpen?: boolean;
   modalOnly?: boolean;
   onDetailClose?: () => void;
+  trendingRank?: number;
 }) {
   const user = useAppStore((s) => s.user);
   const navigate = useAppStore((s) => s.navigate);
+  const openPostInspector = useAppStore((s) => s.openPostInspector);
   const openAuthModal = useAppStore((s) => s.openAuthModal);
   const pushToast = useAppStore((s) => s.pushToast);
   const queryClient = useQueryClient();
@@ -261,6 +276,22 @@ export function PostCard({
   const [localViews, setLocalViews] = useState(post.viewCount ?? 0);
 
   React.useEffect(() => {
+    setLocalReaction(post.myReaction);
+  }, [post.myReaction]);
+
+  React.useEffect(() => {
+    setLocalTotal(post.totalReactions);
+  }, [post.totalReactions]);
+
+  React.useEffect(() => {
+    setLocalCounts(post.reactionCounts);
+  }, [post.reactionCounts]);
+
+  React.useEffect(() => {
+    setLocalSaved(post.isSaved);
+  }, [post.isSaved]);
+
+  React.useEffect(() => {
     setLocalViews(post.viewCount ?? 0);
   }, [post.viewCount]);
 
@@ -272,16 +303,10 @@ export function PostCard({
     apiFetch<{ viewCount: number }>(`/api/posts/${post.id}/view`, { method: 'POST' })
       .then((res) => {
         setLocalViews(res.viewCount);
-        queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
-          if (!old || !Array.isArray(old.posts)) return old;
-          return {
-            ...old,
-            posts: old.posts.map((p: any) =>
-              p.id === post.id ? { ...p, viewCount: res.viewCount } : p
-            ),
-          };
-        });
-        queryClient.invalidateQueries({ queryKey: ['video-recommendations'] });
+        patchPostInCaches(queryClient, post.id, (p) => ({
+          ...p,
+          viewCount: res.viewCount,
+        }));
       })
       .catch(() => {
         viewedPostIdsInSession.delete(post.id);
@@ -327,14 +352,20 @@ export function PostCard({
             ? 'friends'
             : 'outgoing';
       setLocalFollowStatus(next);
+      patchAuthorFollowInCaches(queryClient, post.authorId, next);
       return { prev };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) setLocalFollowStatus(ctx.prev);
+      if (ctx?.prev) {
+        setLocalFollowStatus(ctx.prev);
+        patchAuthorFollowInCaches(queryClient, post.authorId, ctx.prev);
+      }
     },
     onSuccess: (res) => {
-      if (res?.status) setLocalFollowStatus(res.status);
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      if (res?.status) {
+        setLocalFollowStatus(res.status);
+        patchAuthorFollowInCaches(queryClient, post.authorId, res.status);
+      }
       queryClient.invalidateQueries({ queryKey: ['friends'] });
       queryClient.invalidateQueries({ queryKey: ['friend-suggestions'] });
       queryClient.invalidateQueries({ queryKey: ['profile', post.author.username] });
@@ -374,6 +405,12 @@ export function PostCard({
       setLocalTotal(nextTotal);
       setLocalCounts(nextCounts);
       setPickerOpen(false);
+      patchPostInCaches(queryClient, post.id, (p) => ({
+        ...p,
+        myReaction: nextReaction,
+        totalReactions: nextTotal,
+        reactionCounts: nextCounts,
+      }));
       return { prevReaction, prevTotal, prevCounts };
     },
     onError: (_err, _vars, ctx) => {
@@ -381,6 +418,12 @@ export function PostCard({
         setLocalReaction(ctx.prevReaction);
         setLocalTotal(ctx.prevTotal);
         setLocalCounts(ctx.prevCounts);
+        patchPostInCaches(queryClient, post.id, (p) => ({
+          ...p,
+          myReaction: ctx.prevReaction,
+          totalReactions: ctx.prevTotal,
+          reactionCounts: ctx.prevCounts,
+        }));
       }
     },
     onSuccess: (data) => {
@@ -388,20 +431,39 @@ export function PostCard({
       setLocalCounts(data.reactionCounts);
       setLocalTotal(data.totalReactions);
       setPickerOpen(false);
+      patchPostInCaches(queryClient, post.id, (p) => ({
+        ...p,
+        myReaction: data.myReaction,
+        totalReactions: data.totalReactions,
+        reactionCounts: data.reactionCounts,
+      }));
     },
   });
 
   const saveMutation = useMutation({
     mutationFn: () => apiFetch<{ isSaved: boolean }>(`/api/posts/${post.id}/save`, { method: 'POST' }),
+    onMutate: () => {
+      const prev = localSaved;
+      const next = !prev;
+      setLocalSaved(next);
+      patchPostInCaches(queryClient, post.id, (p) => ({ ...p, isSaved: next }));
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx) {
+        setLocalSaved(ctx.prev);
+        patchPostInCaches(queryClient, post.id, (p) => ({ ...p, isSaved: ctx.prev }));
+      }
+    },
     onSuccess: (d) => {
       setLocalSaved(d.isSaved);
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      patchPostInCaches(queryClient, post.id, (p) => ({ ...p, isSaved: d.isSaved }));
     },
   });
 
   const hideMutation = useMutation({
     mutationFn: () => apiFetch(`/api/posts/${post.id}/hide`, { method: 'POST' }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['feed'] }),
+    onSuccess: () => removePostFromCaches(queryClient, post.id),
   });
 
   const editPostMutation = useMutation({
@@ -412,7 +474,11 @@ export function PostCard({
       }),
     onSuccess: () => {
       setEditPostOpen(false);
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      patchPostInCaches(queryClient, post.id, (p) => ({
+        ...p,
+        content: editContent,
+        audience: editAudience,
+      }));
     },
   });
 
@@ -420,13 +486,13 @@ export function PostCard({
     mutationFn: () => apiFetch(`/api/posts/${post.id}`, { method: 'DELETE' }),
     onSuccess: () => {
       closeDetail();
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      removePostFromCaches(queryClient, post.id);
     },
   });
 
   const shareMutation = useMutation({
     mutationFn: () =>
-      apiFetch('/api/posts', {
+      apiFetch<{ post?: PostItem }>('/api/posts', {
         method: 'POST',
         body: JSON.stringify({
           content: shareText,
@@ -434,10 +500,12 @@ export function PostCard({
           audience: 'public',
         }),
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       setShareOpen(false);
       setShareText('');
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      if (res?.post) {
+        prependPublicPostToFeeds(queryClient, res.post);
+      }
       pushToast({
         title: 'Reposted to your feed',
         body: 'Your quote repost is now live.',
@@ -448,7 +516,7 @@ export function PostCard({
 
   const repostMutation = useMutation({
     mutationFn: () =>
-      apiFetch('/api/posts', {
+      apiFetch<{ post?: PostItem }>('/api/posts', {
         method: 'POST',
         body: JSON.stringify({
           content: '',
@@ -456,8 +524,10 @@ export function PostCard({
           audience: 'public',
         }),
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+    onSuccess: (res) => {
+      if (res?.post) {
+        prependPublicPostToFeeds(queryClient, res.post);
+      }
       pushToast({
         title: 'Reposted',
         body: `Shared ${post.author.fullName}'s post to your feed.`,
@@ -506,7 +576,7 @@ export function PostCard({
       parentId: number | null;
       media?: CommentMediaPayload;
     }) =>
-      apiFetch(`/api/posts/${post.id}/comments`, {
+      apiFetch<{ comment: ThreadComment }>(`/api/posts/${post.id}/comments`, {
         method: 'POST',
         body: JSON.stringify({
           content,
@@ -514,16 +584,39 @@ export function PostCard({
           ...(media ? { mediaUrl: media.mediaUrl, mediaType: media.mediaType } : {}),
         }),
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['comments', post.id] });
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+    onSuccess: (res) => {
+      if (res?.comment) {
+        const existing = queryClient.getQueryData<{ comments?: ThreadComment[] }>([
+          'comments',
+          post.id,
+        ])?.comments;
+        const alreadyPresent = Boolean(existing?.some((c) => c.id === res.comment.id));
+        upsertCommentInCache(queryClient, post.id, res.comment);
+        if (!alreadyPresent) {
+          patchPostInCaches(queryClient, post.id, (p) => ({
+            ...p,
+            commentCount: p.commentCount + 1,
+          }));
+        }
+      }
     },
   });
 
   const reactCommentMutation = useMutation({
     mutationFn: (commentId: number) =>
-      apiFetch(`/api/comments/${commentId}/react`, { method: 'POST' }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['comments', post.id] }),
+      apiFetch<{ reactionCount: number; myReaction: boolean }>(
+        `/api/comments/${commentId}/react`,
+        { method: 'POST' }
+      ),
+    onSuccess: (data, commentId) => {
+      patchCommentReactionInCache(
+        queryClient,
+        post.id,
+        commentId,
+        data.reactionCount,
+        data.myReaction
+      );
+    },
   });
 
   const updateCommentMutation = useMutation({
@@ -532,16 +625,26 @@ export function PostCard({
         method: 'PATCH',
         body: JSON.stringify({ content }),
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['comments', post.id] });
+    onSuccess: (_data, vars) => {
+      updateCommentInCache(queryClient, post.id, vars.id, vars.content);
     },
   });
 
   const deleteCommentMutation = useMutation({
     mutationFn: (id: number) => apiFetch(`/api/comments/${id}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['comments', post.id] });
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
+    onSuccess: (_data, id) => {
+      const existing = queryClient.getQueryData<{ comments?: ThreadComment[] }>([
+        'comments',
+        post.id,
+      ])?.comments;
+      const wasPresent = Boolean(existing?.some((c) => c.id === id));
+      removeCommentFromCache(queryClient, post.id, id);
+      if (wasPresent) {
+        patchPostInCaches(queryClient, post.id, (p) => ({
+          ...p,
+          commentCount: Math.max(0, p.commentCount - 1),
+        }));
+      }
     },
   });
 
@@ -587,6 +690,45 @@ export function PostCard({
 
   const feedCardBody = modalOnly ? null : (
     <>
+      {typeof trendingRank === 'number' && (
+        <div className="flex items-center justify-between border-b border-[var(--fb-border)]/50 px-3 py-1.5 sm:px-3.5">
+          <div className="flex items-center gap-1.5">
+            <Flame
+              className={`h-3.5 w-3.5 shrink-0 ${
+                trendingRank === 1
+                  ? 'fill-[#FF5A1F] text-[#FF5A1F]'
+                  : trendingRank === 2
+                    ? 'fill-[#F59E0B] text-[#F59E0B]'
+                    : trendingRank === 3
+                      ? 'text-[var(--fb-blue)]'
+                      : 'text-[var(--fb-ink-muted)]'
+              }`}
+              aria-hidden="true"
+            />
+            <span
+              className={`text-[12px] font-bold font-mono-tabular ${
+                trendingRank <= 3
+                  ? 'text-[var(--fb-ink)]'
+                  : 'text-[var(--fb-ink-muted)]'
+              }`}
+            >
+              #{trendingRank}
+            </span>
+            <span className="text-[12px] font-medium text-[var(--fb-ink-muted)]">
+              {trendingRank <= 3 ? 'Hot right now' : 'Trending'}
+            </span>
+          </div>
+          <span className="text-[11.5px] font-medium text-[var(--fb-ink-muted)] font-mono-tabular">
+            {formatCompactCount(
+              Math.max(localTotal + post.commentCount, post.viewCount ?? 0)
+            )}{' '}
+            {post.viewCount && post.viewCount > localTotal + post.commentCount
+              ? 'views'
+              : 'activity'}
+          </span>
+        </div>
+      )}
+
       {isInstantRepost && (
         <div className="flex items-center gap-1.5 px-3 pt-2 text-[12px] font-semibold text-[var(--fb-ink-muted)] sm:px-3.5">
           <Repeat2 className="h-3.5 w-3.5 shrink-0" />
@@ -597,7 +739,7 @@ export function PostCard({
       {/* Header Row */}
       <div
         className={`flex items-center justify-between gap-2 px-3 sm:px-3.5 ${
-          isInstantRepost ? 'pt-1.5' : 'pt-2.5 sm:pt-3'
+          isInstantRepost || typeof trendingRank === 'number' ? 'pt-2' : 'pt-2.5 sm:pt-3'
         }`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -870,7 +1012,7 @@ export function PostCard({
 
       {/* X.com-style inset rounded Media */}
       {post.media.length > 0 && (
-        <div className="mx-3 mt-2 overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 sm:mx-3.5 [&>div]:mt-0">
+        <div className="mx-3 mt-2 sm:mx-3.5">
           <FeedMediaCarousel
             media={post.media}
             videoStateRef={feedVideoStateRef}
@@ -896,31 +1038,53 @@ export function PostCard({
         </div>
       )}
 
-      {/* Shared Post Embed */}
+      {/* Shared Post Embed — clickable like X.com quote posts to inspect original post */}
       {post.sharedPost && (
-        <div className="mx-3 mt-2 rounded-xl border border-[#CED0D4] p-3 dark:border-[#3E4042] sm:mx-3.5">
-          <div className="flex items-center gap-1.5 text-[13.5px]">
-            <Avatar
-              src={post.sharedPost.author.avatarUrl}
-              name={post.sharedPost.author.fullName}
-              size="xs"
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Open original post by ${post.sharedPost.author.fullName}`}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest('a, button')) return;
+            openPostInspector(post.sharedPost!.id);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openPostInspector(post.sharedPost!.id);
+            }
+          }}
+          className="group/repost mx-3 mt-2 cursor-pointer rounded-xl border border-[#CED0D4] p-3 transition-colors hover:bg-[var(--fb-surface-alt)]/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] dark:border-[#3E4042] sm:mx-3.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
+              <Avatar
+                src={post.sharedPost.author.avatarUrl}
+                name={post.sharedPost.author.fullName}
+                size="xs"
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate('profile', { username: post.sharedPost!.author.username });
+                }}
+                className="min-w-[44px] flex-[0_1_auto] truncate text-[14px] font-bold text-[var(--fb-ink)] hover:underline"
+              >
+                {post.sharedPost.author.fullName}
+              </button>
+              <span className="font-display-script min-w-[36px] flex-[0_9999_auto] truncate text-[13.5px] leading-tight text-[var(--fb-ink-muted)]">
+                @{post.sharedPost.author.username}
+              </span>
+              <span className="shrink-0 text-[var(--fb-ink-muted)]">·</span>
+              <span className="shrink-0 text-[12.5px] text-[var(--fb-ink-muted)]">
+                {formatRelativeTime(post.sharedPost.createdAt)}
+              </span>
+            </div>
+            <ArrowUpRight
+              aria-hidden="true"
+              className="h-3.5 w-3.5 shrink-0 text-[var(--fb-ink-muted)] opacity-65 transition-transform group-hover/repost:translate-x-0.5 group-hover/repost:-translate-y-0.5 group-hover/repost:text-[var(--fb-blue)] group-hover/repost:opacity-100"
             />
-            <button
-              type="button"
-              onClick={() =>
-                navigate('profile', { username: post.sharedPost!.author.username })
-              }
-              className="min-w-[44px] flex-[0_1_auto] truncate text-[14px] font-bold text-[var(--fb-ink)] hover:underline"
-            >
-              {post.sharedPost.author.fullName}
-            </button>
-            <span className="font-display-script min-w-[36px] flex-[0_9999_auto] truncate text-[13.5px] leading-tight text-[var(--fb-ink-muted)]">
-              @{post.sharedPost.author.username}
-            </span>
-            <span className="shrink-0 text-[var(--fb-ink-muted)]">·</span>
-            <span className="shrink-0 text-[12.5px] text-[var(--fb-ink-muted)]">
-              {formatRelativeTime(post.sharedPost.createdAt)}
-            </span>
           </div>
           {post.sharedPost.content && (
             <p className="mt-1 font-sans text-[14.5px] font-normal leading-[1.45] tracking-normal text-[var(--fb-ink)]">
@@ -929,7 +1093,10 @@ export function PostCard({
           )}
           {post.sharedPost.media[0] &&
             (post.sharedPost.media[0].mediaType === 'video' ? (
-              <div className="mt-2 overflow-hidden rounded-2xl bg-black">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="mt-2 overflow-hidden rounded-2xl bg-black"
+              >
                 <AutoPlayVideo
                   src={post.sharedPost.media[0].url}
                   poster={post.sharedPost.media[0].thumbnailUrl || undefined}
@@ -1166,8 +1333,8 @@ export function PostCard({
             {/* Compact Reframed Post/Video Stage above Comments (always smaller than comments area) */}
             <div className="shrink-0 border-b-[4px] border-[#F0F2F5] bg-white dark:border-[#18191A] dark:bg-[#242526]">
               {post.media[0] && (
-                <div className="w-full bg-black">
-                  {post.media[0].mediaType === 'video' ? (
+                post.media[0].mediaType === 'video' ? (
+                  <div className="w-full bg-black">
                     <ReframedPostVideo
                       src={post.media[0].url}
                       poster={post.media[0].thumbnailUrl || undefined}
@@ -1175,15 +1342,17 @@ export function PostCard({
                       initialPaused={feedVideoStateRef.current.paused}
                       initialMuted={feedVideoStateRef.current.muted}
                     />
-                  ) : (
+                  </div>
+                ) : (
+                  <div className="flex w-full justify-center px-3 pt-2.5">
                     <img
                       src={post.media[0].url}
                       alt={post.media[0].caption || 'Post photo'}
                       referrerPolicy="no-referrer"
-                      className="h-[26dvh] w-full object-cover sm:h-[28dvh]"
+                      className="max-h-[34dvh] w-auto max-w-full rounded-2xl border border-[var(--fb-border)]/70 object-contain"
                     />
-                  )}
-                </div>
+                  </div>
+                )
               )}
 
               {post.content && (

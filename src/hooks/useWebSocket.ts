@@ -3,6 +3,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../store/useAppStore';
 import { resolveNotificationRoute } from '../lib/notificationRoute';
 import { getOrCreateSupabaseClient } from '../lib/supabase';
+import {
+  patchCommentReactionInCache,
+  patchPostInCaches,
+  prependPublicPostToFeeds,
+  removeCommentFromCache,
+  removePostFromCaches,
+  updateCommentInCache,
+  upsertCommentInCache,
+} from '../lib/realtimeCache';
 
 type WsMessage = {
   event: string;
@@ -20,11 +29,6 @@ export function useWebSocket(
   onTypingRef.current = onTyping;
 
   useEffect(() => {
-    if (!token) {
-      setWsConnected(false);
-      return;
-    }
-
     let stopped = false;
     let retryMs = 1000;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -38,8 +42,9 @@ export function useWebSocket(
     const handleMessage = (msg: WsMessage) => {
       const state = useAppStore.getState();
       const me = state.user;
+      const isAuthed = Boolean(state.token && me);
 
-          if (msg.event === 'message:new') {
+          if (msg.event === 'message:new' && isAuthed) {
             queryClient.invalidateQueries({ queryKey: ['conversations'] });
             queryClient.invalidateQueries({ queryKey: ['notifications'] });
             if (msg.data?.conversationId) {
@@ -61,7 +66,7 @@ export function useWebSocket(
                 navOpts: { conversationId: msg.data?.conversationId },
               });
             }
-          } else if (msg.event === 'message:reaction') {
+          } else if (msg.event === 'message:reaction' && isAuthed) {
             if (msg.data?.conversationId) {
               queryClient.invalidateQueries({
                 queryKey: ['messages', msg.data.conversationId],
@@ -82,14 +87,14 @@ export function useWebSocket(
                 navOpts: { conversationId: msg.data?.conversationId },
               });
             }
-          } else if (msg.event === 'message:read') {
+          } else if (msg.event === 'message:read' && isAuthed) {
             if (msg.data?.conversationId) {
               queryClient.invalidateQueries({
                 queryKey: ['messages', msg.data.conversationId],
               });
             }
             queryClient.invalidateQueries({ queryKey: ['conversations'] });
-          } else if (msg.event === 'notification:new') {
+          } else if (msg.event === 'notification:new' && isAuthed) {
             queryClient.invalidateQueries({ queryKey: ['notifications'] });
             const n = msg.data;
             if (n && n.type !== 'message') {
@@ -114,66 +119,102 @@ export function useWebSocket(
             }
           } else if (msg.event === 'post:view' && msg.data?.postId && typeof msg.data?.viewCount === 'number') {
             const { postId, viewCount } = msg.data as { postId: number; viewCount: number };
-            queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
-              if (!old || !Array.isArray(old.posts)) return old;
-              return {
-                ...old,
-                posts: old.posts.map((p: any) => (p.id === postId ? { ...p, viewCount } : p)),
-              };
-            });
-            queryClient.setQueriesData({ queryKey: ['video-recommendations'] }, (old: any) => {
-              if (!old || !Array.isArray(old.pages)) return old;
-              return {
-                ...old,
-                pages: old.pages.map((page: any) =>
-                  Array.isArray(page.videos)
-                    ? {
-                        ...page,
-                        videos: page.videos.map((v: any) =>
-                          v.id === postId ? { ...v, viewCount } : v
-                        ),
-                      }
-                    : page
-                ),
-              };
-            });
+            patchPostInCaches(queryClient, Number(postId), (p) => ({ ...p, viewCount }));
+          } else if (msg.event === 'post:reaction' && msg.data?.postId) {
+            const { postId, actorId, myReaction, reactionCounts, totalReactions } = msg.data as {
+              postId: number;
+              actorId?: number;
+              myReaction: string | null;
+              reactionCounts: Record<string, number>;
+              totalReactions: number;
+            };
+            patchPostInCaches(queryClient, Number(postId), (p) => ({
+              ...p,
+              reactionCounts: reactionCounts ?? p.reactionCounts,
+              totalReactions: typeof totalReactions === 'number' ? totalReactions : p.totalReactions,
+              ...(me && actorId === me.id ? { myReaction: myReaction ?? null } : {}),
+            }));
+          } else if (msg.event === 'post:comment_count' && msg.data?.postId && typeof msg.data?.commentCount === 'number') {
+            const { postId, commentCount } = msg.data as { postId: number; commentCount: number };
+            patchPostInCaches(queryClient, Number(postId), (p) => ({ ...p, commentCount }));
+          } else if (msg.event === 'post:created' && msg.data?.post) {
+            prependPublicPostToFeeds(queryClient, msg.data.post);
+          } else if (msg.event === 'post:updated' && msg.data?.postId) {
+            const { postId, content, audience, location } = msg.data as {
+              postId: number;
+              content?: string;
+              audience?: string;
+              location?: string;
+            };
+            patchPostInCaches(queryClient, Number(postId), (p) => ({
+              ...p,
+              ...(typeof content === 'string' ? { content } : {}),
+              ...(typeof audience === 'string' ? { audience } : {}),
+              ...(typeof location === 'string' ? { location } : {}),
+            }));
           } else if (msg.event === 'post:deleted' || msg.event === 'post:moderated') {
-            const removedIds = new Set<number>(
-              Array.isArray(msg.data?.ids)
-                ? msg.data.ids
-                : msg.data?.postId &&
-                    (!msg.data?.moderationStatus ||
-                      msg.data.moderationStatus === 'hidden' ||
-                      msg.data.moderationStatus === 'removed')
-                  ? [Number(msg.data.postId)]
-                  : []
-            );
-            if (removedIds.size > 0) {
-              queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
-                if (!old || !Array.isArray(old.posts)) return old;
-                return { ...old, posts: old.posts.filter((p: any) => !removedIds.has(p.id)) };
-              });
-              queryClient.setQueriesData({ queryKey: ['video-recommendations'] }, (old: any) => {
-                if (!old || !Array.isArray(old.pages)) return old;
-                return {
-                  ...old,
-                  pages: old.pages.map((page: any) =>
-                    Array.isArray(page.videos)
-                      ? { ...page, videos: page.videos.filter((v: any) => !removedIds.has(v.id)) }
-                      : page
-                  ),
-                };
-              });
+            const removedIds: number[] = Array.isArray(msg.data?.ids)
+              ? msg.data.ids.map(Number).filter(Boolean)
+              : msg.data?.postId &&
+                  (!msg.data?.moderationStatus ||
+                    msg.data.moderationStatus === 'hidden' ||
+                    msg.data.moderationStatus === 'removed')
+                ? [Number(msg.data.postId)]
+                : [];
+            if (removedIds.length > 0) {
+              removePostFromCaches(queryClient, removedIds);
             }
-            queryClient.invalidateQueries({ queryKey: ['feed'] });
-            queryClient.invalidateQueries({ queryKey: ['posts'] });
-            queryClient.invalidateQueries({ queryKey: ['video-recommendations'] });
+          } else if (msg.event === 'comment:created' && msg.data?.postId) {
+            const postId = Number(msg.data.postId);
+            if (msg.data.comment) {
+              upsertCommentInCache(queryClient, postId, msg.data.comment);
+            }
+            if (typeof msg.data.commentCount === 'number') {
+              patchPostInCaches(queryClient, postId, (p) => ({
+                ...p,
+                commentCount: msg.data.commentCount,
+              }));
+            }
+          } else if (msg.event === 'comment:updated' && msg.data?.postId && msg.data?.commentId) {
+            updateCommentInCache(
+              queryClient,
+              Number(msg.data.postId),
+              Number(msg.data.commentId),
+              String(msg.data.content || '')
+            );
           } else if (msg.event === 'comment:deleted') {
-            queryClient.invalidateQueries({ queryKey: ['comments'] });
-            queryClient.invalidateQueries({ queryKey: ['feed'] });
+            if (msg.data?.postId && msg.data?.commentId) {
+              removeCommentFromCache(
+                queryClient,
+                Number(msg.data.postId),
+                Number(msg.data.commentId)
+              );
+            }
+            if (msg.data?.postId && typeof msg.data?.commentCount === 'number') {
+              patchPostInCaches(queryClient, Number(msg.data.postId), (p) => ({
+                ...p,
+                commentCount: msg.data.commentCount,
+              }));
+            }
+          } else if (msg.event === 'comment:reaction' && msg.data?.commentId) {
+            const { postId, commentId, actorId, reactionCount, myReaction } = msg.data as {
+              postId?: number;
+              commentId: number;
+              actorId?: number;
+              reactionCount: number;
+              myReaction?: boolean;
+            };
+            patchCommentReactionInCache(
+              queryClient,
+              typeof postId === 'number' ? postId : undefined,
+              Number(commentId),
+              reactionCount,
+              me && actorId === me.id ? Boolean(myReaction) : undefined
+            );
           } else if (msg.event === 'media:deleted') {
-            queryClient.invalidateQueries({ queryKey: ['feed'] });
-            queryClient.invalidateQueries({ queryKey: ['video-recommendations'] });
+            if (msg.data?.postId) {
+              removePostFromCaches(queryClient, Number(msg.data.postId));
+            }
           } else if (msg.event === 'sponsored:updated') {
             queryClient.invalidateQueries({ queryKey: ['sponsored'] });
           } else if (msg.event === 'settings:updated') {
@@ -182,7 +223,7 @@ export function useWebSocket(
             queryClient.invalidateQueries({ queryKey: ['groups'] });
             queryClient.invalidateQueries({ queryKey: ['pages'] });
             queryClient.invalidateQueries({ queryKey: ['marketplace'] });
-          } else if (msg.event === 'account:status_changed') {
+          } else if (msg.event === 'account:status_changed' && isAuthed) {
             const nextStatus = msg.data?.status;
             if (nextStatus === 'suspended' || nextStatus === 'deleted') {
               state.signOutState();
@@ -192,7 +233,7 @@ export function useWebSocket(
                   : 'Your account was removed by an administrator.'
               );
             }
-          } else if (msg.event === 'account:permissions_updated') {
+          } else if (msg.event === 'account:permissions_updated' && isAuthed) {
             fetch('/api/auth/me', {
               headers: { Authorization: `Bearer ${token}` },
             })
@@ -204,9 +245,9 @@ export function useWebSocket(
                 }
               })
               .catch(() => {});
-          } else if (msg.event === 'typing' && onTypingRef.current) {
+          } else if (msg.event === 'typing' && isAuthed && onTypingRef.current) {
             onTypingRef.current(msg.data);
-          } else if (msg.event.startsWith('admin:')) {
+          } else if (msg.event.startsWith('admin:') && isAuthed) {
             queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] });
             if (msg.event === 'admin:content_created' || msg.event === 'admin:content_deleted' || msg.event === 'admin:content_updated') {
               queryClient.invalidateQueries({ queryKey: ['admin', 'posts'] });
@@ -287,7 +328,9 @@ export function useWebSocket(
     const connect = () => {
       if (stopped) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
+      const url = token
+        ? `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`
+        : `${proto}//${window.location.host}/ws`;
       const ws = new WebSocket(url);
       wsRef.current = ws;
 
