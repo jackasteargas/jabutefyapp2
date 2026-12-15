@@ -7,6 +7,7 @@ import {
   Bell,
   Bookmark,
   Calendar,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -16,12 +17,15 @@ import {
   Home,
   LayoutGrid,
   LogOut,
+  MailOpen,
   Menu,
   Moon,
+  MoreHorizontal,
   Plus,
   Search,
   Settings,
   Sun,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -329,6 +333,25 @@ export function MobileNotificationsView() {
   const user = useAppStore((s) => s.user);
   const navigate = useAppStore((s) => s.navigate);
   const queryClient = useQueryClient();
+  const [openMenuId, setOpenMenuId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (openMenuId === null) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest('[data-notif-menu="true"]')) {
+        setOpenMenuId(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuId(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuId]);
 
   const notificationsQuery = useQuery({
     queryKey: ['notifications'],
@@ -351,6 +374,16 @@ export function MobileNotificationsView() {
 
   const markReadMutation = useMutation({
     mutationFn: (id: number) => apiFetch(`/api/notifications/${id}/read`, { method: 'POST' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+
+  const markUnreadMutation = useMutation({
+    mutationFn: (id: number) => apiFetch(`/api/notifications/${id}/unread`, { method: 'POST' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+
+  const deleteNotifMutation = useMutation({
+    mutationFn: (id: number) => apiFetch(`/api/notifications/${id}`, { method: 'DELETE' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   });
 
@@ -387,38 +420,105 @@ export function MobileNotificationsView() {
         </p>
       ) : (
         <div className="divide-y divide-[var(--fb-border)]/70">
-          {items.map((n) => (
-            <button
+          {items.map((n, idx) => (
+            <div
               key={n.id}
-              type="button"
-              onClick={() => {
-                if (!n.isRead) markReadMutation.mutate(n.id);
-                const target = resolveNotificationRoute(n);
-                navigate(target.nav, target.opts);
-              }}
-              className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--fb-surface-alt)] ${
+              className={`relative flex items-center gap-1 pr-2 transition-colors hover:bg-[var(--fb-surface-alt)] ${
                 !n.isRead ? 'bg-[var(--fb-blue-soft)]/70' : ''
               }`}
             >
-              <Avatar
-                src={n.actor?.avatarUrl}
-                name={n.actor?.fullName || 'jabutefy'}
-                size="lg"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[14px] leading-snug text-[var(--fb-ink)]">
-                  {n.message}
-                </p>
-                <p
-                  className={`mt-0.5 text-[12px] font-medium ${
-                    !n.isRead ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
-                  }`}
+              <button
+                type="button"
+                onClick={() => {
+                  if (!n.isRead) markReadMutation.mutate(n.id);
+                  const target = resolveNotificationRoute(n);
+                  navigate(target.nav, target.opts);
+                }}
+                className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left"
+              >
+                <Avatar
+                  src={n.actor?.avatarUrl}
+                  name={n.actor?.fullName || 'jabutefy'}
+                  size="lg"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] leading-snug text-[var(--fb-ink)]">
+                    {n.message}
+                  </p>
+                  <p
+                    className={`mt-0.5 text-[12px] font-medium ${
+                      !n.isRead ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
+                    }`}
+                  >
+                    {formatRelativeTime(n.createdAt)}
+                  </p>
+                </div>
+              </button>
+
+              {!n.isRead && (
+                <span className="mr-1 h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--fb-blue)]" />
+              )}
+
+              <div className="relative shrink-0" data-notif-menu="true">
+                <button
+                  type="button"
+                  aria-label="Notification options"
+                  aria-expanded={openMenuId === n.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenMenuId((prev) => (prev === n.id ? null : n.id));
+                  }}
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-button)] hover:text-[var(--fb-ink)] active:scale-95"
                 >
-                  {formatRelativeTime(n.createdAt)}
-                </p>
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+
+                {openMenuId === n.id && (
+                  <div
+                    role="menu"
+                    className={`animate-popover-in absolute right-0 z-40 w-48 overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] py-1 shadow-[0_10px_24px_rgba(7,19,48,0.18)] dark:shadow-[0_14px_30px_rgba(0,0,0,0.65)] ${
+                      items.length > 2 && idx >= items.length - 2
+                        ? 'bottom-full mb-1'
+                        : 'top-full mt-1'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        if (n.isRead) {
+                          markUnreadMutation.mutate(n.id);
+                        } else {
+                          markReadMutation.mutate(n.id);
+                        }
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                    >
+                      {n.isRead ? (
+                        <MailOpen className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5 text-[var(--fb-blue)]" />
+                      )}
+                      <span>{n.isRead ? 'Mark as unread' : 'Mark as read'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        deleteNotifMutation.mutate(n.id);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[#F4212E] hover:bg-[#F4212E]/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Remove notification</span>
+                    </button>
+                  </div>
+                )}
               </div>
-              {!n.isRead && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--fb-blue)]" />}
-            </button>
+            </div>
           ))}
         </div>
       )}
@@ -452,7 +552,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [leftNavExpanded, setLeftNavExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [openNotifMenuId, setOpenNotifMenuId] = useState<number | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [swipeDragX, setSwipeDragX] = useState(0);
   const desktopSearchRef = useRef<QuickSearchHandle | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const brandTapRef = useRef<{ count: number; lastTs: number }>({ count: 0, lastTs: 0 });
@@ -576,10 +678,38 @@ export function Layout({ children }: { children: React.ReactNode }) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   });
 
+  const markUnreadMutation = useMutation({
+    mutationFn: (id: number) => apiFetch(`/api/notifications/${id}/unread`, { method: 'POST' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+
+  const deleteNotifMutation = useMutation({
+    mutationFn: (id: number) => apiFetch(`/api/notifications/${id}`, { method: 'DELETE' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+
   const markAllReadMutation = useMutation({
     mutationFn: () => apiFetch('/api/notifications/read-all', { method: 'POST' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   });
+
+  useEffect(() => {
+    if (openNotifMenuId === null) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest('[data-notif-menu="true"]')) {
+        setOpenNotifMenuId(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenNotifMenuId(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openNotifMenuId]);
 
   const handleSignOut = async () => {
     await Promise.allSettled([
@@ -720,9 +850,26 @@ export function Layout({ children }: { children: React.ReactNode }) {
       isOwnProfile);
   const showBackNavControls = !showMobileBottomNav && !isReels && !isCreate && !isAdminView;
 
-  // Horizontal swipe gesture on mobile to jump between bottom navigation tabs
+  // Horizontal swipe gesture on mobile to jump smoothly across bottom navigation tabs
   const swipeOrder: NavSection[] = ['home', 'reels', 'video', 'notifications', 'profile'];
-  const touchStartRef = useRef<{ x: number; y: number; ignored: boolean } | null>(null);
+  const canSwipeNav =
+    !isWatchPlayerOpen &&
+    !mobileSearchOpen &&
+    !notifOpen &&
+    !accountOpen &&
+    !menuOpen &&
+    (activeNav === 'home' ||
+      activeNav === 'reels' ||
+      activeNav === 'video' ||
+      activeNav === 'notifications' ||
+      isOwnProfile);
+  const touchStartRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    ignored: boolean;
+    axis: 'none' | 'x' | 'y';
+  } | null>(null);
 
   const isInsideHorizontalScroller = (target: EventTarget | null): boolean => {
     let el = target as HTMLElement | null;
@@ -752,7 +899,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (window.innerWidth >= 768 || e.touches.length !== 1) {
+    if (window.innerWidth >= 768 || !canSwipeNav || e.touches.length !== 1) {
       touchStartRef.current = null;
       return;
     }
@@ -760,24 +907,68 @@ export function Layout({ children }: { children: React.ReactNode }) {
     touchStartRef.current = {
       x: t.clientX,
       y: t.clientY,
+      time: Date.now(),
       ignored: isInsideHorizontalScroller(e.target),
+      axis: 'none',
     };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    if (!start || start.ignored || !canSwipeNav || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+
+    if (start.axis === 'none') {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.1) {
+        start.axis = 'y';
+        setSwipeDragX(0);
+        return;
+      }
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        start.axis = 'x';
+      } else {
+        return;
+      }
+    }
+
+    if (start.axis !== 'x') return;
+    const currentIdx = swipeOrder.indexOf(activeNav);
+    if (currentIdx === -1) return;
+    const atStartEdge = currentIdx === 0 && dx > 0;
+    const atEndEdge = currentIdx === swipeOrder.length - 1 && dx < 0;
+    const factor = atStartEdge || atEndEdge ? 0.1 : 0.3;
+    const clamped = Math.max(-72, Math.min(72, dx * factor));
+    setSwipeDragX(clamped);
+  };
+
+  const handleTouchCancel = () => {
+    touchStartRef.current = null;
+    setSwipeDragX(0);
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
-    if (!start || start.ignored || e.changedTouches.length !== 1) return;
+    setSwipeDragX(0);
+    if (!start || start.ignored || !canSwipeNav || start.axis === 'y' || e.changedTouches.length !== 1) {
+      return;
+    }
     const t = e.changedTouches[0];
     const dx = t.clientX - start.x;
     const dy = t.clientY - start.y;
-    if (Math.abs(dx) < 68 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+    const dt = Math.max(1, Date.now() - start.time);
+    const isStandardSwipe = Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25;
+    const isQuickFlick = Math.abs(dx) >= 34 && dt < 260 && Math.abs(dx) > Math.abs(dy) * 1.4;
+    if (!isStandardSwipe && !isQuickFlick) return;
 
     const currentIdx = swipeOrder.indexOf(activeNav);
     if (currentIdx === -1) return;
     const nextIdx = dx < 0 ? currentIdx + 1 : currentIdx - 1;
     if (nextIdx < 0 || nextIdx >= swipeOrder.length) return;
     const nextTab = swipeOrder[nextIdx];
+    warmRoute(nextTab);
     if (nextTab === 'profile') {
       if (user) {
         navigate('profile', { username: user.username });
@@ -792,7 +983,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
       className="min-h-[100dvh] w-full bg-[var(--fb-canvas)] text-[var(--fb-ink)]"
     >
       {/* MOBILE TOP BAR — Permanently fixed at top */}
@@ -1224,41 +1417,107 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         You&apos;re all caught up.
                       </p>
                     ) : (
-                      (notificationsQuery.data?.notifications || []).map((n) => (
-                        <button
+                      (notificationsQuery.data?.notifications || []).map((n, idx, list) => (
+                        <div
                           key={n.id}
-                          type="button"
-                          onClick={() => {
-                            if (!n.isRead) markReadMutation.mutate(n.id);
-                            setNotifOpen(false);
-                            const target = resolveNotificationRoute(n);
-                            navigate(target.nav, target.opts);
-                          }}
-                          className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
+                          className="relative flex items-center gap-1 rounded-lg pr-1 hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
                         >
-                          <Avatar
-                            src={n.actor?.avatarUrl}
-                            name={n.actor?.fullName || 'jabutefy'}
-                            size="lg"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[14px] leading-snug text-[#050505] dark:text-[#E4E6EB]">
-                              {n.message}
-                            </p>
-                            <p
-                              className={`mt-0.5 text-[12px] font-medium ${
-                                !n.isRead
-                                  ? 'text-[#0866FF] dark:text-[#5AA7FF]'
-                                  : 'text-[#65676B] dark:text-[#B0B3B8]'
-                              }`}
-                            >
-                              {formatRelativeTime(n.createdAt)}
-                            </p>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!n.isRead) markReadMutation.mutate(n.id);
+                              setNotifOpen(false);
+                              setOpenNotifMenuId(null);
+                              const target = resolveNotificationRoute(n);
+                              navigate(target.nav, target.opts);
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-3 px-2.5 py-2.5 text-left"
+                          >
+                            <Avatar
+                              src={n.actor?.avatarUrl}
+                              name={n.actor?.fullName || 'jabutefy'}
+                              size="lg"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[14px] leading-snug text-[#050505] dark:text-[#E4E6EB]">
+                                {n.message}
+                              </p>
+                              <p
+                                className={`mt-0.5 text-[12px] font-medium ${
+                                  !n.isRead
+                                    ? 'text-[#0866FF] dark:text-[#5AA7FF]'
+                                    : 'text-[#65676B] dark:text-[#B0B3B8]'
+                                }`}
+                              >
+                                {formatRelativeTime(n.createdAt)}
+                              </p>
+                            </div>
+                          </button>
+
                           {!n.isRead && (
                             <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#0866FF]" />
                           )}
-                        </button>
+
+                          <div className="relative shrink-0" data-notif-menu="true">
+                            <button
+                              type="button"
+                              aria-label="Notification options"
+                              aria-expanded={openNotifMenuId === n.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenNotifMenuId((prev) => (prev === n.id ? null : n.id));
+                              }}
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-[#65676B] transition-colors hover:bg-[#E4E6EB] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-[#4E4F50] dark:hover:text-[#E4E6EB]"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+
+                            {openNotifMenuId === n.id && (
+                              <div
+                                role="menu"
+                                className={`animate-popover-in absolute right-0 z-50 w-48 overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] py-1 shadow-[0_10px_24px_rgba(7,19,48,0.2)] dark:shadow-[0_14px_30px_rgba(0,0,0,0.65)] ${
+                                  list.length > 2 && idx >= list.length - 2
+                                    ? 'bottom-full mb-1'
+                                    : 'top-full mt-1'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenNotifMenuId(null);
+                                    if (n.isRead) {
+                                      markUnreadMutation.mutate(n.id);
+                                    } else {
+                                      markReadMutation.mutate(n.id);
+                                    }
+                                  }}
+                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                                >
+                                  {n.isRead ? (
+                                    <MailOpen className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
+                                  ) : (
+                                    <Check className="h-3.5 w-3.5 text-[var(--fb-blue)]" />
+                                  )}
+                                  <span>{n.isRead ? 'Mark as unread' : 'Mark as read'}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenNotifMenuId(null);
+                                    deleteNotifMutation.mutate(n.id);
+                                  }}
+                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[#F4212E] hover:bg-[#F4212E]/10"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Remove notification</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       ))
                     )}
                   </div>
@@ -1382,6 +1641,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {isReels || isCreate ? (
         <main
           key={viewTransitionKey}
+          style={
+            swipeDragX !== 0
+              ? { transform: `translate3d(${swipeDragX}px, 0, 0)`, transition: 'none' }
+              : undefined
+          }
           className={`${viewTransitionClass} w-full md:pb-0 md:pt-14 ${
             showMobileBottomNav
               ? 'pb-[calc(44px+env(safe-area-inset-bottom,0px))]'
@@ -1514,7 +1778,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     : 'mx-auto w-full max-w-[960px]'
           }`}
         >
-          <div key={viewTransitionKey} className={viewTransitionClass}>
+          <div
+            key={viewTransitionKey}
+            style={
+              swipeDragX !== 0
+                ? { transform: `translate3d(${swipeDragX}px, 0, 0)`, transition: 'none' }
+                : undefined
+            }
+            className={viewTransitionClass}
+          >
             {children}
           </div>
         </main>

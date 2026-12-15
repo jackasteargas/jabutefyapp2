@@ -389,7 +389,7 @@ export const QuickSearchPanel = forwardRef<
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
                   <Hash className="h-4 w-4" />
                 </span>
-                <span className="truncate text-[14.5px] font-medium text-[#050505] dark:text-[#E4E6EB]">
+                <span className="truncate text-[14.5px] font-semibold text-[#0866FF] dark:text-[#5AA7FF]">
                   <HighlightMatch text={normalized} query={trimmed} />
                 </span>
               </span>
@@ -567,7 +567,7 @@ export const QuickSearchPanel = forwardRef<
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
                       <TrendingUp className="h-4 w-4" />
                     </span>
-                    <span className="truncate text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                    <span className="truncate text-[14.5px] font-semibold text-[#0866FF] dark:text-[#5AA7FF]">
                       {normalized}
                     </span>
                   </span>

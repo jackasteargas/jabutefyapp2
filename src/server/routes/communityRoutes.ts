@@ -1441,7 +1441,9 @@ export function registerCommunityRoutes(app: Express) {
   app.post('/api/notifications/:id/read', requireAuth, async (req: AuthRequest, res: Response) => {
     const me = req.currentUser!;
     const id = Number(req.params.id);
-    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid notification ID' });
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid notification ID' });
+    }
     try {
       await db
         .update(notifications)
@@ -1450,6 +1452,39 @@ export function registerCommunityRoutes(app: Express) {
       return res.json({ success: true });
     } catch {
       return res.status(500).json({ error: 'Failed to mark notification read' });
+    }
+  });
+
+  app.post('/api/notifications/:id/unread', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid notification ID' });
+    }
+    try {
+      await db
+        .update(notifications)
+        .set({ isRead: false })
+        .where(and(eq(notifications.id, id), eq(notifications.recipientId, me.id)));
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to mark notification unread' });
+    }
+  });
+
+  app.delete('/api/notifications/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid notification ID' });
+    }
+    try {
+      await db
+        .delete(notifications)
+        .where(and(eq(notifications.id, id), eq(notifications.recipientId, me.id)));
+      return res.json({ success: true });
+    } catch {
+      return res.status(500).json({ error: 'Failed to delete notification' });
     }
   });
 

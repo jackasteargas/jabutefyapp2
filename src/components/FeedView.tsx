@@ -602,7 +602,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-semibold transition-[background-color,color,transform] duration-150 active:scale-95 ${
                             active
                               ? 'bg-[var(--fb-blue)] text-white'
-                              : 'border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] text-[var(--fb-ink)] hover:border-[var(--fb-blue)]/40 hover:text-[var(--fb-blue)]'
+                              : 'border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] text-[#0866FF] hover:border-[var(--fb-blue)]/40 hover:bg-[var(--fb-blue-soft)] dark:text-[#5AA7FF]'
                           }`}
                         >
                           <span>{normalizeHashtag(h.tag)}</span>

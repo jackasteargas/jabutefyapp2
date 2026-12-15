@@ -477,6 +477,91 @@ export function AnimatedHeartIcon({
   );
 }
 
+export function SocialHandshakeIcon({
+  filled = false,
+  className = 'h-[18px] w-[18px]',
+}: {
+  filled?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/* Left & right sleeve cuffs */}
+      <path
+        d="M2.2 10.2 7.8 4.6a1.1 1.1 0 0 1 1.55 0l1.15 1.15a1.1 1.1 0 0 1 0 1.55l-5.6 5.6a1.1 1.1 0 0 1-1.55 0L2.2 11.75a1.1 1.1 0 0 1 0-1.55Z"
+        fill={filled ? 'currentColor' : 'none'}
+        fillOpacity={filled ? 0.22 : 0}
+      />
+      <path
+        d="M13.5 5.75 14.65 4.6a1.1 1.1 0 0 1 1.55 0l5.6 5.6a1.1 1.1 0 0 1 0 1.55l-1.15 1.15a1.1 1.1 0 0 1-1.55 0l-5.6-5.6a1.1 1.1 0 0 1 0-1.55Z"
+        fill={filled ? 'currentColor' : 'none'}
+        fillOpacity={filled ? 0.22 : 0}
+      />
+      {/* Upper clasp & thumb across center */}
+      <path d="M10.1 6.7 12.1 8.5" />
+      <path
+        d="M14.7 7.9 8.7 12.2c-.85.6-1.4-.15-1.15-.95.2-.65 1.25-1.45 2.35-2.15l4.2-2.7"
+        fill={filled ? 'currentColor' : 'none'}
+        fillOpacity={filled ? 0.14 : 0}
+      />
+      <path d="M10.9 10.9c1.1.75 2.4.75 3.6.05l4.3 4.3a1.45 1.45 0 0 1-2.05 2.05l-1.45-1.45" />
+      <path d="M16.75 17.3a1.45 1.45 0 0 1-2.05 2.05l-1.6-1.6" />
+      <path d="M14.7 19.35a1.45 1.45 0 0 1-2.05 2.05l-2.05-2.05" />
+      <path d="M19.8 12.2c.65.9.55 2-.15 2.75l-1.05 1.05" />
+      {/* Left palm & bottom-left tucked fingers */}
+      <path d="M4.6 12.6 11.4 19.5c.65.65 1.6.7 2.25.15" />
+      <path d="M6.3 14.3 5.1 15.5a1.3 1.3 0 0 0 0 1.85l4.15 4.15a1.3 1.3 0 0 0 1.85 0l1.1-1.1" />
+      <path d="M7.1 18.8 8.4 17.5" />
+      <path d="M9.1 20.8 10.4 19.5" />
+    </svg>
+  );
+}
+
+export function AnimatedHandshakeIcon({
+  filled = false,
+  burstKey = 0,
+  className = 'h-[18px] w-[18px]',
+}: {
+  filled?: boolean;
+  burstKey?: number;
+  className?: string;
+}) {
+  return (
+    <span className="relative inline-flex items-center justify-center overflow-visible">
+      {burstKey > 0 && (
+        <span
+          key={`hs-fx-${burstKey}`}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-visible"
+        >
+          <span className="animate-like-ring absolute h-full w-full rounded-full border-2 border-[#0866FF]" />
+          <span className="animate-like-spark-1 absolute h-1.5 w-1.5 rounded-full bg-[#0866FF]" />
+          <span className="animate-like-spark-2 absolute h-1.5 w-1.5 rounded-full bg-[#4D94FF]" />
+          <span className="animate-like-spark-3 absolute h-1.5 w-1.5 rounded-full bg-[#F7B125]" />
+          <span className="animate-like-spark-4 absolute h-1.5 w-1.5 rounded-full bg-[#0866FF]" />
+          <span className="animate-like-spark-5 absolute h-1.5 w-1.5 rounded-full bg-[#4D94FF]" />
+          <span className="animate-like-spark-6 absolute h-1.5 w-1.5 rounded-full bg-[#F7B125]" />
+        </span>
+      )}
+      <span
+        key={burstKey > 0 ? `hs-pop-${burstKey}` : 'idle'}
+        className={cn('inline-flex items-center justify-center', burstKey > 0 && 'animate-like-pop')}
+      >
+        <SocialHandshakeIcon filled={filled} className={className} />
+      </span>
+    </span>
+  );
+}
+
 export function SocialCommentIcon({
   filled = false,
   className = 'h-[22px] w-[22px]',
@@ -484,24 +569,39 @@ export function SocialCommentIcon({
   filled?: boolean;
   className?: string;
 }) {
+  const maskId = React.useId();
+  const bubblePath =
+    'M7.4 3.5h9.1c3.2 0 5 1.8 5 5.1 0 4.9-1.2 8.6-3.1 11.9-.3.5-.95.45-1.15-.05l-1.6-3.2c-.35-.68-.9-.9-1.7-.9H7.4c-3.1 0-4.9-1.8-4.9-4.9V8.6c0-3.3 1.8-5.1 4.9-5.1Z';
+
   if (filled) {
     return (
-      <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-        <path d="M12 3C6.9 3 3 6.9 3 12c0 5.1 3.9 9 9 9 1.65 0 3.2-.45 4.55-1.2L21 21l-1.2-4.45C20.55 15.2 21 13.65 21 12c0-5.1-3.9-9-9-9z" />
+      <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+        <defs>
+          <mask id={maskId}>
+            <rect width="24" height="24" fill="black" />
+            <path d={bubblePath} fill="white" />
+            <circle cx="8.2" cy="9.9" r="1.4" fill="black" />
+            <circle cx="12" cy="9.9" r="1.4" fill="black" />
+            <circle cx="15.8" cy="9.9" r="1.4" fill="black" />
+          </mask>
+        </defs>
+        <path d={bubblePath} fill="currentColor" mask={`url(#${maskId})`} />
       </svg>
     );
   }
+
   return (
-    <svg
-      viewBox="0 0 24 24"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M20.656 17.008a9.993 9.993 0 1 0-3.59 3.615L22 22Z" />
+    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+      <path
+        d={bubblePath}
+        stroke="currentColor"
+        strokeWidth={1.9}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="8.2" cy="9.9" r="1.35" fill="currentColor" />
+      <circle cx="12" cy="9.9" r="1.35" fill="currentColor" />
+      <circle cx="15.8" cy="9.9" r="1.35" fill="currentColor" />
     </svg>
   );
 }

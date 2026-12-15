@@ -1,20 +1,25 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../../store/useAppStore';
-import { uploadMediaWithProgress } from '../../lib/api';
+import { apiFetch, uploadMediaWithProgress } from '../../lib/api';
 import {
+  Check,
+  Copy,
   CornerDownRight,
+  Flag,
   Image as ImageIcon,
   Loader2,
-  MessageCircle,
+  MoreHorizontal,
   Pencil,
+  Reply,
   SendHorizontal,
   Smile,
   Trash2,
   X,
 } from 'lucide-react';
 import {
-  AnimatedHeartIcon,
+  AnimatedHandshakeIcon,
   Avatar,
+  SocialCommentIcon,
   formatCompactCount,
   formatRelativeTime,
 } from './Primitives';
@@ -107,6 +112,9 @@ export function CommentThread({
   const [text, setText] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [openMenuId, setOpenMenuId] = useState<number | null>(null);
+  const [copiedCommentId, setCopiedCommentId] = useState<number | null>(null);
+  const [reportingId, setReportingId] = useState<number | null>(null);
   const [expandedReplyCounts, setExpandedReplyCounts] = useState<Record<number, number>>({});
   const [burstKeys, setBurstKeys] = useState<Record<number, number>>({});
 
@@ -117,6 +125,24 @@ export function CommentThread({
   const [pickerTab, setPickerTab] = useState<'sticker' | 'gif' | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const gifInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (openMenuId === null) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest('[data-comment-menu="true"]')) {
+        setOpenMenuId(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuId(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuId]);
 
   const { byId, childrenByParent, roots } = useMemo(() => {
     const map = new Map<number, ThreadComment>();
@@ -287,43 +313,188 @@ export function CommentThread({
 
         {/* Right comment content column */}
         <div className="min-w-0 flex-1">
-          {/* Header: Name + optional Author label · @handle · time */}
-          <div className="flex flex-wrap items-center gap-1 leading-tight">
-            <button
-              type="button"
-              onClick={() => onNavigateProfile(comment.author.username)}
-              className={`truncate text-[var(--fb-ink)] hover:underline ${
-                isReply ? 'text-[13px] font-semibold' : 'text-[15px] font-bold'
-              }`}
-            >
-              {comment.author.fullName}
-            </button>
-            {isPostAuthor && (
-              <span
-                className={`rounded bg-[var(--fb-blue-soft)] px-1.5 py-[1px] font-semibold text-[var(--fb-blue)] ${
-                  isReply ? 'text-[10px]' : 'text-[11px]'
+          {/* Header: Name + optional Author label · @handle · time + options (...) */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1 leading-tight">
+              <button
+                type="button"
+                onClick={() => onNavigateProfile(comment.author.username)}
+                className={`truncate text-[var(--fb-ink)] hover:underline ${
+                  isReply ? 'text-[13px] font-semibold' : 'text-[15px] font-bold'
                 }`}
               >
-                Author
+                {comment.author.fullName}
+              </button>
+              {isPostAuthor && (
+                <span
+                  className={`rounded bg-[var(--fb-blue-soft)] px-1.5 py-[1px] font-semibold text-[var(--fb-blue)] ${
+                    isReply ? 'text-[10px]' : 'text-[11px]'
+                  }`}
+                >
+                  Author
+                </span>
+              )}
+              <span
+                className={`truncate text-[var(--fb-ink-muted)] ${
+                  isReply ? 'text-[11px]' : 'text-[12.5px]'
+                }`}
+              >
+                @{comment.author.username}
               </span>
-            )}
-            <span
-              className={`truncate text-[var(--fb-ink-muted)] ${
-                isReply ? 'text-[11px]' : 'text-[12.5px]'
-              }`}
-            >
-              @{comment.author.username}
-            </span>
-            <span className={`text-[var(--fb-ink-muted)] ${isReply ? 'text-[11px]' : 'text-[12.5px]'}`}>
-              ·
-            </span>
-            <span
-              className={`shrink-0 text-[var(--fb-ink-muted)] ${
-                isReply ? 'text-[11px]' : 'text-[12.5px]'
-              }`}
-            >
-              {formatRelativeTime(comment.createdAt)}
-            </span>
+              <span
+                className={`text-[var(--fb-ink-muted)] ${isReply ? 'text-[11px]' : 'text-[12.5px]'}`}
+              >
+                ·
+              </span>
+              <span
+                className={`shrink-0 text-[var(--fb-ink-muted)] ${
+                  isReply ? 'text-[11px]' : 'text-[12.5px]'
+                }`}
+              >
+                {formatRelativeTime(comment.createdAt)}
+              </span>
+            </div>
+
+            <div className="relative shrink-0" data-comment-menu="true">
+              <button
+                type="button"
+                aria-label={isReply ? 'Reply options' : 'Comment options'}
+                aria-expanded={openMenuId === comment.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpenMenuId((prev) => (prev === comment.id ? null : comment.id));
+                }}
+                className={`flex items-center justify-center rounded-full text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-button)] hover:text-[var(--fb-ink)] active:scale-95 ${
+                  isReply ? 'h-6 w-6' : 'h-7 w-7'
+                }`}
+              >
+                <MoreHorizontal className={isReply ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+              </button>
+
+              {openMenuId === comment.id && (
+                <div
+                  role="menu"
+                  className="animate-popover-in absolute right-0 top-full z-40 mt-1 w-44 overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] py-1 shadow-[0_10px_24px_rgba(7,19,48,0.18)] dark:shadow-[0_14px_30px_rgba(0,0,0,0.65)]"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      if (!currentUser) {
+                        useAppStore.getState().openAuthModal('Sign in to reply to comments');
+                        return;
+                      }
+                      setReplyTo(comment);
+                      if (inputId) {
+                        setTimeout(() => document.getElementById(inputId)?.focus(), 30);
+                      }
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                  >
+                    <Reply className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
+                    <span>Reply</span>
+                  </button>
+
+                  {comment.content && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(comment.content);
+                          setCopiedCommentId(comment.id);
+                          setTimeout(() => {
+                            setCopiedCommentId((prev) => (prev === comment.id ? null : prev));
+                          }, 1600);
+                        } catch {
+                          // Ignore clipboard errors
+                        }
+                        setOpenMenuId(null);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                    >
+                      {copiedCommentId === comment.id ? (
+                        <Check className="h-3.5 w-3.5 text-[#31A24C]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
+                      )}
+                      <span>{copiedCommentId === comment.id ? 'Copied' : 'Copy text'}</span>
+                    </button>
+                  )}
+
+                  {isOwner && onUpdateComment && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        setEditingId(comment.id);
+                        setEditingText(comment.content);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
+                      <span>Edit</span>
+                    </button>
+                  )}
+
+                  {canDelete && onDeleteComment && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        onDeleteComment(comment.id);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[#F4212E] hover:bg-[#F4212E]/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )}
+
+                  {!isOwner && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={reportingId === comment.id}
+                      onClick={async () => {
+                        setOpenMenuId(null);
+                        if (!currentUser) {
+                          useAppStore.getState().openAuthModal('Sign in to report comments');
+                          return;
+                        }
+                        setReportingId(comment.id);
+                        try {
+                          await apiFetch('/api/reports', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              targetType: 'comment',
+                              targetId: comment.id,
+                              reason: 'Inappropriate comment',
+                            }),
+                          });
+                          useAppStore.getState().pushToast({
+                            title: 'Report submitted',
+                            body: 'Thanks for letting us know. We will review this comment.',
+                            navTarget: 'home',
+                          });
+                        } catch {
+                          // Handled silently if unavailable
+                        } finally {
+                          setReportingId((prev) => (prev === comment.id ? null : prev));
+                        }
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)] disabled:opacity-50"
+                    >
+                      <Flag className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
+                      <span>Report</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Small, colorful "Replying to @handle" */}
@@ -411,7 +582,7 @@ export function CommentThread({
               aria-label={`Reply to ${comment.author.fullName}`}
               className="inline-flex min-h-[28px] -ml-1.5 items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors hover:bg-[var(--fb-blue-soft)] hover:text-[var(--fb-blue)] active:scale-95"
             >
-              <MessageCircle className={isReply ? 'h-3.5 w-3.5 stroke-[1.75]' : 'h-4 w-4 stroke-[1.75]'} />
+              <SocialCommentIcon className={isReply ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
               {replyCount > 0 && (
                 <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[12px]'}`}>
                   {formatCompactCount(replyCount)}
@@ -435,48 +606,23 @@ export function CommentThread({
                   }
                   onReactComment(comment.id);
                 }}
-                aria-label={comment.myReaction ? 'Unlike reply' : 'Like reply'}
+                aria-label={comment.myReaction ? 'Remove handshake' : 'Like with handshake'}
                 className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors active:scale-95 ${
                   comment.myReaction
-                    ? 'text-[#F33E58] hover:bg-[#F33E58]/10'
-                    : 'hover:bg-[#F33E58]/10 hover:text-[#F33E58]'
+                    ? 'text-[var(--fb-blue)] hover:bg-[var(--fb-blue-soft)]'
+                    : 'hover:bg-[var(--fb-blue-soft)] hover:text-[var(--fb-blue)]'
                 }`}
               >
-                <AnimatedHeartIcon
+                <AnimatedHandshakeIcon
                   filled={Boolean(comment.myReaction)}
                   burstKey={burstKeys[comment.id] || 0}
-                  className={isReply ? 'h-3.5 w-3.5' : 'h-4 w-4'}
+                  className={isReply ? 'h-4 w-4' : 'h-[18px] w-[18px]'}
                 />
                 {likeCount > 0 && (
                   <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[12px]'}`}>
                     {formatCompactCount(likeCount)}
                   </span>
                 )}
-              </button>
-            )}
-
-            {isOwner && onUpdateComment && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingId(comment.id);
-                  setEditingText(comment.content);
-                }}
-                aria-label="Edit reply"
-                className="inline-flex min-h-[28px] items-center gap-1 rounded-full px-2 py-0.5 transition-colors hover:bg-[var(--fb-surface-alt)] hover:text-[var(--fb-ink)] active:scale-95"
-              >
-                <Pencil className={isReply ? 'h-3 w-3 stroke-[1.75]' : 'h-3.5 w-3.5 stroke-[1.75]'} />
-              </button>
-            )}
-
-            {canDelete && onDeleteComment && (
-              <button
-                type="button"
-                onClick={() => onDeleteComment(comment.id)}
-                aria-label="Delete reply"
-                className="inline-flex min-h-[28px] items-center gap-1 rounded-full px-2 py-0.5 transition-colors hover:bg-[#F4212E]/10 hover:text-[#F4212E] active:scale-95"
-              >
-                <Trash2 className={isReply ? 'h-3 w-3 stroke-[1.75]' : 'h-3.5 w-3.5 stroke-[1.75]'} />
               </button>
             )}
           </div>
@@ -499,7 +645,7 @@ export function CommentThread({
     </div>
   ) : roots.length === 0 ? (
     <div className="py-7 text-center">
-      <MessageCircle className="mx-auto h-7 w-7 text-[var(--fb-ink-muted)]/60" />
+      <SocialCommentIcon className="mx-auto h-7 w-7 text-[var(--fb-ink-muted)]/60" />
       <p className="mt-2 text-[14px] font-semibold text-[var(--fb-ink)]">No comments yet</p>
       <p className="mt-0.5 text-[12.5px] text-[var(--fb-ink-muted)]">
         Start the conversation below.

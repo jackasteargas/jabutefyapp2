@@ -105,7 +105,13 @@ export function SearchResultsView() {
         </form>
 
         {hasActiveQuery && (
-          <h1 className="mt-3 text-[17px] font-bold tracking-[-0.015em] text-[#050505] dark:text-[#E4E6EB]">
+          <h1
+            className={`mt-3 text-[17px] font-bold tracking-[-0.015em] ${
+              isHashtag
+                ? 'text-[#0866FF] dark:text-[#5AA7FF]'
+                : 'text-[#050505] dark:text-[#E4E6EB]'
+            }`}
+          >
             {isHashtag ? normalizeHashtag(activeQuery) : `Results for "${activeQuery}"`}
           </h1>
         )}
