@@ -7,7 +7,6 @@ import {
   Calendar,
   ChevronDown,
   ChevronUp,
-  Clapperboard,
   Clock,
   Flag,
   Gift,
@@ -31,7 +30,7 @@ import { prefetchRoute } from '../lib/routePrefetch';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useAppStore, type NavSection } from '../store/useAppStore';
 import { KithWordmark } from './AuthGate';
-import { Avatar, ListRowsSkeleton, WatchVideoIcon, formatRelativeTime } from './ui/Primitives';
+import { Avatar, FacebookReelsIcon, ListRowsSkeleton, WatchVideoIcon, formatRelativeTime } from './ui/Primitives';
 import { FloatingMiniPlayer } from './ui/FloatingMiniPlayer';
 import { LiveToastStack } from './ui/LiveToastStack';
 import { QuickSearchPanel, type QuickSearchHandle } from './ui/QuickSearchPanel';
@@ -89,7 +88,7 @@ export function MobileMenuView() {
       label: 'Reels',
       icon: (
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#F43F5E]/12 text-[#F43F5E]">
-          <Clapperboard className="h-5 w-5" />
+          <FacebookReelsIcon className="h-5 w-5" />
         </span>
       ),
     },
@@ -555,7 +554,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'reels', label: 'Reels', icon: Clapperboard },
+    { id: 'reels', label: 'Reels', icon: FacebookReelsIcon },
     { id: 'video', label: 'Videos', icon: WatchVideoIcon },
     { id: 'groups', label: 'Groups', icon: Users },
   ];
@@ -567,7 +566,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     color: string;
     bg?: string;
   }> = [
-    { id: 'reels', label: 'Reels', icon: Clapperboard, color: 'text-[#F43F5E]' },
+    { id: 'reels', label: 'Reels', icon: FacebookReelsIcon, color: 'text-[#F43F5E]' },
     { id: 'video', label: 'Videos', icon: WatchVideoIcon, color: 'text-[var(--fb-blue)]' },
     { id: 'memories', label: 'Memories', icon: Clock, color: 'text-[#1877F2]' },
     { id: 'saved', label: 'Saved', icon: Bookmark, color: 'text-[#A033FF]' },
@@ -646,7 +645,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       activeNav === 'notifications' ||
       isOwnProfile);
 
-  // Fade out mobile bottom navigation after 2.5s of idle/downward reading; reveal on touch or scroll up
+  // Hide mobile bottom navigation only while scrolling down; reveal smoothly on scroll up
   useEffect(() => {
     if (bottomNavFadeTimerRef.current !== null) {
       window.clearTimeout(bottomNavFadeTimerRef.current);
@@ -660,23 +659,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
     bottomNavLastYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
 
-    const scheduleFadeOut = () => {
-      if (bottomNavFadeTimerRef.current !== null) {
-        window.clearTimeout(bottomNavFadeTimerRef.current);
-      }
-      bottomNavFadeTimerRef.current = window.setTimeout(() => {
-        bottomNavFadeTimerRef.current = null;
-        if (window.innerWidth < 768) {
-          setMobileBottomNavHidden(true);
-        }
-      }, 2500);
-    };
-
-    const revealAndReset = () => {
-      setMobileBottomNavHidden(false);
-      scheduleFadeOut();
-    };
-
     const onScroll = () => {
       if (window.innerWidth >= 768) {
         setMobileBottomNavHidden(false);
@@ -686,24 +668,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
       const delta = y - bottomNavLastYRef.current;
       bottomNavLastYRef.current = y;
       if (y <= 16 || delta < -4) {
-        revealAndReset();
+        setMobileBottomNavHidden(false);
+      } else if (delta > 6 && y > 48) {
+        setMobileBottomNavHidden(true);
       }
     };
 
-    revealAndReset();
-
-    window.addEventListener('touchstart', revealAndReset, { passive: true });
-    window.addEventListener('pointerdown', revealAndReset, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true });
 
     return () => {
-      window.removeEventListener('touchstart', revealAndReset);
-      window.removeEventListener('pointerdown', revealAndReset);
       window.removeEventListener('scroll', onScroll);
-      if (bottomNavFadeTimerRef.current !== null) {
-        window.clearTimeout(bottomNavFadeTimerRef.current);
-        bottomNavFadeTimerRef.current = null;
-      }
     };
   }, [activeNav, showMobileBottomNav, mobileSearchOpen]);
 
@@ -1661,15 +1635,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION — Fades out smoothly after 2.5s; returns on touch or scroll up */}
+      {/* MOBILE BOTTOM NAVIGATION — Fades out smoothly (~2s) on scroll down; returns on scroll up */}
       {showMobileBottomNav && (
       <nav
         aria-label="Mobile navigation"
         aria-hidden={mobileBottomNavHidden}
-        className={`fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-[var(--fb-border)]/70 bg-[var(--fb-surface)]/95 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-2px_10px_rgba(15,36,74,0.06)] backdrop-blur-md transition-[opacity,transform] will-change-[opacity,transform] motion-reduce:transition-none dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)] md:hidden ${
+        className={`fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-[var(--fb-border)]/70 bg-[var(--fb-surface)]/95 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-2px_10px_rgba(15,36,74,0.06)] backdrop-blur-md transition-[opacity,transform] duration-[2000ms] ease-in-out will-change-[opacity,transform] motion-reduce:transition-none dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)] md:hidden ${
           mobileBottomNavHidden
-            ? 'pointer-events-none opacity-0 [transform:translate3d(0,12px,0)] duration-[480ms] ease-out'
-            : 'pointer-events-auto opacity-100 [transform:translate3d(0,0,0)] duration-[240ms] ease-out'
+            ? 'pointer-events-none opacity-0 [transform:translate3d(0,12px,0)]'
+            : 'pointer-events-auto opacity-100 [transform:translate3d(0,0,0)]'
         }`}
       >
         {[
@@ -1677,26 +1651,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
             id: 'home' as NavSection,
             label: 'Home',
             icon: Home,
-            enterDelay: 'delay-[0ms]',
           },
           {
             id: 'reels' as NavSection,
             label: 'Reels',
-            icon: Clapperboard,
-            enterDelay: 'delay-[20ms]',
+            icon: FacebookReelsIcon,
           },
           {
             id: 'video' as NavSection,
             label: 'Videos',
             icon: WatchVideoIcon,
-            enterDelay: 'delay-[40ms]',
           },
           {
             id: 'notifications' as NavSection,
             label: 'Notifications',
             icon: Bell,
             badge: unreadNotifs,
-            enterDelay: 'delay-[60ms]',
           },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -1711,17 +1681,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
               onPointerEnter={() => warmRoute(tab.id)}
               onTouchStart={() => warmRoute(tab.id)}
               onClick={() => (tab.id === 'home' ? handleHomeNavClick() : navigate(tab.id))}
-              className="relative flex h-[44px] min-h-[44px] items-end justify-center pb-1.5 pt-1 transition-transform duration-100 active:scale-90"
+              className="relative flex h-[50px] min-h-[50px] items-center justify-center py-1 transition-transform duration-100 active:scale-90"
             >
               <span
-                className={`relative flex items-center justify-center rounded-full px-3.5 py-1 transition-[opacity,transform,background-color] will-change-[opacity,transform] motion-reduce:transition-none ${
+                className={`relative flex items-center justify-center rounded-full px-3.5 py-1.5 transition-[opacity,transform,background-color] duration-[2000ms] ease-in-out will-change-[opacity,transform] motion-reduce:transition-none ${
                   mobileBottomNavHidden
-                    ? 'delay-0 duration-[320ms] ease-out opacity-0 [transform:translate3d(0,6px,0)]'
-                    : `${tab.enterDelay} duration-[240ms] ease-out opacity-100 [transform:translate3d(0,0,0)]`
+                    ? 'opacity-0 [transform:translate3d(0,6px,0)]'
+                    : 'opacity-100 [transform:translate3d(0,0,0)]'
                 } ${isActive ? 'bg-[var(--fb-blue-soft)]' : ''}`}
               >
                 <Icon
-                  className={`h-[22px] w-[22px] ${
+                  className={`h-[26px] w-[26px] ${
                     isActive
                       ? 'stroke-[2.2] text-[var(--fb-blue)]'
                       : 'stroke-[1.9] text-[var(--fb-ink-muted)]'
@@ -1747,13 +1717,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
           onClick={() =>
             user ? navigate('profile', { username: user.username }) : navigate('menu')
           }
-          className="relative flex h-[44px] min-h-[44px] items-end justify-center pb-1.5 pt-1 transition-transform duration-100 active:scale-90"
+          className="relative flex h-[50px] min-h-[50px] items-center justify-center py-1 transition-transform duration-100 active:scale-90"
         >
           <span
-            className={`flex items-center justify-center rounded-full px-3 py-0.5 transition-[opacity,transform,background-color] will-change-[opacity,transform] motion-reduce:transition-none ${
+            className={`flex items-center justify-center rounded-full px-3 py-1 transition-[opacity,transform,background-color] duration-[2000ms] ease-in-out will-change-[opacity,transform] motion-reduce:transition-none ${
               mobileBottomNavHidden
-                ? 'delay-0 duration-[320ms] ease-out opacity-0 [transform:translate3d(0,6px,0)]'
-                : 'delay-[80ms] duration-[240ms] ease-out opacity-100 [transform:translate3d(0,0,0)]'
+                ? 'opacity-0 [transform:translate3d(0,6px,0)]'
+                : 'opacity-100 [transform:translate3d(0,0,0)]'
             } ${activeNav === 'profile' ? 'bg-[var(--fb-blue-soft)]' : ''}`}
           >
             <span
@@ -1767,7 +1737,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 src={user?.avatarUrl}
                 name={user?.fullName || 'Me'}
                 size="xs"
-                className="h-[22px] w-[22px] text-[9px]"
+                className="h-[26px] w-[26px] text-[10px]"
               />
             </span>
           </span>

@@ -20,18 +20,18 @@
 }
 
 .dark {
-  --fb-blue: #2F80FF;
-  --fb-blue-hover: #4A93FF;
-  --fb-blue-soft: #172B4D;
-  --fb-canvas: #080C16;
-  --fb-divider-band: #04070E;
-  --fb-surface: #111827;
-  --fb-surface-alt: #1A2438;
-  --fb-button: #1E293B;
-  --fb-button-hover: #29384F;
-  --fb-border: #25334B;
-  --fb-ink: #F1F6FF;
-  --fb-ink-muted: #93A8C8;
+  --fb-blue: #1D9BF0;
+  --fb-blue-hover: #1A8CD8;
+  --fb-blue-soft: #0A2538;
+  --fb-canvas: #000000;
+  --fb-divider-band: #2F3336;
+  --fb-surface: #000000;
+  --fb-surface-alt: #16181C;
+  --fb-button: #16181C;
+  --fb-button-hover: #1D1F23;
+  --fb-border: #2F3336;
+  --fb-ink: #E7E9EA;
+  --fb-ink-muted: #71767B;
 }
 
 @layer base {
@@ -96,9 +96,7 @@
 }
 
 .dark .fb-card-shadow {
-  box-shadow:
-    inset 0 1px 0 rgba(148, 178, 226, 0.07),
-    0 4px 16px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 0 0 1px rgba(47, 51, 54, 0.55);
 }
 
 .fb-header-shadow {

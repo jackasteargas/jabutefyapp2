@@ -23,6 +23,8 @@ export interface MediaSlideItem {
   thumbnailUrl?: string;
   mediaType: string;
   caption: string;
+  width?: number;
+  height?: number;
 }
 
 export interface HeartBurstPoint {
@@ -168,6 +170,12 @@ export function FeedMediaCarousel({
   videoStateRef?: React.MutableRefObject<{ currentTime: number; paused: boolean; muted: boolean }>;
 }) {
   const [activeIdx, setActiveIdx] = useState(0);
+  const [singleDimensions, setSingleDimensions] = useState<{ width: number; height: number } | null>(null);
+  const handleSingleDimensions = useCallback((width: number, height: number) => {
+    setSingleDimensions((prev) =>
+      prev && prev.width === width && prev.height === height ? prev : { width, height }
+    );
+  }, []);
   const trackRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const mouseStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -216,6 +224,11 @@ export function FeedMediaCarousel({
       );
     }
 
+    const knownWidth = item.width && item.width > 0 ? item.width : singleDimensions?.width;
+    const knownHeight = item.height && item.height > 0 ? item.height : singleDimensions?.height;
+    const aspectRatio = knownWidth && knownHeight ? knownWidth / knownHeight : null;
+    const isWideLandscape = aspectRatio !== null && aspectRatio >= 1.55;
+
     return (
       <div
         className="relative mt-2.5 cursor-pointer touch-manipulation overflow-hidden select-none"
@@ -224,7 +237,13 @@ export function FeedMediaCarousel({
         <SmoothImage
           src={item.url}
           alt={item.caption || 'Post photo'}
-          className="max-h-[580px] min-h-[200px] w-full object-cover"
+          onDimensions={handleSingleDimensions}
+          wrapperClassName={isWideLandscape ? 'aspect-video max-h-[380px] sm:max-h-[420px]' : 'bg-black/5 dark:bg-black'}
+          className={
+            isWideLandscape
+              ? 'h-full w-full object-cover'
+              : 'max-h-[360px] sm:max-h-[400px] w-full object-contain'
+          }
         />
         <DoubleTapHeartOverlay bursts={bursts} />
       </div>

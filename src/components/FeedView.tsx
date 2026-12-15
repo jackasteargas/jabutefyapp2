@@ -11,7 +11,6 @@ import {
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useAppStore } from '../store/useAppStore';
 import { StoriesStrip } from './StoriesStrip';
-import { PostComposer } from './PostComposer';
 import { PostCard, type PostItem } from './PostCard';
 import {
   HomeMediaActionSheet,
@@ -412,11 +411,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     <div className="sm:space-y-2.5">
       {mode === 'home' && (
         <>
-          {/* 1. Composer first */}
-          <PostComposer />
-          <div className="h-[1px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />
-
-          {/* 2. Stories Bar directly below composer */}
+          {/* 1. Stories Bar at top of home feed */}
           <StoriesStrip />
           <div className="h-[2px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />
 

@@ -818,7 +818,7 @@ export function PostCard({
           <div className="relative">
             <p
               ref={contentRef}
-              className={`whitespace-pre-wrap break-words text-[15px] leading-[1.42] text-[var(--fb-ink)] ${
+              className={`whitespace-pre-wrap break-words font-sans text-[15px] font-normal leading-[1.45] tracking-normal text-[var(--fb-ink)] ${
                 expandedText
                   ? ''
                   : post.media.length > 0
@@ -868,9 +868,9 @@ export function PostCard({
         </a>
       )}
 
-      {/* Rounded full-screen-width mobile Media */}
+      {/* X.com-style inset rounded Media */}
       {post.media.length > 0 && (
-        <div className="mx-0 mt-1.5 overflow-hidden rounded-2xl sm:mx-3.5 [&>div]:mt-0">
+        <div className="mx-3 mt-2 overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 sm:mx-3.5 [&>div]:mt-0">
           <FeedMediaCarousel
             media={post.media}
             videoStateRef={feedVideoStateRef}
@@ -923,7 +923,7 @@ export function PostCard({
             </span>
           </div>
           {post.sharedPost.content && (
-            <p className="mt-1 text-[14px] text-[var(--fb-ink)]">
+            <p className="mt-1 font-sans text-[14.5px] font-normal leading-[1.45] tracking-normal text-[var(--fb-ink)]">
               <RichText text={post.sharedPost.content} />
             </p>
           )}

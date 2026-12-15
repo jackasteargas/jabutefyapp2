@@ -337,6 +337,7 @@ export function SmoothImage({
   wrapperClassName = '',
   loading = 'lazy',
   draggable = false,
+  onDimensions,
 }: {
   src: string;
   alt: string;
@@ -344,6 +345,7 @@ export function SmoothImage({
   wrapperClassName?: string;
   loading?: 'lazy' | 'eager';
   draggable?: boolean;
+  onDimensions?: (width: number, height: number) => void;
 }) {
   const imgRef = React.useRef<HTMLImageElement | null>(null);
   const [loaded, setLoaded] = React.useState(false);
@@ -353,10 +355,11 @@ export function SmoothImage({
     setFailed(false);
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
       setLoaded(true);
+      onDimensions?.(imgRef.current.naturalWidth, imgRef.current.naturalHeight);
     } else {
       setLoaded(false);
     }
-  }, [src]);
+  }, [src, onDimensions]);
 
   if (failed || !src) {
     return (
@@ -386,7 +389,13 @@ export function SmoothImage({
         loading={loading}
         decoding="async"
         draggable={draggable}
-        onLoad={() => setLoaded(true)}
+        onLoad={(e) => {
+          setLoaded(true);
+          const img = e.currentTarget;
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            onDimensions?.(img.naturalWidth, img.naturalHeight);
+          }
+        }}
         onError={() => setFailed(true)}
         className={`transition-opacity duration-200 ease-out ${
           loaded ? 'opacity-100' : 'opacity-0'
@@ -571,6 +580,31 @@ export function WatchVideoIcon({ className = 'h-[22px] w-[22px]' }: { className?
       />
       <line x1="12" y1="17.2" x2="12" y2="20" />
       <line x1="7.5" y1="20" x2="16.5" y2="20" />
+    </svg>
+  );
+}
+
+export function FacebookReelsIcon({ className = 'h-[26px] w-[26px]' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3.5" width="18" height="17" rx="4.2" />
+      <line x1="3.3" y1="8.6" x2="20.7" y2="8.6" />
+      <line x1="8.2" y1="3.7" x2="10.8" y2="8.5" />
+      <line x1="13.8" y1="3.7" x2="16.4" y2="8.5" />
+      <path
+        d="M10.15 11.8a.5.5 0 0 1 .76-.43l4.15 2.48a.5.5 0 0 1 0 .86l-4.15 2.48a.5.5 0 0 1-.76-.43V11.8Z"
+        fill="currentColor"
+        stroke="none"
+      />
     </svg>
   );
 }
