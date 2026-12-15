@@ -44,6 +44,9 @@ export async function createExpressApp(): Promise<Express> {
   });
 
   app.use('/api', (req, res, next) => {
+    if (req.path === '/auth/providers') {
+      return next();
+    }
     if (!isDatabaseConfigured) {
       return res.status(503).json({
         error:

@@ -60,16 +60,54 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
   return out;
 }
 
-export function setSessionCookie(res: Response, token: string, ttlSeconds = SESSION_TTL_SECONDS) {
-  const serialized = `${SESSION_COOKIE_NAME}=${encodeURIComponent(
-    token
-  )}; Path=/; Max-Age=${Math.max(0, Math.floor(ttlSeconds))}; HttpOnly; Secure; SameSite=None; Partitioned`;
-  res.append('Set-Cookie', serialized);
+function shouldUsePartitionedCookie(req?: Request): { secure: boolean; sameSiteNone: boolean } {
+  const isHttps = Boolean(
+    req?.secure ||
+      String(req?.headers['x-forwarded-proto'] || '').includes('https') ||
+      process.env.VERCEL === '1'
+  );
+  const fetchDest = String(req?.headers['sec-fetch-dest'] || '').toLowerCase();
+  const fetchSite = String(req?.headers['sec-fetch-site'] || '').toLowerCase();
+  const isIframeOrCrossSite = fetchDest === 'iframe' || fetchSite === 'cross-site';
+  return {
+    secure: isHttps,
+    sameSiteNone: isHttps && isIframeOrCrossSite,
+  };
 }
 
-export function clearSessionCookie(res: Response) {
-  const serialized = `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`;
-  res.append('Set-Cookie', serialized);
+export function setSessionCookie(
+  res: Response,
+  token: string,
+  req?: Request,
+  ttlSeconds = SESSION_TTL_SECONDS
+) {
+  const { secure, sameSiteNone } = shouldUsePartitionedCookie(req);
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    `Max-Age=${Math.max(0, Math.floor(ttlSeconds))}`,
+    'HttpOnly',
+    secure ? 'Secure' : '',
+    sameSiteNone ? 'SameSite=None; Partitioned' : 'SameSite=Lax',
+  ]
+    .filter(Boolean)
+    .join('; ');
+  res.append('Set-Cookie', attrs);
+}
+
+export function clearSessionCookie(res: Response, req?: Request) {
+  const { secure, sameSiteNone } = shouldUsePartitionedCookie(req);
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'Max-Age=0',
+    'HttpOnly',
+    secure ? 'Secure' : '',
+    sameSiteNone ? 'SameSite=None; Partitioned' : 'SameSite=Lax',
+  ]
+    .filter(Boolean)
+    .join('; ');
+  res.append('Set-Cookie', attrs);
 }
 
 export function extractAuthToken(req: Request): {
@@ -283,16 +321,19 @@ async function fetchSupabaseUserFromToken(token: string): Promise<{
   user_metadata?: Record<string, unknown>;
 } | null> {
   if (supabaseAdmin) {
-    const { data, error } = await supabaseAdmin.auth.getUser(token);
-    if (!error && data.user) {
-      return {
-        id: data.user.id,
-        email: data.user.email,
-        email_confirmed_at: data.user.email_confirmed_at,
-        user_metadata: (data.user.user_metadata || {}) as Record<string, unknown>,
-      };
+    try {
+      const { data, error } = await supabaseAdmin.auth.getUser(token);
+      if (!error && data.user) {
+        return {
+          id: data.user.id,
+          email: data.user.email,
+          email_confirmed_at: data.user.email_confirmed_at,
+          user_metadata: (data.user.user_metadata || {}) as Record<string, unknown>,
+        };
+      }
+    } catch {
+      // Fall through to public /auth/v1/user verification with anon key
     }
-    return null;
   }
 
   const pickValid = (candidates: Array<string | undefined>) => {
@@ -393,7 +434,7 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
   }
   const user = await verifyTokenAndLoadUser(token);
   if (!user) {
-    if (source === 'cookie') clearSessionCookie(res);
+    if (source === 'cookie') clearSessionCookie(res, req);
     return res.status(401).json({ error: 'Invalid or expired session token' });
   }
   if (user.status === 'suspended') {

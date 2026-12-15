@@ -13,6 +13,7 @@ import {
   verifyTokenAndLoadUser,
   setSessionCookie,
   signSessionToken,
+  upsertSupabaseUser,
   requireAuth,
   rateLimit,
   type AuthRequest,
@@ -162,12 +163,12 @@ export function registerAuthRoutes(app: Express) {
     }
     const user = await verifyTokenAndLoadUser(token);
     if (!user || user.status !== 'active') {
-      if (source === 'cookie') clearSessionCookie(res);
+      if (source === 'cookie') clearSessionCookie(res, req);
       return res.json({ authenticated: false, token: null, user: null });
     }
     const sessionToken = token.startsWith('kith.') ? token : signSessionToken(user.id, user.uid);
     if (source === 'bearer' && !token.startsWith('kith.')) {
-      setSessionCookie(res, sessionToken);
+      setSessionCookie(res, sessionToken, req);
     }
     const perms = await loadUserPermissions(user);
     return res.json({
@@ -177,8 +178,8 @@ export function registerAuthRoutes(app: Express) {
     });
   });
 
-  app.post('/api/auth/logout', (_req, res: Response) => {
-    clearSessionCookie(res);
+  app.post('/api/auth/logout', (req, res: Response) => {
+    clearSessionCookie(res, req);
     return res.json({ success: true });
   });
 
@@ -241,7 +242,7 @@ export function registerAuthRoutes(app: Express) {
 
       const token = signSessionToken(created.id, created.uid);
       const perms = await loadUserPermissions(created);
-      setSessionCookie(res, token);
+      setSessionCookie(res, token, req);
       return res.status(201).json({
         token,
         user: { ...sanitizeSelfUser(created), ...perms },
@@ -273,8 +274,82 @@ export function registerAuthRoutes(app: Express) {
         .where(or(eq(users.email, identifier), eq(users.username, identifier)))
         .limit(1);
 
-      const user = found[0];
-      if (!user || !user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
+      let user = found[0];
+      const passwordMatchedLocally =
+        Boolean(user?.passwordHash) && verifyPassword(parsed.data.password, user!.passwordHash!);
+      let passwordMatchedViaSupabase = false;
+
+      if (!passwordMatchedLocally && identifier.includes('@')) {
+        const supabaseUrl = pickValidAuthEnv([
+          process.env.SUPABASE_URL,
+          process.env.VITE_SUPABASE_URL,
+          process.env.NEXT_PUBLIC_SUPABASE_URL,
+        ])
+          .replace(/\/rest\/v1\/?$/i, '')
+          .replace(/\/+$/, '');
+        const supabaseAnon = pickValidAuthEnv([
+          process.env.SUPABASE_ANON_KEY,
+          process.env.VITE_SUPABASE_ANON_KEY,
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+          process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+        ]);
+        if (supabaseUrl && supabaseAnon) {
+          try {
+            const sbRes = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                apikey: supabaseAnon,
+              },
+              body: JSON.stringify({ email: identifier, password: parsed.data.password }),
+            });
+            if (sbRes.ok) {
+              const sbJson = (await sbRes.json()) as {
+                user?: {
+                  id?: string;
+                  email?: string;
+                  email_confirmed_at?: string | null;
+                  user_metadata?: Record<string, unknown>;
+                };
+              };
+              if (sbJson.user?.id) {
+                const meta = sbJson.user.user_metadata || {};
+                user = await upsertSupabaseUser({
+                  uid: sbJson.user.id,
+                  email: sbJson.user.email || identifier,
+                  name:
+                    typeof meta.full_name === 'string'
+                      ? meta.full_name
+                      : typeof meta.name === 'string'
+                        ? meta.name
+                        : undefined,
+                  picture:
+                    typeof meta.avatar_url === 'string'
+                      ? meta.avatar_url
+                      : typeof meta.picture === 'string'
+                        ? meta.picture
+                        : undefined,
+                  emailVerified: Boolean(sbJson.user.email_confirmed_at),
+                });
+                passwordMatchedViaSupabase = true;
+              }
+            }
+          } catch {
+            // Fall through to standard credential check
+          }
+        }
+      }
+
+      const authenticated = passwordMatchedLocally || passwordMatchedViaSupabase;
+      if (!user) {
+        return res.status(401).json({ error: 'Invalid credentials' });
+      }
+      if (!authenticated && !user.passwordHash) {
+        return res.status(401).json({
+          error: 'This account uses Google sign-in. Click Continue with Google to sign in.',
+        });
+      }
+      if (!authenticated) {
         return res.status(401).json({ error: 'Invalid credentials' });
       }
       if (user.status === 'suspended') {
@@ -287,7 +362,7 @@ export function registerAuthRoutes(app: Express) {
       await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, user.id));
       const token = signSessionToken(user.id, user.uid);
       const perms = await loadUserPermissions(user);
-      setSessionCookie(res, token);
+      setSessionCookie(res, token, req);
       return res.json({
         token,
         user: { ...sanitizeSelfUser(user), ...perms },
@@ -310,7 +385,7 @@ export function registerAuthRoutes(app: Express) {
     }
     const token = signSessionToken(req.currentUser.id, req.currentUser.uid);
     const perms = await loadUserPermissions(req.currentUser);
-    setSessionCookie(res, token);
+    setSessionCookie(res, token, req);
     return res.json({ token, user: { ...sanitizeSelfUser(req.currentUser), ...perms } });
   });
 

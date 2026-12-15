@@ -25,7 +25,17 @@ function resolveDatabaseConnectionString(): string {
     process.env.SUPABASE_DB_URL,
     process.env.POSTGRES_URL,
     process.env.POSTGRES_PRISMA_URL,
+    process.env.POSTGRES_URL_NON_POOLING,
+    process.env.STORAGE_POSTGRES_URL,
   ];
+  for (const [key, val] of Object.entries(process.env)) {
+    if (
+      (key.endsWith('_POSTGRES_URL') || key.endsWith('_DATABASE_URL')) &&
+      !candidates.includes(val)
+    ) {
+      candidates.push(val);
+    }
+  }
   for (const raw of candidates) {
     const trimmed = (raw || '').trim();
     if (trimmed && !isPlaceholderEnvValue(trimmed)) {

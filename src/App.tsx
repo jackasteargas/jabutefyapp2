@@ -114,9 +114,18 @@ function AuthenticatedShell() {
         if (active) {
           setSession(data.token || accessToken, data.user);
           queryClient.invalidateQueries();
+          if (
+            window.location.search.includes('code=') ||
+            window.location.hash.includes('access_token=')
+          ) {
+            window.history.replaceState({}, document.title, window.location.pathname);
+          }
         }
-      } catch {
+      } catch (err: any) {
         lastSyncedToken = null;
+        if (active) {
+          openAuthModal(err?.message || 'Unable to finish sign-in. Please try again.');
+        }
       }
     };
 
