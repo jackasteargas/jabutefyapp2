@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express, { type Express } from 'express';
+import { createCorsMiddleware } from './cors.ts';
 import { ensureAdminSchema } from './adminSchemaBootstrap.ts';
 import { registerAuthRoutes } from './routes/authRoutes.ts';
 import { registerMediaRoutes } from './media.ts';
@@ -16,6 +17,7 @@ export async function createExpressApp(): Promise<Express> {
 
   const app = express();
   app.set('trust proxy', true);
+  app.use(createCorsMiddleware());
   app.use(express.json({ limit: '4mb' }));
 
   // Basic security headers (avoiding X-Frame-Options so embedded previews work)

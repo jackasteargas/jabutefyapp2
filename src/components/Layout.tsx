@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { getFetchCredentials, resolveApiUrl } from '../lib/mobileRuntime';
 import { resolveNotificationRoute } from '../lib/notificationRoute';
 import { prefetchRoute } from '../lib/routePrefetch';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -101,9 +102,9 @@ export function MobileMenuView() {
   const handleSignOut = async () => {
     await Promise.allSettled([
       getOrCreateSupabaseClient()?.auth.signOut(),
-      fetch('/api/auth/logout', {
+      fetch(resolveApiUrl('/api/auth/logout'), {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: getFetchCredentials(),
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
       }),
     ]);
@@ -717,9 +718,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const handleSignOut = async () => {
     await Promise.allSettled([
       getOrCreateSupabaseClient()?.auth.signOut(),
-      fetch('/api/auth/logout', {
+      fetch(resolveApiUrl('/api/auth/logout'), {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: getFetchCredentials(),
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
       }),
     ]);

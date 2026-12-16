@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { getOrCreateSupabaseClient } from './lib/supabase';
 import { apiFetch } from './lib/api';
+import { getFetchCredentials, resolveApiUrl } from './lib/mobileRuntime';
 import {
   loadAdminDashboardView,
   loadCreateView,
@@ -17,6 +18,7 @@ import {
   loadSettingsView,
 } from './lib/routePrefetch';
 import { useAppStore, type SelfUser } from './store/useAppStore';
+import { useCapacitorNative } from './hooks/useCapacitorNative';
 import { useWebSocket } from './hooks/useWebSocket';
 import { AuthModal, CompleteNewAccountModal, KithWordmark } from './components/AuthGate';
 import { Layout, MobileMenuView, MobileNotificationsView } from './components/Layout';
@@ -114,6 +116,8 @@ function AuthenticatedShell() {
   const setSession = useAppStore((s) => s.setSession);
   const setAuthReady = useAppStore((s) => s.setAuthReady);
   const openAuthModal = useAppStore((s) => s.openAuthModal);
+
+  useCapacitorNative();
 
   const [typingUsers, setTypingUsers] = useState<Record<number, number[]>>({});
 
@@ -223,9 +227,9 @@ function AuthenticatedShell() {
         } = client.auth.onAuthStateChange((event, session) => {
           if (event === 'SIGNED_OUT') {
             lastSyncedToken = null;
-            fetch('/api/auth/logout', {
+            fetch(resolveApiUrl('/api/auth/logout'), {
               method: 'POST',
-              credentials: 'same-origin',
+              credentials: getFetchCredentials(),
               headers: { 'X-Requested-With': 'XMLHttpRequest' },
             }).catch(() => {});
             signOutState();

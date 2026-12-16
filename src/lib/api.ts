@@ -1,4 +1,9 @@
 import { useAppStore } from '../store/useAppStore';
+import {
+  getFetchCredentials,
+  resolveApiMediaTree,
+  resolveApiUrl,
+} from './mobileRuntime';
 
 function sanitizeUserErrorMessage(raw: string): string {
   if (!raw) return 'Something went wrong. Please try again.';
@@ -65,10 +70,12 @@ export async function apiFetch<T = unknown>(
 
   let res: Response;
   let text: string;
+  const resolvedUrl = resolveApiUrl(path);
+  const fetchCredentials = options.credentials ?? getFetchCredentials();
   try {
-    res = await fetch(path, {
+    res = await fetch(resolvedUrl, {
       ...options,
-      credentials: options.credentials ?? 'same-origin',
+      credentials: fetchCredentials,
       cache: options.cache ?? (isRead ? 'no-store' : undefined),
       headers,
       signal: controller ? controller.signal : options.signal,
@@ -120,7 +127,7 @@ export async function apiFetch<T = unknown>(
       parsed
     );
   }
-  return parsed as T;
+  return resolveApiMediaTree(parsed) as T;
 }
 
 export async function uploadMediaWithProgress(
@@ -231,8 +238,8 @@ export async function uploadMediaWithProgress(
     if (signal) {
       signal.addEventListener('abort', onAbort, { once: true });
     }
-    xhr.open('POST', '/api/media/upload');
-    xhr.withCredentials = true;
+    xhr.open('POST', resolveApiUrl('/api/media/upload'));
+    xhr.withCredentials = getFetchCredentials() !== 'omit';
     xhr.timeout = 300_000;
     xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
     if (token) {

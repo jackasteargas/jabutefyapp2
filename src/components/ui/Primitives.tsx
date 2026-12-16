@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { ThumbsUp, Heart, X } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { resolveMediaUrl } from '../../lib/mobileRuntime';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -158,6 +159,8 @@ export function Avatar({
     .map((p) => p[0]?.toUpperCase() || '')
     .join('');
 
+  const resolvedSrc = resolveMediaUrl(src);
+
   return (
     <div
       className={cn(
@@ -167,9 +170,9 @@ export function Avatar({
         className
       )}
     >
-      {src ? (
+      {resolvedSrc ? (
         <img
-          src={src}
+          src={resolvedSrc}
           alt={name}
           referrerPolicy="no-referrer"
           className="h-full w-full rounded-full object-cover bg-[var(--fb-button)]"
@@ -383,6 +386,7 @@ export function SmoothImage({
   draggable?: boolean;
   onDimensions?: (width: number, height: number) => void;
 }) {
+  const resolvedSrc = resolveMediaUrl(src);
   const imgRef = React.useRef<HTMLImageElement | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
@@ -395,9 +399,9 @@ export function SmoothImage({
     } else {
       setLoaded(false);
     }
-  }, [src, onDimensions]);
+  }, [resolvedSrc, onDimensions]);
 
-  if (failed || !src) {
+  if (failed || !resolvedSrc) {
     return (
       <div
         role="img"
@@ -423,7 +427,7 @@ export function SmoothImage({
       )}
       <img
         ref={imgRef}
-        src={src}
+        src={resolvedSrc}
         alt={alt}
         referrerPolicy="no-referrer"
         loading={loading}

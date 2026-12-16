@@ -1,6 +1,12 @@
 // Client-side persistent media cache (Cache Storage API + in-memory blob URL LRU)
 // Enables instant 0ms video playback, seeking, and looping once cached.
 
+import {
+  getConfiguredApiBaseUrl,
+  getFetchCredentials,
+  resolveApiUrl,
+} from './mobileRuntime';
+
 const CACHE_NAME = 'jabutefy-media-v1';
 const MAX_CACHEABLE_BYTES = 35 * 1024 * 1024; // 35MB cap per video for safe mobile RAM/disk usage
 const MAX_BLOB_ENTRIES = 12;
@@ -15,9 +21,11 @@ function supportsCacheStorage(): boolean {
 function isCacheableUrl(url: string): boolean {
   if (!url) return false;
   const origin = window.location.origin;
+  const remoteBase = getConfiguredApiBaseUrl();
   return (
     url.startsWith('/api/media/file/') ||
-    url.startsWith(`${origin}/api/media/file/`)
+    url.startsWith(`${origin}/api/media/file/`) ||
+    (Boolean(remoteBase) && url.startsWith(`${remoteBase}/api/media/file/`))
   );
 }
 
@@ -91,15 +99,18 @@ export function prefetchMediaToCache(url: string): Promise<string | null> {
       const existing = await getCachedMediaUrl(url);
       if (existing) return existing;
 
+      const targetUrl = resolveApiUrl(url);
+      const credentials = getFetchCredentials();
+
       // Probe file size with HEAD so we never blow up mobile memory on huge 100MB+ uploads
-      const headRes = await fetch(url, { method: 'HEAD', credentials: 'same-origin' });
+      const headRes = await fetch(targetUrl, { method: 'HEAD', credentials });
       if (!headRes.ok) return null;
       const lenHeader = headRes.headers.get('content-length');
       const size = lenHeader ? Number(lenHeader) : 0;
       if (size > MAX_CACHEABLE_BYTES) return null;
 
       // Fetch full asset (200 OK) so Cache Storage holds the complete playable file
-      const res = await fetch(url, { credentials: 'same-origin', cache: 'force-cache' });
+      const res = await fetch(targetUrl, { credentials, cache: 'force-cache' });
       if (!res.ok || res.status !== 200) return null;
 
       if (supportsCacheStorage()) {

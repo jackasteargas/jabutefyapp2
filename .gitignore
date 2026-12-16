@@ -8,3 +8,9 @@ coverage/
 !.env.example
 uploads/
 .vercel
+*.apk
+*.aab
+*.jks
+*.keystore
+android/app/build/
+android/.gradle/

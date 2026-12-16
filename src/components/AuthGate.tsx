@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Check, Eye, EyeOff, Loader2, Sparkles, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { getOAuthRedirectUrl, isNativeMobileApp } from '../lib/mobileRuntime';
 import { validatePersonName } from '../lib/nameValidation';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
 
@@ -203,13 +204,14 @@ export function AuthGate({
       setErrorMsg('Google sign-in is currently unavailable. Please sign in with email or create an account below.');
       return;
     }
-    const isEmbeddedIframe = typeof window !== 'undefined' && window.self !== window.top;
+    const isEmbeddedIframe =
+      !isNativeMobileApp() && typeof window !== 'undefined' && window.self !== window.top;
     setGoogleBusy(true);
     try {
       const { data, error } = await activeSupabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: getOAuthRedirectUrl(),
           skipBrowserRedirect: isEmbeddedIframe,
         },
       });

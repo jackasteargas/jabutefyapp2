@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { PostItem, SubtitleTrackItem } from '../components/PostCard';
 import { apiFetch } from './api';
+import { getFetchCredentials, resolveMediaUrl } from './mobileRuntime';
 import { useAppStore } from '../store/useAppStore';
 
 export type DownloadStatus = 'downloading' | 'completed' | 'failed';
@@ -281,11 +282,15 @@ async function runChunkedDownload(record: OfflineDownloadRecord, resumeFromParti
     let mimeType = existingPartial?.mimeType || currentRecord.mimeType || 'video/mp4';
     const chunks: Blob[] = existingPartial?.chunks ? [...existingPartial.chunks] : [];
 
+    const targetMediaUrl = resolveMediaUrl(currentRecord.mediaUrl);
+    const fetchCredentials = getFetchCredentials();
+
     // Probe HEAD for total size & storage quota check before streaming
     if (totalBytes === 0) {
       try {
-        const headRes = await fetch(currentRecord.mediaUrl, {
+        const headRes = await fetch(targetMediaUrl, {
           method: 'HEAD',
+          credentials: fetchCredentials,
           signal: controller.signal,
         });
         if (headRes.ok) {
@@ -317,8 +322,9 @@ async function runChunkedDownload(record: OfflineDownloadRecord, resumeFromParti
     }
 
     if (!(bytesReceived > 0 && totalBytes > 0 && bytesReceived >= totalBytes)) {
-      const response = await fetch(currentRecord.mediaUrl, {
+      const response = await fetch(targetMediaUrl, {
         headers,
+        credentials: fetchCredentials,
         signal: controller.signal,
       });
 
@@ -418,7 +424,10 @@ async function runChunkedDownload(record: OfflineDownloadRecord, resumeFromParti
     let thumbnailBlob: Blob | undefined;
     if (currentRecord.thumbnailUrl) {
       try {
-        const thumbRes = await fetch(currentRecord.thumbnailUrl, { signal: controller.signal });
+        const thumbRes = await fetch(resolveMediaUrl(currentRecord.thumbnailUrl), {
+          credentials: fetchCredentials,
+          signal: controller.signal,
+        });
         if (thumbRes.ok) {
           thumbnailBlob = await thumbRes.blob();
         }

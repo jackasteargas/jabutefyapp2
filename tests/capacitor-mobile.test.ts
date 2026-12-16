@@ -1,0 +1,125 @@
+import http from 'http';
+import express from 'express';
+import { describe, expect, it } from 'vitest';
+import {
+  NATIVE_OAUTH_CALLBACK_URL,
+  getFetchCredentials,
+  getOAuthRedirectUrl,
+  normalizeApiBaseUrl,
+  resolveApiMediaTree,
+  resolveApiUrl,
+  resolveMediaUrl,
+  resolveWsUrl,
+} from '../src/lib/mobileRuntime.ts';
+import { buildAllowedCorsOrigins, createCorsMiddleware } from '../src/server/cors.ts';
+
+describe('Mobile Runtime & Web Preservation', () => {
+  it('normalizes valid HTTP/HTTPS API base URLs and rejects invalid ones', () => {
+    expect(normalizeApiBaseUrl('https://api.jabutefy.com///')).toBe('https://api.jabutefy.com');
+    expect(normalizeApiBaseUrl('http://10.0.2.2:3000/')).toBe('http://10.0.2.2:3000');
+    expect(normalizeApiBaseUrl('javascript:alert(1)')).toBe('');
+    expect(normalizeApiBaseUrl('not-a-url')).toBe('');
+    expect(normalizeApiBaseUrl('')).toBe('');
+  });
+
+  it('preserves 100% unchanged relative URLs and credentials on standard web builds', () => {
+    const sample = {
+      post: {
+        id: 1,
+        author: { avatarUrl: '/api/media/file/avatar.jpg' },
+        media: [{ url: '/api/media/file/video.mp4', thumbnailUrl: '/api/media/file/thumb.jpg' }],
+      },
+    };
+
+    expect(resolveApiUrl('/api/posts/feed', '', false)).toBe('/api/posts/feed');
+    expect(resolveMediaUrl('/api/media/file/avatar.jpg', '', false)).toBe(
+      '/api/media/file/avatar.jpg'
+    );
+    expect(resolveApiMediaTree(sample, '', false)).toBe(sample);
+    expect(
+      resolveWsUrl('tok123', '', false, { protocol: 'https:', host: 'jabutefy.example.com' })
+    ).toBe('wss://jabutefy.example.com/ws?token=tok123');
+    expect(getFetchCredentials('', false)).toBe('same-origin');
+    expect(getOAuthRedirectUrl(false, 'https://jabutefy.example.com')).toBe(
+      'https://jabutefy.example.com'
+    );
+  });
+
+  it('resolves remote API, media, WebSocket, and OAuth callback URLs inside Capacitor', () => {
+    const apiBase = 'https://api.jabutefy.com';
+
+    expect(resolveApiUrl('/api/auth/login', apiBase, true)).toBe(
+      'https://api.jabutefy.com/api/auth/login'
+    );
+    // Bundled local assets remain relative inside the APK
+    expect(resolveApiUrl('/assets/aistudio/logo.png', apiBase, true)).toBe(
+      '/assets/aistudio/logo.png'
+    );
+    expect(resolveMediaUrl('/api/media/file/clip.mp4', apiBase, true)).toBe(
+      'https://api.jabutefy.com/api/media/file/clip.mp4'
+    );
+
+    const payload = {
+      user: { avatarUrl: '/api/media/file/u1.png', coverUrl: '/src/assets/cover.jpg' },
+      posts: [{ media: [{ url: '/api/media/file/p1.mp4' }] }],
+    };
+    const resolved = resolveApiMediaTree(payload, apiBase, true);
+    expect(resolved.user.avatarUrl).toBe('https://api.jabutefy.com/api/media/file/u1.png');
+    expect(resolved.user.coverUrl).toBe('/src/assets/cover.jpg');
+    expect(resolved.posts[0].media[0].url).toBe('https://api.jabutefy.com/api/media/file/p1.mp4');
+
+    expect(resolveWsUrl('abc', apiBase, true)).toBe('wss://api.jabutefy.com/ws?token=abc');
+    expect(getFetchCredentials(apiBase, true)).toBe('omit');
+    expect(getOAuthRedirectUrl(true, 'https://localhost')).toBe(NATIVE_OAUTH_CALLBACK_URL);
+  });
+});
+
+describe('Capacitor Backend CORS Allowlist', () => {
+  it('allows Capacitor WebView origins and configured domains without wildcard', async () => {
+    const origins = buildAllowedCorsOrigins({
+      APP_URL: 'https://jabutefy.example.com',
+      ALLOWED_ORIGINS: 'https://staging.jabutefy.example.com',
+    });
+    expect(origins.has('https://localhost')).toBe(true);
+    expect(origins.has('capacitor://localhost')).toBe(true);
+    expect(origins.has('https://jabutefy.example.com')).toBe(true);
+    expect(origins.has('https://staging.jabutefy.example.com')).toBe(true);
+    expect(origins.has('*')).toBe(false);
+
+    const app = express();
+    app.use(
+      createCorsMiddleware({
+        APP_URL: 'https://jabutefy.example.com',
+      })
+    );
+    app.get('/api/ping', (_req, res) => res.json({ ok: true }));
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      const preflightAllowed = await fetch(`${base}/api/ping`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://localhost' },
+      });
+      expect(preflightAllowed.status).toBe(204);
+      expect(preflightAllowed.headers.get('access-control-allow-origin')).toBe('https://localhost');
+      expect(preflightAllowed.headers.get('access-control-allow-credentials')).toBe('true');
+      expect(preflightAllowed.headers.get('access-control-allow-headers')).toContain('Range');
+      expect(preflightAllowed.headers.get('access-control-expose-headers')).toContain('Content-Range');
+
+      const preflightBlocked = await fetch(`${base}/api/ping`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://evil.example.net' },
+      });
+      expect(preflightBlocked.status).toBe(403);
+      expect(preflightBlocked.headers.get('access-control-allow-origin')).toBeNull();
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { loadNativeSessionToken, saveNativeSessionToken } from '../lib/mobileRuntime';
 
 export interface SelfUser {
   id: number;
@@ -264,7 +265,7 @@ function getInitialDarkMode(): boolean {
 }
 
 export const useAppStore = create<AppState>((set) => ({
-  token: null,
+  token: loadNativeSessionToken(),
   user: null,
   authReady: false,
   authModalOpen: false,
@@ -299,13 +300,15 @@ export const useAppStore = create<AppState>((set) => ({
   videoQueue: [],
   queueIndex: 0,
 
-  setSession: (token, user) =>
+  setSession: (token, user) => {
+    saveNativeSessionToken(token);
     set((state) => ({
       token,
       user,
       authModalOpen: user ? false : state.authModalOpen,
       authPromptReason: user ? null : state.authPromptReason,
-    })),
+    }));
+  },
   setUser: (user) => set({ user }),
   setAuthReady: (authReady) => set({ authReady }),
   openAuthModal: (reason) =>
@@ -613,7 +616,8 @@ export const useAppStore = create<AppState>((set) => ({
         ...state.adminEvents,
       ].slice(0, 40),
     })),
-  signOutState: () =>
+  signOutState: () => {
+    saveNativeSessionToken(null);
     set({
       token: null,
       user: null,
@@ -639,5 +643,6 @@ export const useAppStore = create<AppState>((set) => ({
       videoQueue: [],
       queueIndex: 0,
       onboardingNewUser: false,
-    }),
+    });
+  },
 }));

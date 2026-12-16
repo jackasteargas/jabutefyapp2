@@ -4,6 +4,12 @@ import { useAppStore } from '../store/useAppStore';
 import { resolveNotificationRoute } from '../lib/notificationRoute';
 import { getOrCreateSupabaseClient } from '../lib/supabase';
 import {
+  getFetchCredentials,
+  resolveApiMediaTree,
+  resolveApiUrl,
+  resolveWsUrl,
+} from '../lib/mobileRuntime';
+import {
   patchCommentReactionInCache,
   patchPostInCaches,
   prependPublicPostToFeeds,
@@ -39,7 +45,11 @@ export function useWebSocket(
       setWsConnected(wsUp || sbUp);
     };
 
-    const handleMessage = (msg: WsMessage) => {
+    const handleMessage = (rawMsg: WsMessage) => {
+      const msg: WsMessage = {
+        ...rawMsg,
+        data: resolveApiMediaTree(rawMsg.data),
+      };
       const state = useAppStore.getState();
       const me = state.user;
       const isAuthed = Boolean(state.token && me);
@@ -247,7 +257,8 @@ export function useWebSocket(
               );
             }
           } else if (msg.event === 'account:permissions_updated' && isAuthed) {
-            fetch('/api/auth/me', {
+            fetch(resolveApiUrl('/api/auth/me'), {
+              credentials: getFetchCredentials(),
               headers: { Authorization: `Bearer ${token}` },
             })
               .then((r) => (r.ok ? r.json() : null))
@@ -340,10 +351,7 @@ export function useWebSocket(
 
     const connect = () => {
       if (stopped) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = token
-        ? `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`
-        : `${proto}//${window.location.host}/ws`;
+      const url = resolveWsUrl(token);
       const ws = new WebSocket(url);
       wsRef.current = ws;
 
