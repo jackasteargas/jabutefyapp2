@@ -17,9 +17,10 @@ import {
   X,
 } from 'lucide-react';
 import {
-  AnimatedHandshakeIcon,
+  AnimatedHeartIcon,
   Avatar,
   SocialCommentIcon,
+  VerifiedBadge,
   formatCompactCount,
   formatRelativeTime,
 } from './Primitives';
@@ -46,6 +47,8 @@ export interface ThreadComment {
     username: string;
     fullName: string;
     avatarUrl: string;
+    isVerified?: boolean;
+    role?: string;
   };
   reactionCount?: number;
   myReaction?: boolean;
@@ -85,6 +88,7 @@ export function CommentThread({
   showComposer = true,
   compact = false,
   separateScroll = false,
+  topSlot,
 }: {
   comments: ThreadComment[];
   isLoading?: boolean;
@@ -107,6 +111,7 @@ export function CommentThread({
   showComposer?: boolean;
   compact?: boolean;
   separateScroll?: boolean;
+  topSlot?: React.ReactNode;
 }) {
   const [replyTo, setReplyTo] = useState<ThreadComment | null>(null);
   const [text, setText] = useState('');
@@ -313,41 +318,43 @@ export function CommentThread({
 
         {/* Right comment content column */}
         <div className="min-w-0 flex-1">
-          {/* Header: Name + optional Author label · @handle · time + options (...) */}
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-1 leading-tight">
+          {/* Header: Single-line Name + optional Author label · @handle · time + options (...) */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-hidden leading-[1.2]">
               <button
                 type="button"
                 onClick={() => onNavigateProfile(comment.author.username)}
-                className={`truncate text-[var(--fb-ink)] hover:underline ${
-                  isReply ? 'text-[13px] font-semibold' : 'text-[15px] font-bold'
+                className={`inline-flex min-w-0 flex-[0_1_auto] items-center gap-1 truncate text-[var(--fb-ink)] hover:underline ${
+                  isReply ? 'text-[13px] font-semibold' : 'text-[14.5px] font-bold'
                 }`}
               >
-                {comment.author.fullName}
+                <span className="truncate">{comment.author.fullName}</span>
+                {comment.author.isVerified && <VerifiedBadge size={isReply ? 'xs' : 'sm'} />}
               </button>
               {isPostAuthor && (
                 <span
-                  className={`rounded bg-[var(--fb-blue-soft)] px-1.5 py-[1px] font-semibold text-[var(--fb-blue)] ${
-                    isReply ? 'text-[10px]' : 'text-[11px]'
+                  className={`shrink-0 rounded bg-[var(--fb-blue-soft)] px-1.5 py-[1px] font-semibold text-[var(--fb-blue)] ${
+                    isReply ? 'text-[10px]' : 'text-[10.5px]'
                   }`}
                 >
                   Author
                 </span>
               )}
               <span
-                className={`truncate text-[var(--fb-ink-muted)] ${
+                className={`min-w-0 flex-[0_9999_auto] truncate text-[var(--fb-ink-muted)] ${
                   isReply ? 'text-[11px]' : 'text-[12.5px]'
                 }`}
               >
                 @{comment.author.username}
               </span>
               <span
-                className={`text-[var(--fb-ink-muted)] ${isReply ? 'text-[11px]' : 'text-[12.5px]'}`}
+                aria-hidden="true"
+                className={`shrink-0 text-[var(--fb-ink-muted)] ${isReply ? 'text-[11px]' : 'text-[12.5px]'}`}
               >
                 ·
               </span>
               <span
-                className={`shrink-0 text-[var(--fb-ink-muted)] ${
+                className={`shrink-0 whitespace-nowrap text-[var(--fb-ink-muted)] ${
                   isReply ? 'text-[11px]' : 'text-[12.5px]'
                 }`}
               >
@@ -364,8 +371,8 @@ export function CommentThread({
                   e.stopPropagation();
                   setOpenMenuId((prev) => (prev === comment.id ? null : comment.id));
                 }}
-                className={`flex items-center justify-center rounded-full text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-button)] hover:text-[var(--fb-ink)] active:scale-95 ${
-                  isReply ? 'h-6 w-6' : 'h-7 w-7'
+                className={`-my-1 -mr-1 flex items-center justify-center rounded-full text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-button)] hover:text-[var(--fb-ink)] active:scale-95 ${
+                  isReply ? 'h-5 w-5' : 'h-6 w-6'
                 }`}
               >
                 <MoreHorizontal className={isReply ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
@@ -548,10 +555,10 @@ export function CommentThread({
           ) : (
             comment.content && (
               <p
-                className={`mt-1 whitespace-pre-wrap break-words ${
+                className={`mt-0.5 whitespace-pre-wrap break-words ${
                   isReply
-                    ? 'text-[13px] leading-[1.42] text-[#0F1419]/90 dark:text-[#E7E9EA]/90'
-                    : 'text-[15px] leading-[1.48] text-[#0F1419] dark:text-[#E7E9EA]'
+                    ? 'text-[13px] leading-[1.38] text-[#0F1419]/90 dark:text-[#E7E9EA]/90'
+                    : 'text-[14.5px] leading-[1.42] text-[#0F1419] dark:text-[#E7E9EA]'
                 }`}
               >
                 <RichText text={comment.content} />
@@ -561,9 +568,9 @@ export function CommentThread({
 
           {renderCommentAttachment(comment, isReply)}
 
-          {/* Clean, responsive comment action row */}
+          {/* Clean, compact comment action row */}
           <div
-            className={`mt-1.5 flex items-center gap-2 text-[var(--fb-ink-muted)] ${
+            className={`mt-1 flex items-center gap-1.5 text-[var(--fb-ink-muted)] ${
               isReply ? 'text-[11px]' : 'text-[12px]'
             }`}
           >
@@ -580,9 +587,9 @@ export function CommentThread({
                 }
               }}
               aria-label={`Reply to ${comment.author.fullName}`}
-              className="inline-flex min-h-[28px] -ml-1.5 items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors hover:bg-[var(--fb-blue-soft)] hover:text-[var(--fb-blue)] active:scale-95"
+              className="-ml-1.5 inline-flex min-h-[24px] items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors hover:bg-[var(--fb-blue-soft)] hover:text-[var(--fb-blue)] active:scale-95"
             >
-              <SocialCommentIcon className={isReply ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+              <SocialCommentIcon className={isReply ? 'h-3.5 w-3.5' : 'h-[15px] w-[15px]'} />
               {replyCount > 0 && (
                 <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[12px]'}`}>
                   {formatCompactCount(replyCount)}
@@ -606,17 +613,17 @@ export function CommentThread({
                   }
                   onReactComment(comment.id);
                 }}
-                aria-label={comment.myReaction ? 'Remove handshake' : 'Like with handshake'}
-                className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors active:scale-95 ${
+                aria-label={comment.myReaction ? 'Unlike comment' : 'Like comment'}
+                className={`inline-flex min-h-[24px] items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors active:scale-95 ${
                   comment.myReaction
-                    ? 'text-[var(--fb-blue)] hover:bg-[var(--fb-blue-soft)]'
-                    : 'hover:bg-[var(--fb-blue-soft)] hover:text-[var(--fb-blue)]'
+                    ? 'text-[#F33E58] hover:bg-[#F33E58]/10'
+                    : 'hover:bg-[#F33E58]/10 hover:text-[#F33E58]'
                 }`}
               >
-                <AnimatedHandshakeIcon
+                <AnimatedHeartIcon
                   filled={Boolean(comment.myReaction)}
                   burstKey={burstKeys[comment.id] || 0}
-                  className={isReply ? 'h-4 w-4' : 'h-[18px] w-[18px]'}
+                  className={isReply ? 'h-3.5 w-3.5' : 'h-[16px] w-[16px]'}
                 />
                 {likeCount > 0 && (
                   <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[12px]'}`}>
@@ -660,14 +667,14 @@ export function CommentThread({
         const remainingReplies = Math.max(0, replies.length - visibleReplies.length);
 
         return (
-          <div key={root.id} className={compact ? 'py-3 first:pt-1' : 'py-3.5 first:pt-1'}>
+          <div key={root.id} className={compact ? 'py-2' : 'py-2.5'}>
             {renderTweetRow(root, {
               showConnectorBelow: false,
               replyCount: replies.length,
               isReply: false,
             })}
             {visibleReplies.length > 0 && (
-              <div className="animate-view-fade ml-10 mt-2.5 space-y-2.5 border-l-2 border-[var(--fb-border)]/75 pl-3 sm:ml-12">
+              <div className="animate-view-fade ml-9 mt-1.5 space-y-2 border-l border-[var(--fb-border)]/75 pl-2.5 sm:ml-11">
                 {visibleReplies.map((rep) =>
                   renderTweetRow(rep, {
                     showConnectorBelow: false,
@@ -677,7 +684,7 @@ export function CommentThread({
               </div>
             )}
             {replies.length > 0 && (
-              <div className="mt-2 flex items-center gap-3 pl-10 text-[12px] font-semibold sm:pl-12">
+              <div className="mt-1 flex items-center gap-3 pl-9 text-[12px] font-semibold sm:pl-11">
                 {shownCount === 0 ? (
                   <button
                     type="button"
@@ -913,11 +920,16 @@ export function CommentThread({
   if (separateScroll) {
     return (
       <div className="flex h-full min-h-0 w-full flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 no-scrollbar">
-          {commentsListContent}
+        <div
+          className={`min-h-0 flex-1 overflow-y-auto no-scrollbar ${
+            topSlot ? '' : 'px-3.5 py-1.5 sm:px-4'
+          }`}
+        >
+          {topSlot}
+          <div className={topSlot ? 'px-3.5 sm:px-4' : ''}>{commentsListContent}</div>
         </div>
         {showComposer && (
-          <div className="shrink-0 border-t border-[var(--fb-border)] bg-[var(--fb-surface)] px-4 py-2.5">
+          <div className="shrink-0 border-t border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 py-2 sm:px-4">
             {composerBlock}
           </div>
         )}

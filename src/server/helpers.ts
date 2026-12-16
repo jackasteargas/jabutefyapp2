@@ -349,6 +349,7 @@ export async function hydratePosts(
       coverUrl: '',
       bio: '',
       role: 'user',
+      isVerified: false,
       isOnline: false,
       lastSeenAt: '',
       friendshipStatus: 'none' as FollowStatus,

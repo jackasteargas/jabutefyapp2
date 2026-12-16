@@ -43,6 +43,7 @@ import {
   SocialBookmarkIcon,
   SocialCommentIcon,
   SocialShareIcon,
+  VerifiedBadge,
   formatCompactCount,
   formatRelativeTime,
 } from './ui/Primitives';
@@ -66,6 +67,8 @@ export interface PostItem {
     fullName: string;
     avatarUrl: string;
     isOnline?: boolean;
+    isVerified?: boolean;
+    role?: string;
     friendshipStatus?: 'self' | 'friends' | 'outgoing' | 'incoming' | 'none';
     followerCount?: number;
   };
@@ -762,9 +765,10 @@ export function PostCard({
                 type="button"
                 title={post.author.fullName}
                 onClick={() => navigate('profile', { username: post.author.username })}
-                className="min-w-[48px] flex-[0_1_auto] truncate text-[15px] font-bold text-[var(--fb-ink)] hover:underline"
+                className="inline-flex min-w-[48px] flex-[0_1_auto] items-center gap-1 truncate text-[15px] font-bold text-[var(--fb-ink)] hover:underline"
               >
-                {post.author.fullName}
+                <span className="truncate">{post.author.fullName}</span>
+                {post.author.isVerified && <VerifiedBadge size="sm" />}
               </button>
               <button
                 type="button"
@@ -1069,9 +1073,10 @@ export function PostCard({
                   e.stopPropagation();
                   navigate('profile', { username: post.sharedPost!.author.username });
                 }}
-                className="min-w-[44px] flex-[0_1_auto] truncate text-[14px] font-bold text-[var(--fb-ink)] hover:underline"
+                className="inline-flex min-w-[44px] flex-[0_1_auto] items-center gap-1 truncate text-[14px] font-bold text-[var(--fb-ink)] hover:underline"
               >
-                {post.sharedPost.author.fullName}
+                <span className="truncate">{post.sharedPost.author.fullName}</span>
+                {post.sharedPost.author.isVerified && <VerifiedBadge size="xs" />}
               </button>
               <span className="font-display-script min-w-[36px] flex-[0_9999_auto] truncate text-[13.5px] leading-tight text-[var(--fb-ink-muted)]">
                 @{post.sharedPost.author.username}
@@ -1260,7 +1265,7 @@ export function PostCard({
 
   const modalsBlock = (
     <>
-      {/* REFRAMED POST + LARGE COMMENTS SHEET */}
+      {/* X.COM-STYLE POST DETAIL + ZERO-WASTE COMMENTS MODAL */}
       {detailOpen && (
         <div
           className="fixed inset-0 z-50 flex flex-col bg-[var(--fb-surface)] sm:items-center sm:justify-center sm:bg-black/70 sm:p-4"
@@ -1269,39 +1274,95 @@ export function PostCard({
           }}
         >
           <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[var(--fb-surface)] sm:h-[92dvh] sm:max-w-[600px] sm:rounded-xl sm:border sm:border-[var(--fb-border)] sm:shadow-2xl">
-            {/* Compact Top Bar: Back arrow + Author avatar/name/time + Close */}
+            {/* Clean Top Bar: Back arrow + "Post" title + Close */}
             <div className="flex shrink-0 items-center justify-between border-b border-[var(--fb-border)] px-3 py-2">
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={closeDetail}
                   aria-label="Back"
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-surface-alt)]"
                 >
-                  <ArrowLeft className="h-4.5 w-4.5" />
+                  <ArrowLeft className="h-[18px] w-[18px]" />
                 </button>
-                <Avatar src={post.author.avatarUrl} name={post.author.fullName} size="sm" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="truncate text-[14.5px] font-bold text-[var(--fb-ink)]">
-                      {post.author.fullName}
-                    </p>
-                    {user && !isAuthor && localFollowStatus !== 'self' && (
-                      <>
-                        <span className="text-[#65676B] dark:text-[#B0B3B8]" aria-hidden="true">
-                          ·
-                        </span>
+                <h2 className="text-[17px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
+                  Post
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeDetail}
+                aria-label="Close detail view"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--fb-button)] text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Unified Scrollable Focal Post + Reactions + Direct Comments Below + Pinned Composer */}
+            <div className="min-h-0 flex-1">
+              <CommentThread
+                comments={commentsList}
+                isLoading={commentsQuery.isLoading}
+                postAuthorId={post.authorId}
+                postAuthorUsername={post.author.username}
+                currentUser={user}
+                onNavigateProfile={(username) => {
+                  closeDetail();
+                  navigate('profile', { username });
+                }}
+                onAddComment={(content, parentId, media) =>
+                  addCommentMutation.mutate({ content, parentId, media })
+                }
+                isSubmitting={addCommentMutation.isPending}
+                onReactComment={(id) => reactCommentMutation.mutate(id)}
+                onUpdateComment={(id, content) =>
+                  updateCommentMutation.mutate({ id, content })
+                }
+                onDeleteComment={(id) => deleteCommentMutation.mutate(id)}
+                inputId={`detail-comment-${post.id}`}
+                separateScroll
+                topSlot={
+                  <article className="bg-[var(--fb-surface)]">
+                    {/* X.com Author Row */}
+                    <div className="flex items-center justify-between gap-2.5 px-4 pt-3.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeDetail();
+                          navigate('profile', { username: post.author.username });
+                        }}
+                        className="flex min-w-0 items-center gap-2.5 text-left group"
+                      >
+                        <Avatar
+                          src={post.author.avatarUrl}
+                          name={post.author.fullName}
+                          isOnline={post.author.isOnline}
+                          size="md"
+                        />
+                        <div className="min-w-0">
+                          <p className="inline-flex max-w-full items-center gap-1 truncate text-[15px] font-bold leading-tight text-[var(--fb-ink)] group-hover:underline">
+                            <span className="truncate">{post.author.fullName}</span>
+                            {post.author.isVerified && <VerifiedBadge size="sm" />}
+                          </p>
+                          <p className="font-display-script truncate text-[13.5px] leading-tight text-[var(--fb-ink-muted)]">
+                            @{post.author.username}
+                          </p>
+                        </div>
+                      </button>
+
+                      {!isAuthor && localFollowStatus !== 'self' && (
                         <button
                           type="button"
                           disabled={followMutation.isPending}
                           onClick={() => {
-                      if (!requireUser('Sign in to follow people')) return;
-                      followMutation.mutate();
-                    }}
-                          className={`shrink-0 text-[12.5px] font-semibold ${
+                            if (!requireUser('Sign in to follow people')) return;
+                            followMutation.mutate();
+                          }}
+                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-bold transition-colors ${
                             localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
-                              ? 'text-[#65676B] dark:text-[#B0B3B8]'
-                              : 'text-[#0866FF] hover:underline dark:text-[#5AA7FF]'
+                              ? 'border border-[var(--fb-border)] bg-transparent text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]'
+                              : 'bg-[var(--fb-ink)] text-[var(--fb-canvas)] hover:opacity-90'
                           }`}
                         >
                           {localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
@@ -1310,173 +1371,219 @@ export function PostCard({
                               ? 'Follow back'
                               : 'Follow'}
                         </button>
-                      </>
+                      )}
+                    </div>
+
+                    {/* Focal Post Text (Always ABOVE media, generous X.com typography & space) */}
+                    {post.content && (
+                      <div className="px-4 pt-3 pb-1">
+                        <p className="whitespace-pre-wrap break-words font-sans text-[17px] font-normal leading-[1.46] tracking-[-0.005em] text-[var(--fb-ink)] sm:text-[18px]">
+                          <RichText
+                            text={post.content}
+                            onHashtagClick={(tag) => {
+                              closeDetail();
+                              navigate('search', { searchQuery: tag });
+                            }}
+                          />
+                        </p>
+                      </div>
                     )}
-                  </div>
-                  <p className="flex items-center gap-1 text-[11px] text-[#65676B] dark:text-[#B0B3B8]">
-                    <span>{formatRelativeTime(post.createdAt)}</span>
-                    <span>·</span>
-                    <Globe className="h-2.5 w-2.5" />
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={closeDetail}
-                aria-label="Close detail view"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
 
-            {/* Compact Reframed Post/Video Stage above Comments (always smaller than comments area) */}
-            <div className="shrink-0 border-b-[4px] border-[#F0F2F5] bg-white dark:border-[#18191A] dark:bg-[#242526]">
-              {post.media[0] && (
-                post.media[0].mediaType === 'video' ? (
-                  <div className="w-full bg-black">
-                    <ReframedPostVideo
-                      src={post.media[0].url}
-                      poster={post.media[0].thumbnailUrl || undefined}
-                      initialTime={feedVideoStateRef.current.currentTime}
-                      initialPaused={feedVideoStateRef.current.paused}
-                      initialMuted={feedVideoStateRef.current.muted}
-                    />
-                  </div>
-                ) : (
-                  <div className="flex w-full justify-center px-3 pt-2.5">
-                    <img
-                      src={post.media[0].url}
-                      alt={post.media[0].caption || 'Post photo'}
-                      referrerPolicy="no-referrer"
-                      className="max-h-[34dvh] w-auto max-w-full rounded-2xl border border-[var(--fb-border)]/70 object-contain"
-                    />
-                  </div>
-                )
-              )}
+                    {/* Post Media BELOW Text */}
+                    {post.media.length > 0 && (
+                      <div className="px-4 pt-2.5">
+                        {post.media[0].mediaType === 'video' && post.media.length === 1 ? (
+                          <div className="overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 bg-black">
+                            <ReframedPostVideo
+                              src={post.media[0].url}
+                              poster={post.media[0].thumbnailUrl || undefined}
+                              initialTime={feedVideoStateRef.current.currentTime}
+                              initialPaused={feedVideoStateRef.current.paused}
+                              initialMuted={feedVideoStateRef.current.muted}
+                            />
+                          </div>
+                        ) : (
+                          <FeedMediaCarousel
+                            media={post.media}
+                            videoStateRef={feedVideoStateRef}
+                            onVideoRealView={recordRealView}
+                            onOpenLightbox={(idx) => setLightboxIndex(idx)}
+                            onOpenVideo={(item) => {
+                              closeDetail();
+                              const isReel = item.caption?.trim().toLowerCase() === 'reel';
+                              navigate(isReel ? 'reels' : 'video', {
+                                watchPostId: post.id,
+                                watchFormat: isReel ? 'reel' : 'video',
+                              });
+                            }}
+                            onDoubleTapHeart={() => {
+                              if (user) {
+                                setLikeBurstKey((k) => k + 1);
+                                if (localReaction !== 'love') {
+                                  if (!requireUser('Sign in to react to posts')) return;
+                                  reactMutation.mutate('love');
+                                }
+                              }
+                            }}
+                          />
+                        )}
+                      </div>
+                    )}
 
-              {post.content && (
-                <p className="line-clamp-2 whitespace-pre-wrap px-3.5 pt-2 text-[13px] leading-snug text-[#050505] dark:text-[#E4E6EB]">
-                  <RichText
-                    text={post.content}
-                    onHashtagClick={(tag) => {
-                      closeDetail();
-                      navigate('search', { searchQuery: tag });
-                    }}
-                  />
-                </p>
-              )}
+                    {/* Link Attachment BELOW Text */}
+                    {post.linkUrl && (
+                      <a
+                        href={post.linkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mx-4 mt-2.5 flex items-center justify-between overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] px-3 py-2 transition-colors hover:bg-[var(--fb-button)]"
+                      >
+                        <div className="min-w-0 pr-3">
+                          <p className="truncate text-[12px] text-[var(--fb-ink-muted)]">
+                            {post.linkUrl}
+                          </p>
+                          <p className="truncate text-[14px] font-bold text-[var(--fb-ink)]">
+                            {post.linkTitle || post.linkUrl}
+                          </p>
+                        </div>
+                        <ExternalLink className="h-4 w-4 shrink-0 text-[var(--fb-ink-muted)]" />
+                      </a>
+                    )}
 
-              {/* Compact 4-icon strip + reaction summary */}
-              <div className="mt-1 flex items-center justify-between border-t border-[#EFEFEF] px-2 py-0.5 dark:border-[#3E4042]">
-                <div className="grid flex-1 grid-cols-4 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!requireUser('Sign in to react to posts')) return;
-                      reactMutation.mutate(localReaction || 'love');
-                    }}
-                    aria-label={localReaction ? 'Unlike' : 'Like'}
-                    title={localReaction ? 'Unlike' : 'Like'}
-                    className={`flex h-9 items-center justify-center gap-1.5 rounded-lg transition-transform duration-100 active:scale-95 hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/60 ${
-                      localReaction ? 'text-[#F33E58]' : 'text-[#4B5563] dark:text-[#B0B3B8]'
-                    }`}
-                  >
-                    <AnimatedHeartIcon
-                      filled={Boolean(localReaction)}
-                      burstKey={likeBurstKey}
-                      className="h-[19px] w-[19px]"
-                    />
-                    {localTotal > 0 && (
-                      <span className="text-[12.5px] font-semibold font-mono-tabular">
-                        {formatCompactCount(localTotal)}
+                    {/* Quoted Repost BELOW Text */}
+                    {post.sharedPost && (
+                      <button
+                        type="button"
+                        onClick={() => openPostInspector(post.sharedPost!.id)}
+                        className="mx-4 mt-2.5 block w-[calc(100%-2rem)] rounded-xl border border-[var(--fb-border)] p-3 text-left transition-colors hover:bg-[var(--fb-surface-alt)]/75"
+                      >
+                        <div className="flex items-center gap-1.5 text-[13px]">
+                          <Avatar
+                            src={post.sharedPost.author.avatarUrl}
+                            name={post.sharedPost.author.fullName}
+                            size="xs"
+                          />
+                          <span className="truncate font-bold text-[var(--fb-ink)]">
+                            {post.sharedPost.author.fullName}
+                          </span>
+                          {post.sharedPost.author.isVerified && <VerifiedBadge size="xs" />}
+                          <span className="truncate text-[var(--fb-ink-muted)]">
+                            @{post.sharedPost.author.username}
+                          </span>
+                        </div>
+                        {post.sharedPost.content && (
+                          <p className="mt-1 line-clamp-3 text-[13.5px] leading-snug text-[var(--fb-ink)]">
+                            {post.sharedPost.content}
+                          </p>
+                        )}
+                      </button>
+                    )}
+
+                    {/* Quiet X.com Timestamp & Views Metadata Line */}
+                    <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 pt-2.5 text-[13px] text-[var(--fb-ink-muted)]">
+                      <span>
+                        {new Date(post.createdAt).toLocaleString(undefined, {
+                          hour: 'numeric',
+                          minute: '2-digit',
+                          month: 'short',
+                          day: 'numeric',
+                        })}
                       </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => document.getElementById(`detail-comment-${post.id}`)?.focus()}
-                    aria-label="Comment"
-                    title="Comment"
-                    className="flex h-9 items-center justify-center rounded-lg text-[#0866FF] hover:bg-[#F0F2F5] dark:text-[#5AA7FF] dark:hover:bg-[#3A3B3C]/60"
-                  >
-                    <SocialCommentIcon filled className="h-[19px] w-[19px]" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!requireUser('Sign in to share posts')) return;
-                      setShareOpen(true);
-                    }}
-                    aria-label="Share"
-                    title="Share"
-                    className="flex h-9 items-center justify-center rounded-lg text-[#4B5563] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]/60"
-                  >
-                    <SocialShareIcon filled={shareOpen} className="h-[19px] w-[19px]" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!requireUser('Sign in to save posts')) return;
-                      saveMutation.mutate();
-                    }}
-                    aria-label={localSaved ? 'Remove bookmark' : 'Save post'}
-                    title={localSaved ? 'Saved' : 'Save'}
-                    className={`flex h-9 items-center justify-center rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/60 ${
-                      localSaved ? 'text-[#0866FF] dark:text-[#5AA7FF]' : 'text-[#4B5563] dark:text-[#B0B3B8]'
-                    }`}
-                  >
-                    <SocialBookmarkIcon filled={localSaved} className="h-[19px] w-[19px]" />
-                  </button>
-                </div>
-              </div>
-            </div>
+                      {(post.viewCount ?? 0) > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            <strong className="font-semibold text-[var(--fb-ink)] font-mono-tabular">
+                              {formatCompactCount(post.viewCount ?? 0)}
+                            </strong>{' '}
+                            {(post.viewCount ?? 0) === 1 ? 'view' : 'views'}
+                          </span>
+                        </>
+                      )}
+                      {post.audience !== 'public' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            {post.audience === 'friends' ? (
+                              <Users className="h-3 w-3" />
+                            ) : (
+                              <Lock className="h-3 w-3" />
+                            )}
+                            <span className="capitalize">{post.audience.replace('_', ' ')}</span>
+                          </span>
+                        </>
+                      )}
+                    </div>
 
-            {/* Large Scrollable Comments Section with separate scroll & pinned composer */}
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 items-center justify-between border-b border-[#EFEFEF] px-4 py-2.5 dark:border-[#2F3336]">
-                <span className="text-[13.5px] font-bold text-[#050505] dark:text-[#E4E6EB]">
-                  Comments{' '}
-                  <span className="font-mono-tabular text-[12px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
-                    ({formatCompactCount(commentsList.length)})
-                  </span>
-                </span>
-                {localTotal > 0 && (
-                  <div className="flex items-center gap-1.5 text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
-                    <span className="flex items-center -space-x-1">
-                      {topReactions.map(([type]) => (
-                        <ReactionBadge key={type} type={type} size="xs" />
-                      ))}
-                    </span>
-                    <span className="font-mono-tabular">{formatCompactCount(localTotal)}</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="min-h-0 flex-1">
-                <CommentThread
-                  comments={commentsList}
-                  isLoading={commentsQuery.isLoading}
-                  postAuthorId={post.authorId}
-                  postAuthorUsername={post.author.username}
-                  currentUser={user}
-                  onNavigateProfile={(username) => {
-                    closeDetail();
-                    navigate('profile', { username });
-                  }}
-                  onAddComment={(content, parentId, media) =>
-                    addCommentMutation.mutate({ content, parentId, media })
-                  }
-                  isSubmitting={addCommentMutation.isPending}
-                  onReactComment={(id) => reactCommentMutation.mutate(id)}
-                  onUpdateComment={(id, content) =>
-                    updateCommentMutation.mutate({ id, content })
-                  }
-                  onDeleteComment={(id) => deleteCommentMutation.mutate(id)}
-                  inputId={`detail-comment-${post.id}`}
-                  separateScroll
-                />
-              </div>
+                    {/* Reactions Action Bar — Comments start directly below with zero wasted space */}
+                    <div className="grid grid-cols-4 gap-1 border-y border-[var(--fb-border)] px-2 py-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!requireUser('Sign in to react to posts')) return;
+                          reactMutation.mutate(localReaction || 'love');
+                        }}
+                        aria-label={localReaction ? 'Unlike' : 'Like'}
+                        title={localReaction ? 'Unlike' : 'Like'}
+                        className={`flex h-9 items-center justify-center gap-1.5 rounded-lg transition-transform duration-100 active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
+                          localReaction ? 'text-[#F33E58]' : 'text-[var(--fb-ink-muted)]'
+                        }`}
+                      >
+                        <AnimatedHeartIcon
+                          filled={Boolean(localReaction)}
+                          burstKey={likeBurstKey}
+                          className="h-[19px] w-[19px]"
+                        />
+                        {localTotal > 0 && (
+                          <span className="text-[12.5px] font-semibold font-mono-tabular">
+                            {formatCompactCount(localTotal)}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => document.getElementById(`detail-comment-${post.id}`)?.focus()}
+                        aria-label="Comment"
+                        title="Comment"
+                        className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-[var(--fb-blue)] hover:bg-[var(--fb-surface-alt)]"
+                      >
+                        <SocialCommentIcon filled className="h-[19px] w-[19px]" />
+                        {commentsList.length > 0 && (
+                          <span className="text-[12.5px] font-semibold font-mono-tabular">
+                            {formatCompactCount(commentsList.length)}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!requireUser('Sign in to share posts')) return;
+                          setShareOpen(true);
+                        }}
+                        aria-label="Share"
+                        title="Share"
+                        className="flex h-9 items-center justify-center rounded-lg text-[var(--fb-ink-muted)] hover:bg-[var(--fb-surface-alt)]"
+                      >
+                        <SocialShareIcon filled={shareOpen} className="h-[19px] w-[19px]" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!requireUser('Sign in to save posts')) return;
+                          saveMutation.mutate();
+                        }}
+                        aria-label={localSaved ? 'Remove bookmark' : 'Save post'}
+                        title={localSaved ? 'Saved' : 'Save'}
+                        className={`flex h-9 items-center justify-center rounded-lg hover:bg-[var(--fb-surface-alt)] ${
+                          localSaved ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
+                        }`}
+                      >
+                        <SocialBookmarkIcon filled={localSaved} className="h-[19px] w-[19px]" />
+                      </button>
+                    </div>
+                  </article>
+                }
+              />
             </div>
           </div>
         </div>

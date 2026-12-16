@@ -519,6 +519,7 @@ export function registerAdminRoutes(app: Express) {
       const q = String(req.query.q || '').trim();
       const roleFilter = String(req.query.role || 'all');
       const statusFilter = String(req.query.status || 'all');
+      const verifiedFilter = String(req.query.verified || 'all');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(100, Math.max(10, Number(req.query.limit) || 50));
       const offset = (page - 1) * limit;
@@ -537,6 +538,8 @@ export function registerAdminRoutes(app: Express) {
         }
         if (roleFilter !== 'all') conditions.push(eq(users.role, roleFilter));
         if (statusFilter !== 'all') conditions.push(eq(users.status, statusFilter));
+        if (verifiedFilter === 'verified') conditions.push(eq(users.isVerified, true));
+        else if (verifiedFilter === 'unverified') conditions.push(eq(users.isVerified, false));
 
         const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
         const onlineIds = getOnlineUserIds();
@@ -570,6 +573,7 @@ export function registerAdminRoutes(app: Express) {
             status: u.status,
             online: onlineIds.has(u.id),
             emailVerified: u.emailVerified,
+            isVerified: Boolean(u.isVerified),
             lastSeenAt: u.lastSeenAt.toISOString(),
             createdAt: u.createdAt.toISOString(),
           })),
@@ -590,9 +594,16 @@ export function registerAdminRoutes(app: Express) {
       const schema = z.object({
         status: z.enum(['active', 'suspended']).optional(),
         role: z.enum(['user', 'moderator', 'admin']).optional(),
+        isVerified: z.boolean().optional(),
       });
       const parsed = schema.safeParse(req.body);
-      if (!Number.isInteger(targetId) || !parsed.success) {
+      if (
+        !Number.isInteger(targetId) ||
+        !parsed.success ||
+        (parsed.data.status === undefined &&
+          parsed.data.role === undefined &&
+          parsed.data.isVerified === undefined)
+      ) {
         return res.status(400).json({ error: 'Invalid user moderation update' });
       }
       if (targetId === admin.id && parsed.data.status === 'suspended') {
@@ -604,8 +615,15 @@ export function registerAdminRoutes(app: Express) {
       try {
         const existing = await db.select().from(users).where(eq(users.id, targetId)).limit(1);
         if (!existing[0]) return res.status(404).json({ error: 'User not found' });
-        if (isMainAdminRole(existing[0].role) && parsed.data.status === 'suspended') {
-          return res.status(403).json({ error: 'Main Admin cannot be suspended' });
+        if (isMainAdminRole(existing[0].role)) {
+          if (parsed.data.status === 'suspended' || parsed.data.role) {
+            return res.status(403).json({ error: 'Main Admin role and status cannot be modified' });
+          }
+          if (parsed.data.isVerified !== undefined && !req.isMainAdmin) {
+            return res
+              .status(403)
+              .json({ error: 'Only the Main Admin can update Main Admin verification' });
+          }
         }
 
         const [updated] = await db
@@ -614,9 +632,18 @@ export function registerAdminRoutes(app: Express) {
           .where(eq(users.id, targetId))
           .returning();
 
+        const auditAction =
+          parsed.data.isVerified !== undefined &&
+          parsed.data.status === undefined &&
+          parsed.data.role === undefined
+            ? updated.isVerified
+              ? 'user_verified'
+              : 'user_unverified'
+            : 'user_updated';
+
         await writeAuditLog({
           adminId: admin.id,
-          action: 'user_updated',
+          action: auditAction,
           targetType: 'user',
           targetId,
           metadata: parsed.data,
@@ -626,8 +653,14 @@ export function registerAdminRoutes(app: Express) {
         if (parsed.data.status) {
           broadcastToUser(targetId, 'account:status_changed', { status: parsed.data.status });
         }
-        if (parsed.data.role) {
-          broadcastToUser(targetId, 'account:permissions_updated', { role: parsed.data.role });
+        if (parsed.data.role || parsed.data.isVerified !== undefined) {
+          broadcastToUser(targetId, 'account:permissions_updated', {
+            ...(parsed.data.role ? { role: parsed.data.role } : {}),
+            ...(parsed.data.isVerified !== undefined ? { isVerified: updated.isVerified } : {}),
+          });
+        }
+        if (parsed.data.isVerified !== undefined) {
+          broadcastAll('user:verified', { userId: targetId, isVerified: updated.isVerified });
         }
 
         return res.json({
@@ -637,6 +670,7 @@ export function registerAdminRoutes(app: Express) {
             email: updated.email,
             role: updated.role,
             status: updated.status,
+            isVerified: Boolean(updated.isVerified),
           },
         });
       } catch {
@@ -1069,6 +1103,22 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
+  app.get('/api/settings/public', async (_req, res: Response) => {
+    try {
+      const rows = await db
+        .select()
+        .from(systemSettings)
+        .where(eq(systemSettings.key, 'main_admin_label'))
+        .limit(1);
+      const rawLabel = rows[0]?.value?.trim() || 'Founder';
+      return res.json({
+        mainAdminLabel: rawLabel.slice(0, 32) || 'Founder',
+      });
+    } catch {
+      return res.json({ mainAdminLabel: 'Founder' });
+    }
+  });
+
   app.get(
     '/api/admin/settings',
     requireAuth,
@@ -1078,6 +1128,9 @@ export function registerAdminRoutes(app: Express) {
       const rows = await db.select().from(systemSettings);
       const settings: Record<string, string> = {};
       for (const r of rows) settings[r.key] = r.value;
+      if (!settings.main_admin_label) {
+        settings.main_admin_label = 'Founder';
+      }
       return res.json({ settings });
     } catch {
       return res.status(500).json({ error: 'Failed to load settings' });
@@ -1094,8 +1147,21 @@ export function registerAdminRoutes(app: Express) {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid settings payload' });
 
+    const normalizedEntries: Record<string, string> = {};
+    for (const [key, rawValue] of Object.entries(parsed.data)) {
+      if (key === 'main_admin_label') {
+        const cleaned = rawValue
+          .replace(/[\u0000-\u001F\u007F]/g, '')
+          .trim()
+          .slice(0, 32);
+        normalizedEntries[key] = cleaned || 'Founder';
+      } else {
+        normalizedEntries[key] = rawValue;
+      }
+    }
+
     try {
-      for (const [key, value] of Object.entries(parsed.data)) {
+      for (const [key, value] of Object.entries(normalizedEntries)) {
         await db
           .insert(systemSettings)
           .values({ key, value, updatedAt: new Date() })
@@ -1107,10 +1173,10 @@ export function registerAdminRoutes(app: Express) {
       await writeAuditLog({
         adminId: admin.id,
         action: 'system_settings_updated',
-        metadata: parsed.data,
+        metadata: normalizedEntries,
       });
-      broadcastAll('settings:updated', parsed.data);
-      return res.json({ success: true });
+      broadcastAll('settings:updated', normalizedEntries);
+      return res.json({ success: true, settings: normalizedEntries });
     } catch {
       return res.status(500).json({ error: 'Failed to update system settings' });
     }

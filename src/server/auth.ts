@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { adminPermissions, users } from '../db/schema.ts';
 import { supabaseAdmin } from '../lib/supabase-admin.ts';
+import { sanitizeOAuthPersonNames } from '../lib/nameValidation.ts';
 import {
   ADMIN_PERMISSIONS,
   isAdminPanelRole,
@@ -284,9 +285,7 @@ export async function upsertSupabaseUserWithMeta(params: {
   const isInitialAdmin =
     allExisting.length === 0 || normalizedEmail === 'jackasteargas@gmail.com';
 
-  const nameParts = (params.name || normalizedEmail.split('@')[0] || 'Jabutefy Member').trim().split(/\s+/);
-  const firstName = nameParts[0] || 'Jabutefy';
-  const lastName = nameParts.slice(1).join(' ') || '';
+  const { firstName, lastName } = sanitizeOAuthPersonNames(params.name, normalizedEmail);
   const username = await generateUniqueUsername(normalizedEmail.split('@')[0] || firstName);
 
   const [created] = await db

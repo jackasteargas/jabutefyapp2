@@ -17,6 +17,7 @@ import {
   savedPosts,
   stories,
   storyViews,
+  systemSettings,
   userBlocks,
   users,
 } from '../../db/schema.ts';
@@ -266,9 +267,20 @@ export function registerSocialRoutes(app: Express) {
         .where(and(eq(friendships.addresseeId, target.id), eq(friendships.status, 'pending')));
       const followerCount = targetFriends.size + (pendingFollowersRows[0]?.count || 0);
 
+      let adminProfileLabel: string | undefined;
+      if (target.role === 'super_admin') {
+        const labelRows = await db
+          .select()
+          .from(systemSettings)
+          .where(eq(systemSettings.key, 'main_admin_label'))
+          .limit(1);
+        adminProfileLabel = (labelRows[0]?.value || '').trim().slice(0, 32) || 'Founder';
+      }
+
       return res.json({
         profile: {
           ...sanitizeUserPublic(target, onlineSet),
+          ...(adminProfileLabel ? { adminProfileLabel } : {}),
           location: target.location,
           workplace: target.workplace,
           education: target.education,

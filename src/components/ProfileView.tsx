@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
   Briefcase,
   Camera,
+  Check,
   ChevronDown,
   Globe,
   GraduationCap,
   Home as HomeIcon,
+  Loader2,
   MapPin,
   MessageCircle,
   MoreHorizontal,
@@ -18,10 +20,12 @@ import {
   UserCheck,
   UserMinus,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { apiFetch, uploadMediaWithProgress } from '../lib/api';
+import { PERSON_NAME_RULE_MESSAGE, validatePersonName } from '../lib/nameValidation';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
-import { Avatar, Card, Modal, formatCompactCount } from './ui/Primitives';
+import { Avatar, Card, Modal, VerifiedBadge, formatCompactCount } from './ui/Primitives';
 import { PostCard, type PostItem } from './PostCard';
 import { PostComposer } from './PostComposer';
 
@@ -38,6 +42,8 @@ interface ProfileResponse {
     coverUrl: string;
     bio: string;
     role?: string;
+    isVerified?: boolean;
+    adminProfileLabel?: string;
     location: string;
     workplace: string;
     education: string;
@@ -54,6 +60,7 @@ interface ProfileResponse {
     username: string;
     fullName: string;
     avatarUrl: string;
+    isVerified?: boolean;
     isOnline: boolean;
   }>;
 }
@@ -66,6 +73,20 @@ export function ProfileView({ username }: { username: string }) {
 
   const [tab, setTab] = useState<'all' | 'reels' | 'photos' | 'followers' | 'about'>('all');
   const [editOpen, setEditOpen] = useState(false);
+  const [mediaPreview, setMediaPreview] = useState<{
+    kind: 'avatar' | 'cover';
+    url: string;
+    title: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!mediaPreview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMediaPreview(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mediaPreview]);
 
   const profileQuery = useQuery({
     queryKey: ['profile', username],
@@ -83,16 +104,70 @@ export function ProfileView({ username }: { username: string }) {
 
   const [editFirst, setEditFirst] = useState('');
   const [editLast, setEditLast] = useState('');
+  const [editUsername, setEditUsername] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<
+    'idle' | 'current' | 'checking' | 'available' | 'taken' | 'invalid'
+  >('idle');
+  const [usernameHint, setUsernameHint] = useState('');
+  const [editFormError, setEditFormError] = useState('');
   const [editBio, setEditBio] = useState('');
   const [editLocation, setEditLocation] = useState('');
   const [editWork, setEditWork] = useState('');
   const [editEdu, setEditEdu] = useState('');
   const [editWeb, setEditWeb] = useState('');
 
+  const publicSettingsQuery = useQuery({
+    queryKey: ['public-settings'],
+    queryFn: () => apiFetch<{ mainAdminLabel: string }>('/api/settings/public'),
+    enabled: profile?.role === 'super_admin',
+    staleTime: 60_000,
+  });
+
+  useEffect(() => {
+    if (!editOpen || !profile) return;
+    const cleaned = editUsername.trim().toLowerCase().replace(/^@+/, '');
+    if (cleaned === profile.username) {
+      setUsernameStatus('current');
+      setUsernameHint('');
+      return;
+    }
+    if (!/^[a-z0-9_]{3,30}$/.test(cleaned)) {
+      setUsernameStatus('invalid');
+      setUsernameHint('Use 3–30 lowercase letters, numbers, or underscores');
+      return;
+    }
+    setUsernameHint('');
+    setUsernameStatus('checking');
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch<{ available: boolean; isCurrent?: boolean; reason?: string }>(
+          `/api/auth/check-username?username=${encodeURIComponent(cleaned)}`
+        );
+        if (res.isCurrent) {
+          setUsernameStatus('current');
+          setUsernameHint('');
+        } else if (res.available) {
+          setUsernameStatus('available');
+          setUsernameHint('');
+        } else {
+          setUsernameStatus('taken');
+          setUsernameHint(res.reason || 'That username is already taken');
+        }
+      } catch {
+        setUsernameStatus('idle');
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [editOpen, editUsername, profile]);
+
   const openEditModal = () => {
     if (!profile) return;
     setEditFirst(profile.firstName);
     setEditLast(profile.lastName);
+    setEditUsername(profile.username);
+    setUsernameStatus('current');
+    setUsernameHint('');
+    setEditFormError('');
     setEditBio(profile.bio);
     setEditLocation(profile.location);
     setEditWork(profile.workplace);
@@ -109,9 +184,17 @@ export function ProfileView({ username }: { username: string }) {
       }),
     onSuccess: (data) => {
       setUser(data.user);
+      setEditFormError('');
       setEditOpen(false);
-      queryClient.invalidateQueries({ queryKey: ['profile', username] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['user-posts'] });
       queryClient.invalidateQueries({ queryKey: ['feed'] });
+      if (data.user.username && data.user.username !== username) {
+        navigate('profile', { username: data.user.username });
+      }
+    },
+    onError: (err: unknown) => {
+      setEditFormError((err as Error)?.message || 'Failed to save profile changes');
     },
   });
 
@@ -208,18 +291,31 @@ export function ProfileView({ username }: { username: string }) {
     <div className="sm:space-y-4">
       {/* Main Profile Header Card — Exact match for Screenshot 2 in dark & light mode */}
       <Card flushMobile className="overflow-hidden dark:bg-[#1C1D1E]">
-        {/* Cover Image with top overlay icons (Screenshot 2) */}
+        {/* Cover Image (clickable to view) with top overlay icons */}
         <div className="relative h-44 w-full bg-[#242526] sm:h-68">
-          <img
-            src={profile.coverUrl || DEFAULT_COVER}
-            alt={`${profile.fullName} cover`}
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover"
-          />
+          <button
+            type="button"
+            onClick={() =>
+              setMediaPreview({
+                kind: 'cover',
+                url: profile.coverUrl || DEFAULT_COVER,
+                title: `${profile.fullName}'s cover banner`,
+              })
+            }
+            aria-label="View cover banner"
+            className="group block h-full w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0866FF]"
+          >
+            <img
+              src={profile.coverUrl || DEFAULT_COVER}
+              alt={`${profile.fullName} cover`}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.015]"
+            />
+          </button>
           <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent" />
 
-          {/* Top-right overlay controls matching Screenshot 2 */}
-          <div className="absolute right-3 top-3 flex items-center gap-2 text-white">
+          {/* Top-right overlay controls */}
+          <div className="absolute right-3 top-3 z-10 flex items-center gap-2 text-white">
             {isOwner && (
               <button
                 type="button"
@@ -251,7 +347,7 @@ export function ProfileView({ username }: { username: string }) {
           {isOwner && (
             <label
               title="Edit cover photo"
-              className="absolute bottom-3 right-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/95 p-2.5 text-[#050505] shadow-md hover:bg-white sm:rounded-lg sm:px-3.5 sm:py-2 sm:text-[13px] sm:font-semibold dark:bg-[#242526]/95 dark:text-[#E4E6EB]"
+              className="absolute bottom-3 right-3 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/95 p-2.5 text-[#050505] shadow-md hover:bg-white sm:rounded-lg sm:px-3.5 sm:py-2 sm:text-[13px] sm:font-semibold dark:bg-[#242526]/95 dark:text-[#E4E6EB]"
             >
               <Camera className="h-4 w-4" />
               <span className="hidden sm:inline">Edit cover photo</span>
@@ -268,10 +364,10 @@ export function ProfileView({ username }: { username: string }) {
           )}
         </div>
 
-        {/* Identity Row matching Screenshot 2 */}
+        {/* Identity Row */}
         <div className="px-4 pb-4 sm:px-5">
           <div className="relative flex items-end gap-3.5 sm:gap-5">
-            {/* Avatar with floating "What's on your mind?" note bubble + thick #0866FF story ring */}
+            {/* Avatar with floating "What's on your mind?" note bubble + clickable viewer */}
             <div className="relative -mt-12 shrink-0 sm:-mt-16">
               {isOwner && (
                 <button
@@ -284,16 +380,29 @@ export function ProfileView({ username }: { username: string }) {
               )}
 
               <div className="relative rounded-full ring-4 ring-white dark:ring-[#1C1D1E]">
-                <Avatar
-                  src={profile.avatarUrl}
-                  name={profile.fullName}
-                  size="profile"
-                  storyRing
-                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMediaPreview({
+                      kind: 'avatar',
+                      url: profile.avatarUrl,
+                      title: `${profile.fullName}'s profile photo`,
+                    })
+                  }
+                  aria-label="View profile picture"
+                  className="block cursor-pointer rounded-full transition-transform hover:brightness-95 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF]"
+                >
+                  <Avatar
+                    src={profile.avatarUrl}
+                    name={profile.fullName}
+                    size="profile"
+                    storyRing
+                  />
+                </button>
                 {isOwner && (
                   <label
                     title="Update profile picture"
-                    className="absolute bottom-0 right-0 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-white bg-[#E4E6EB] text-[#050505] shadow hover:bg-[#D8DADF] sm:h-9 sm:w-9 dark:border-[#1C1D1E] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                    className="absolute bottom-0 right-0 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-white bg-[#E4E6EB] text-[#050505] shadow hover:bg-[#D8DADF] sm:h-9 sm:w-9 dark:border-[#1C1D1E] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                   >
                     <Camera className="h-4 w-4" />
                     <input
@@ -310,12 +419,29 @@ export function ProfileView({ username }: { username: string }) {
               </div>
             </div>
 
-            {/* Name + inline stats row beside avatar (exact Screenshot 2 layout!) */}
+            {/* Name + Verified Badge + Main Admin Label + @username + stats */}
             <div className="min-w-0 flex-1 pb-1 pt-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h1 className="truncate text-[20px] font-bold tracking-[-0.02em] text-[#050505] dark:text-[#E4E6EB] sm:text-[24px]">
-                  {profile.fullName}
-                </h1>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h1 className="truncate text-[20px] font-bold tracking-[-0.02em] text-[#050505] dark:text-[#E4E6EB] sm:text-[24px]">
+                      {profile.fullName}
+                    </h1>
+                    {profile.isVerified && <VerifiedBadge size="lg" />}
+                    {profile.role === 'super_admin' && (
+                      <span className="inline-flex shrink-0 items-center rounded-md border border-[#0866FF]/25 bg-[#EBF5FF] px-2 py-0.5 text-[11px] font-bold tracking-wide text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#1D9BF0]/15 dark:text-[#60A5FA]">
+                        {(
+                          publicSettingsQuery.data?.mainAdminLabel ||
+                          profile.adminProfileLabel ||
+                          'Founder'
+                        ).trim() || 'Founder'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 truncate text-[14px] font-medium text-[#65676B] dark:text-[#B0B3B8]">
+                    @{profile.username}
+                  </p>
+                </div>
                 {isOwner && (
                   <button
                     type="button"
@@ -328,7 +454,7 @@ export function ProfileView({ username }: { username: string }) {
                 )}
               </div>
 
-              <p className="mt-0.5 text-[14px] text-[#65676B] dark:text-[#B0B3B8]">
+              <p className="mt-1 text-[14px] text-[#65676B] dark:text-[#B0B3B8]">
                 <strong className="font-bold text-[#050505] dark:text-[#E4E6EB] font-mono-tabular">
                   {formatCompactCount(profile.friendsCount)}
                 </strong>{' '}
@@ -718,8 +844,9 @@ export function ProfileView({ username }: { username: string }) {
                 >
                   <Avatar src={f.avatarUrl} name={f.fullName} size="lg" isOnline={f.isOnline} />
                   <div className="min-w-0">
-                    <p className="truncate text-[15px] font-bold text-[#050505] dark:text-[#E4E6EB]">
-                      {f.fullName}
+                    <p className="flex items-center gap-1 truncate text-[15px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+                      <span className="truncate">{f.fullName}</span>
+                      {f.isVerified && <VerifiedBadge size="xs" />}
                     </p>
                     <p className="truncate text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
                       @{f.username}
@@ -770,37 +897,97 @@ export function ProfileView({ username }: { username: string }) {
 
       <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit profile">
         <div className="space-y-3.5">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">
-                First name
-              </label>
+          {editFormError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#E41E3F]/30 bg-[#FFF0F2] px-3 py-2 text-xs font-medium text-[#C41230] dark:bg-red-950/40 dark:text-red-300"
+            >
+              {editFormError}
+            </div>
+          )}
+
+          <div>
+            <label className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+              Username
+            </label>
+            <div className="relative mt-1">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+                @
+              </span>
               <input
                 type="text"
-                value={editFirst}
-                onChange={(e) => setEditFirst(e.target.value)}
-                className="mt-1 w-full rounded-md border border-[#CED0D4] px-3 py-2 text-sm dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                value={editUsername}
+                onChange={(e) => {
+                  setEditFormError('');
+                  setEditUsername(e.target.value.replace(/\s+/g, ''));
+                }}
+                placeholder="username"
+                className="w-full rounded-md border border-[#CED0D4] bg-white pl-7 pr-9 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
               />
+              {usernameStatus === 'checking' && (
+                <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#0866FF]" />
+              )}
+              {(usernameStatus === 'available' || usernameStatus === 'current') && (
+                <Check className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2EAD4B]" />
+              )}
+              {(usernameStatus === 'taken' || usernameStatus === 'invalid') && (
+                <X className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#E41E3F]" />
+              )}
             </div>
-            <div>
-              <label className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">
-                Last name
-              </label>
-              <input
-                type="text"
-                value={editLast}
-                onChange={(e) => setEditLast(e.target.value)}
-                className="mt-1 w-full rounded-md border border-[#CED0D4] px-3 py-2 text-sm dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-              />
-            </div>
+            {usernameStatus === 'available' && (
+              <p className="mt-1 text-xs font-medium text-[#2EAD4B]">Username is available</p>
+            )}
+            {usernameStatus === 'current' && (
+              <p className="mt-1 text-xs text-[#65676B] dark:text-[#B0B3B8]">Current username</p>
+            )}
+            {(usernameStatus === 'taken' || usernameStatus === 'invalid') && usernameHint && (
+              <p className="mt-1 text-xs font-medium text-[#E41E3F]">{usernameHint}</p>
+            )}
           </div>
+
+          <div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+                  First name
+                </label>
+                <input
+                  type="text"
+                  value={editFirst}
+                  onChange={(e) => {
+                    setEditFormError('');
+                    setEditFirst(e.target.value);
+                  }}
+                  className="mt-1 w-full rounded-md border border-[#CED0D4] bg-white px-3 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+                  Last name
+                </label>
+                <input
+                  type="text"
+                  value={editLast}
+                  onChange={(e) => {
+                    setEditFormError('');
+                    setEditLast(e.target.value);
+                  }}
+                  className="mt-1 w-full rounded-md border border-[#CED0D4] bg-white px-3 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                />
+              </div>
+            </div>
+            <p className="mt-1 text-[11px] text-[#65676B] dark:text-[#B0B3B8]">
+              {PERSON_NAME_RULE_MESSAGE}
+            </p>
+          </div>
+
           <div>
             <label className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">Bio</label>
             <textarea
               rows={3}
               value={editBio}
               onChange={(e) => setEditBio(e.target.value)}
-              className="mt-1 w-full rounded-md border border-[#CED0D4] px-3 py-2 text-sm dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+              className="mt-1 w-full rounded-md border border-[#CED0D4] bg-white px-3 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
             />
           </div>
           <input
@@ -808,49 +995,136 @@ export function ProfileView({ username }: { username: string }) {
             placeholder="Location (e.g. San Jose del Monte, Bulacan)"
             value={editLocation}
             onChange={(e) => setEditLocation(e.target.value)}
-            className="w-full rounded-md border border-[#CED0D4] px-3 py-2 text-sm dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+            className="w-full rounded-md border border-[#CED0D4] bg-white px-3 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
           />
           <input
             type="text"
             placeholder="Workplace"
             value={editWork}
             onChange={(e) => setEditWork(e.target.value)}
-            className="w-full rounded-md border border-[#CED0D4] px-3 py-2 text-sm dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+            className="w-full rounded-md border border-[#CED0D4] bg-white px-3 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
           />
           <input
             type="text"
             placeholder="Education"
             value={editEdu}
             onChange={(e) => setEditEdu(e.target.value)}
-            className="w-full rounded-md border border-[#CED0D4] px-3 py-2 text-sm dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+            className="w-full rounded-md border border-[#CED0D4] bg-white px-3 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
           />
           <input
             type="url"
             placeholder="Website (https://...)"
             value={editWeb}
             onChange={(e) => setEditWeb(e.target.value)}
-            className="w-full rounded-md border border-[#CED0D4] px-3 py-2 text-sm dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+            className="w-full rounded-md border border-[#CED0D4] bg-white px-3 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
           />
           <button
             type="button"
-            disabled={updateProfileMutation.isPending}
-            onClick={() =>
+            disabled={
+              updateProfileMutation.isPending ||
+              usernameStatus === 'checking' ||
+              usernameStatus === 'taken' ||
+              usernameStatus === 'invalid'
+            }
+            onClick={() => {
+              const firstCheck = validatePersonName(editFirst, {
+                required: true,
+                label: 'First name',
+              });
+              if (!firstCheck.valid) {
+                setEditFormError(firstCheck.error || 'Enter a valid first name');
+                return;
+              }
+              const lastCheck = validatePersonName(editLast, {
+                required: false,
+                label: 'Last name',
+              });
+              if (!lastCheck.valid) {
+                setEditFormError(lastCheck.error || 'Enter a valid last name');
+                return;
+              }
+              const cleanedUsername = editUsername.trim().toLowerCase().replace(/^@+/, '');
+              if (!/^[a-z0-9_]{3,30}$/.test(cleanedUsername)) {
+                setEditFormError('Username must be 3–30 lowercase letters, numbers, or underscores.');
+                return;
+              }
+              setEditFormError('');
               updateProfileMutation.mutate({
-                firstName: editFirst,
-                lastName: editLast,
+                username: cleanedUsername,
+                firstName: firstCheck.value,
+                lastName: lastCheck.value,
                 bio: editBio,
                 location: editLocation,
                 workplace: editWork,
                 education: editEdu,
                 website: editWeb,
-              })
-            }
-            className="w-full rounded-md bg-[#0866FF] py-2.5 text-sm font-semibold text-white hover:bg-[#075CE6]"
+              });
+            }}
+            className="w-full rounded-md bg-[#0866FF] py-2.5 text-sm font-semibold text-white hover:bg-[#075CE6] disabled:opacity-50"
           >
-            Save changes
+            {updateProfileMutation.isPending ? 'Saving...' : 'Save changes'}
           </button>
         </div>
       </Modal>
+
+      {/* Fullscreen Profile Photo & Cover Banner Viewer */}
+      {mediaPreview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={mediaPreview.title}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMediaPreview(null);
+          }}
+          className="fixed inset-0 z-50 flex flex-col bg-black/92 text-white backdrop-blur-sm"
+        >
+          <div className="flex shrink-0 items-center justify-between px-4 py-3 sm:px-6">
+            <div className="min-w-0">
+              <p className="truncate text-[15px] font-bold text-white">{profile.fullName}</p>
+              <p className="truncate text-[12.5px] text-white/70">
+                {mediaPreview.kind === 'cover' ? 'Cover banner' : 'Profile photo'} · @
+                {profile.username}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMediaPreview(null)}
+              aria-label="Close photo viewer"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/12 text-white transition-colors hover:bg-white/22"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMediaPreview(null);
+            }}
+            className="flex min-h-0 flex-1 items-center justify-center p-4 sm:p-8"
+          >
+            {mediaPreview.url ? (
+              <img
+                src={mediaPreview.url}
+                alt={mediaPreview.title}
+                referrerPolicy="no-referrer"
+                className={
+                  mediaPreview.kind === 'avatar'
+                    ? 'max-h-[80dvh] max-w-[92vw] rounded-2xl object-contain shadow-2xl'
+                    : 'max-h-[82dvh] max-w-[95vw] rounded-2xl object-contain shadow-2xl'
+                }
+              />
+            ) : (
+              <div className="flex h-56 w-56 items-center justify-center rounded-full bg-gradient-to-br from-[#0866FF] to-[#1D4ED8] text-6xl font-bold text-white shadow-2xl ring-4 ring-white/15">
+                {(profile.fullName || 'U')
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase() || '')
+                  .join('')}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

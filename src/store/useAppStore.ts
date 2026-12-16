@@ -22,6 +22,7 @@ export interface SelfUser {
   roleLabel?: string;
   status: string;
   emailVerified: boolean;
+  isVerified?: boolean;
   privacyPosts: 'public' | 'friends' | 'only_me';
   privacyFriendRequests: 'everyone' | 'friends_of_friends';
   privacyFriendsList: 'public' | 'friends' | 'only_me';

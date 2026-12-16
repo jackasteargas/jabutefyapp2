@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   ArrowLeft,
+  BadgeCheck,
   Bot,
   Crown,
   FileText,
@@ -27,7 +28,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
-import { formatCompactCount, formatRelativeTime } from './ui/Primitives';
+import { VerifiedBadge, formatCompactCount, formatRelativeTime } from './ui/Primitives';
 import { AdminDataTable, type TableColumn } from './admin/AdminDataTable';
 import { AdminTeamManager } from './admin/AdminTeamManager';
 import { AdminAutoFilterPanel } from './admin/AdminAutoFilterPanel';
@@ -90,6 +91,7 @@ interface AdminUserRow {
   status: string;
   online: boolean;
   emailVerified: boolean;
+  isVerified: boolean;
   lastSeenAt: string;
   createdAt: string;
 }
@@ -185,6 +187,7 @@ export function AdminDashboardView() {
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
   const [userStatusFilter, setUserStatusFilter] = useState('all');
+  const [userVerifiedFilter, setUserVerifiedFilter] = useState<'all' | 'verified' | 'unverified'>('all');
   const [userPage, setUserPage] = useState(1);
   const [selectedUserIds, setSelectedUserIds] = useState<Array<number | string>>([]);
 
@@ -194,6 +197,8 @@ export function AdminDashboardView() {
   const [spUrl, setSpUrl] = useState('');
   const [spImg, setSpImg] = useState('');
   const [siteNotice, setSiteNotice] = useState('');
+  const [mainAdminLabel, setMainAdminLabel] = useState('Founder');
+  const [settingsSavedBanner, setSettingsSavedBanner] = useState('');
 
   // Queries
   const overviewQuery = useQuery({
@@ -229,10 +234,10 @@ export function AdminDashboardView() {
   });
 
   const usersQuery = useQuery({
-    queryKey: ['admin', 'users', userSearch, userRoleFilter, userStatusFilter, userPage],
+    queryKey: ['admin', 'users', userSearch, userRoleFilter, userStatusFilter, userVerifiedFilter, userPage],
     queryFn: () =>
       apiFetch<{ users: AdminUserRow[]; total: number }>(
-        `/api/admin/users?q=${encodeURIComponent(userSearch)}&role=${userRoleFilter}&status=${userStatusFilter}&page=${userPage}&limit=50`
+        `/api/admin/users?q=${encodeURIComponent(userSearch)}&role=${userRoleFilter}&status=${userStatusFilter}&verified=${userVerifiedFilter}&page=${userPage}&limit=50`
       ),
     enabled: isAdminPanelUser && section === 'users' && hasPerm('users.view'),
   });
@@ -278,6 +283,15 @@ export function AdminDashboardView() {
     queryFn: () => apiFetch<{ settings: Record<string, string> }>('/api/admin/settings'),
     enabled: isAdminPanelUser && section === 'settings' && hasPerm('settings.manage'),
   });
+
+  useEffect(() => {
+    const s = settingsQuery.data?.settings;
+    if (!s) return;
+    if (typeof s.site_notice === 'string') setSiteNotice(s.site_notice);
+    if (typeof s.main_admin_label === 'string') {
+      setMainAdminLabel(s.main_admin_label || 'Founder');
+    }
+  }, [settingsQuery.data?.settings]);
 
   const auditQuery = useQuery({
     queryKey: ['admin', 'audit'],
@@ -362,14 +376,31 @@ export function AdminDashboardView() {
   });
 
   const updateUserMutation = useMutation({
-    mutationFn: ({ id, status, role }: { id: number; status?: string; role?: string }) =>
+    mutationFn: ({
+      id,
+      status,
+      role,
+      isVerified,
+    }: {
+      id: number;
+      status?: string;
+      role?: string;
+      isVerified?: boolean;
+    }) =>
       apiFetch(`/api/admin/users/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, role }),
+        body: JSON.stringify({ status, role, isVerified }),
       }),
-    onSuccess: () => {
+    onSuccess: (_res, vars) => {
+      if (typeof vars.isVerified === 'boolean' && user && vars.id === user.id) {
+        useAppStore.getState().setUser({ ...user, isVerified: vars.isVerified });
+      }
       queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      queryClient.invalidateQueries({ queryKey: ['user-posts'] });
+      queryClient.invalidateQueries({ queryKey: ['search'] });
     },
   });
 
@@ -450,12 +481,22 @@ export function AdminDashboardView() {
   });
 
   const saveSettingMutation = useMutation({
-    mutationFn: () =>
-      apiFetch('/api/admin/settings', {
+    mutationFn: (payload: Record<string, string>) =>
+      apiFetch<{ success: boolean; settings?: Record<string, string> }>('/api/admin/settings', {
         method: 'PATCH',
-        body: JSON.stringify({ site_notice: siteNotice }),
+        body: JSON.stringify(payload),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] }),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
+      queryClient.invalidateQueries({ queryKey: ['public-settings'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+      if ('main_admin_label' in vars) {
+        setSettingsSavedBanner('Main Admin profile label updated.');
+      } else {
+        setSettingsSavedBanner('Settings saved.');
+      }
+      setTimeout(() => setSettingsSavedBanner(''), 2500);
+    },
   });
 
   if (!isAdminPanelUser) {
@@ -672,8 +713,9 @@ export function AdminDashboardView() {
             )}
           </div>
           <div>
-            <p className="font-semibold text-[#050505] dark:text-[#E4E6EB]">
-              {`${u.firstName} ${u.lastName}`.trim() || u.username}
+            <p className="flex items-center gap-1.5 font-semibold text-[#050505] dark:text-[#E4E6EB]">
+              <span>{`${u.firstName} ${u.lastName}`.trim() || u.username}</span>
+              {u.isVerified && <VerifiedBadge size="xs" />}
             </p>
             <p className="text-xs text-[#65676B]">
               @{u.username} · {u.email}
@@ -731,44 +773,80 @@ export function AdminDashboardView() {
       key: 'actions',
       label: 'Controls',
       align: 'right',
-      render: (u) =>
-        u.role === 'super_admin' ? (
-          <span className="text-xs text-[#65676B]">Protected</span>
-        ) : (
+      render: (u) => {
+        const canToggleBadge =
+          u.status !== 'deleted' &&
+          (u.role === 'super_admin' ? isMainAdmin : hasPerm('users.manage'));
+        return (
           <div className="flex items-center justify-end gap-1.5">
-            {hasPerm('users.manage') && u.status !== 'deleted' && (
-              <select
-                value={u.status}
-                onChange={(e) => updateUserMutation.mutate({ id: u.id, status: e.target.value })}
-                className="rounded-lg border border-[#CED0D4] px-2 py-1 text-xs font-semibold dark:border-[#3E4042] dark:bg-[#3A3B3C]"
-              >
-                <option value="active">Active</option>
-                <option value="suspended">Suspended</option>
-              </select>
-            )}
-            {hasPerm('users.delete') && u.id !== user?.id && (
+            {canToggleBadge && (
               <button
                 type="button"
-                onClick={() => {
-                  const msg =
-                    u.status === 'deleted' && isMainAdmin
-                      ? `Permanently purge @${u.username} from database?`
-                      : `Delete user @${u.username}?`;
-                  if (confirm(msg)) {
-                    deleteUserMutation.mutate({
-                      id: u.id,
-                      permanent: u.status === 'deleted' && isMainAdmin,
-                    });
-                  }
-                }}
-                className="rounded-lg p-1.5 text-[#E41E3F] hover:bg-[#FFF0F2] dark:hover:bg-red-950/30"
-                title={u.status === 'deleted' && isMainAdmin ? 'Permanently purge user' : 'Delete user'}
+                disabled={updateUserMutation.isPending}
+                onClick={() =>
+                  updateUserMutation.mutate({ id: u.id, isVerified: !u.isVerified })
+                }
+                title={
+                  u.isVerified
+                    ? 'Remove blue verification badge'
+                    : 'Grant blue verification badge'
+                }
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  u.isVerified
+                    ? 'bg-[#E7F3FF] text-[#1D9BF0] hover:bg-[#D8EBFF] dark:bg-[#1D9BF0]/20 dark:text-[#60A5FA]'
+                    : 'border border-[#CED0D4] bg-white text-[#65676B] hover:border-[#1D9BF0] hover:text-[#1D9BF0] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#B0B3B8]'
+                }`}
               >
-                <Trash2 className="h-4 w-4" />
+                <BadgeCheck className="h-3.5 w-3.5" />
+                <span>{u.isVerified ? 'Verified' : 'Verify'}</span>
               </button>
             )}
+            {u.role === 'super_admin' ? (
+              <span className="text-xs font-medium text-[#65676B]">Protected</span>
+            ) : (
+              <>
+                {hasPerm('users.manage') && u.status !== 'deleted' && (
+                  <select
+                    value={u.status}
+                    onChange={(e) =>
+                      updateUserMutation.mutate({ id: u.id, status: e.target.value })
+                    }
+                    className="rounded-lg border border-[#CED0D4] px-2 py-1 text-xs font-semibold dark:border-[#3E4042] dark:bg-[#3A3B3C]"
+                  >
+                    <option value="active">Active</option>
+                    <option value="suspended">Suspended</option>
+                  </select>
+                )}
+                {hasPerm('users.delete') && u.id !== user?.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const msg =
+                        u.status === 'deleted' && isMainAdmin
+                          ? `Permanently purge @${u.username} from database?`
+                          : `Delete user @${u.username}?`;
+                      if (confirm(msg)) {
+                        deleteUserMutation.mutate({
+                          id: u.id,
+                          permanent: u.status === 'deleted' && isMainAdmin,
+                        });
+                      }
+                    }}
+                    className="rounded-lg p-1.5 text-[#E41E3F] hover:bg-[#FFF0F2] dark:hover:bg-red-950/30"
+                    title={
+                      u.status === 'deleted' && isMainAdmin
+                        ? 'Permanently purge user'
+                        : 'Delete user'
+                    }
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </>
+            )}
           </div>
-        ),
+        );
+      },
     },
   ];
 
@@ -1278,6 +1356,18 @@ export function AdminDashboardView() {
                     <option value="suspended">Suspended</option>
                     <option value="deleted">Deleted</option>
                   </select>
+                  <select
+                    value={userVerifiedFilter}
+                    onChange={(e) => {
+                      setUserVerifiedFilter(e.target.value as 'all' | 'verified' | 'unverified');
+                      setUserPage(1);
+                    }}
+                    className="rounded-lg border border-[#CED0D4] px-2.5 py-1 text-xs font-semibold dark:border-[#3E4042] dark:bg-[#3A3B3C]"
+                  >
+                    <option value="all">All Badges</option>
+                    <option value="verified">Blue Badge Only</option>
+                    <option value="unverified">Unverified</option>
+                  </select>
                 </div>
               }
               bulkActions={
@@ -1421,24 +1511,76 @@ export function AdminDashboardView() {
 
           {section === 'settings' && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <div className="space-y-3 rounded-xl border border-[#E4E6EB] bg-white p-4 dark:border-[#3E4042] dark:bg-[#242526]">
-                <h3 className="text-sm font-bold uppercase text-[#65676B]">Site Notice & Settings</h3>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={siteNotice}
-                    onChange={(e) => setSiteNotice(e.target.value)}
-                    placeholder="Update site notice..."
-                    className="flex-1 rounded-lg border border-[#CED0D4] px-3 py-2 text-sm dark:border-[#3E4042] dark:bg-[#3A3B3C]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => saveSettingMutation.mutate()}
-                    className="rounded-lg bg-[#0866FF] px-4 py-2 text-sm font-semibold text-white"
-                  >
-                    Save
-                  </button>
+              <div className="space-y-4 rounded-xl border border-[#E4E6EB] bg-white p-4 dark:border-[#3E4042] dark:bg-[#242526]">
+                <h3 className="text-sm font-bold uppercase text-[#65676B]">
+                  Profile Labels &amp; Site Settings
+                </h3>
+
+                {settingsSavedBanner && (
+                  <div className="rounded-lg border border-green-500/30 bg-green-50 px-3 py-2 text-xs font-semibold text-green-700 dark:bg-green-950/30 dark:text-green-300">
+                    {settingsSavedBanner}
+                  </div>
+                )}
+
+                <div className="space-y-1.5 rounded-xl border border-[#E4E6EB] bg-[#F8FAFC] p-3 dark:border-[#3E4042] dark:bg-[#1C1D1E]">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-[#050505] dark:text-[#E4E6EB]">
+                      Main Admin Profile Label
+                    </label>
+                    <span className="inline-flex items-center rounded-md border border-[#0866FF]/25 bg-[#EBF5FF] px-2 py-0.5 text-[11px] font-bold tracking-wide text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#1D9BF0]/15 dark:text-[#60A5FA]">
+                      {mainAdminLabel.trim() || 'Founder'}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-[#65676B] dark:text-[#B0B3B8]">
+                    Shown directly next to the Main Admin&apos;s name on their profile page.
+                  </p>
+                  <div className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      maxLength={32}
+                      value={mainAdminLabel}
+                      onChange={(e) => setMainAdminLabel(e.target.value)}
+                      placeholder="e.g. Founder, CEO, Creator"
+                      className="flex-1 rounded-lg border border-[#CED0D4] bg-white px-3 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                    />
+                    <button
+                      type="button"
+                      disabled={saveSettingMutation.isPending}
+                      onClick={() =>
+                        saveSettingMutation.mutate({
+                          main_admin_label: mainAdminLabel.trim() || 'Founder',
+                        })
+                      }
+                      className="rounded-lg bg-[#0866FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#075CE6] disabled:opacity-50"
+                    >
+                      Save
+                    </button>
+                  </div>
                 </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#050505] dark:text-[#E4E6EB]">
+                    Site Notice
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={siteNotice}
+                      onChange={(e) => setSiteNotice(e.target.value)}
+                      placeholder="Update site notice..."
+                      className="flex-1 rounded-lg border border-[#CED0D4] bg-white px-3 py-2 text-sm text-[#050505] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                    />
+                    <button
+                      type="button"
+                      disabled={saveSettingMutation.isPending}
+                      onClick={() => saveSettingMutation.mutate({ site_notice: siteNotice })}
+                      className="rounded-lg bg-[#0866FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#075CE6] disabled:opacity-50"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+
                 <div className="divide-y divide-[#E4E6EB] rounded-lg border border-[#E4E6EB] dark:divide-[#3E4042] dark:border-[#3E4042]">
                   {Object.entries(settingsQuery.data?.settings || {}).map(([k, v]) => (
                     <div key={k} className="flex justify-between p-2.5 text-xs">

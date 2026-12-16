@@ -4,12 +4,19 @@ import { Search, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { normalizeHashtag } from '../lib/routePrefetch';
 import { useAppStore } from '../store/useAppStore';
-import { Avatar, Card, ListRowsSkeleton, PostSkeleton } from './ui/Primitives';
+import { Avatar, Card, ListRowsSkeleton, PostSkeleton, VerifiedBadge } from './ui/Primitives';
 import { QuickSearchPanel } from './ui/QuickSearchPanel';
 import { PostCard, type PostItem } from './PostCard';
 
 interface SearchResponse {
-  users: Array<{ id: number; username: string; fullName: string; avatarUrl: string; bio: string }>;
+  users: Array<{
+    id: number;
+    username: string;
+    fullName: string;
+    avatarUrl: string;
+    bio: string;
+    isVerified?: boolean;
+  }>;
   posts: PostItem[];
   hashtags?: Array<{ tag: string; count: number }>;
   groups: Array<{ id: number; name: string; description: string }>;
@@ -206,8 +213,9 @@ export function SearchResultsView() {
                 >
                   <Avatar src={u.avatarUrl} name={u.fullName} size="md" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                      {u.fullName}
+                    <p className="inline-flex max-w-full items-center gap-1 truncate text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                      <span className="truncate">{u.fullName}</span>
+                      {u.isVerified && <VerifiedBadge size="xs" />}
                     </p>
                     <p className="truncate text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
                       @{u.username}

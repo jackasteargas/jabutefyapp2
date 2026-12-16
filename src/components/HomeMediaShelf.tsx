@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PostItem } from './PostCard';
-import { Avatar, Card, WatchVideoIcon, formatCompactCount, formatRelativeTime } from './ui/Primitives';
+import { Avatar, Card, VerifiedBadge, WatchVideoIcon, formatCompactCount, formatRelativeTime } from './ui/Primitives';
 
 export type HomeMediaKind = 'reel' | 'video';
 
@@ -404,8 +404,9 @@ export function HomeMediaShelf({
                       aria-hidden="true"
                     />
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 px-2.5 pb-2.5 pt-2 text-left text-white">
-                      <p className="truncate text-[12.5px] font-semibold leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
-                        {post.author.fullName}
+                      <p className="inline-flex max-w-full items-center gap-1 truncate text-[12.5px] font-semibold leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
+                        <span className="truncate">{post.author.fullName}</span>
+                        {post.author.isVerified && <VerifiedBadge size="xs" />}
                       </p>
                       <p className="mt-0.5 flex items-center gap-1 text-[11.5px] font-medium text-white/90 font-mono-tabular drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
                         <Play className="h-3 w-3 shrink-0 fill-white stroke-white" aria-hidden="true" />
@@ -470,9 +471,12 @@ export function HomeMediaShelf({
                     <h3 className="truncate text-[14px] font-bold leading-[1.28] text-[var(--fb-ink)]">
                       {title}
                     </h3>
-                    <p className="mt-0.5 truncate text-[12px] leading-snug text-[var(--fb-ink-muted)]">
-                      <span>{post.author.fullName}</span>
-                      <span className="mx-1" aria-hidden="true">·</span>
+                    <p className="mt-0.5 flex items-center truncate text-[12px] leading-snug text-[var(--fb-ink-muted)]">
+                      <span className="inline-flex max-w-[125px] items-center gap-1 truncate">
+                        <span className="truncate">{post.author.fullName}</span>
+                        {post.author.isVerified && <VerifiedBadge size="xs" />}
+                      </span>
+                      <span className="mx-1 shrink-0" aria-hidden="true">·</span>
                       <span className="font-mono-tabular">
                         {formatCompactCount(views)} {views === 1 ? 'view' : 'views'}
                       </span>
@@ -593,8 +597,9 @@ export function HomeMediaActionSheet({
             <p className="truncate text-[14px] font-bold text-[#050505] dark:text-[#E4E6EB]">
               {title}
             </p>
-            <p className="truncate text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
-              {post.author.fullName}
+            <p className="inline-flex max-w-full items-center gap-1 truncate text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
+              <span className="truncate">{post.author.fullName}</span>
+              {post.author.isVerified && <VerifiedBadge size="xs" />}
             </p>
           </div>
           <button

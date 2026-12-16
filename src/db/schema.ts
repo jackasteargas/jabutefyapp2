@@ -30,6 +30,7 @@ export const users = pgTable(
     role: text('role').notNull().default('user'), // user | moderator | admin
     status: text('status').notNull().default('active'), // active | suspended | deleted
     emailVerified: boolean('email_verified').notNull().default(false),
+    isVerified: boolean('is_verified').notNull().default(false),
     privacyPosts: text('privacy_posts').notNull().default('friends'), // public | friends | only_me
     privacyFriendRequests: text('privacy_friend_requests').notNull().default('everyone'),
     privacyFriendsList: text('privacy_friends_list').notNull().default('friends'),

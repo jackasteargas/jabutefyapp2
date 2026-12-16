@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS public.users (
   role text NOT NULL DEFAULT 'user',
   status text NOT NULL DEFAULT 'active',
   email_verified boolean NOT NULL DEFAULT false,
+  is_verified boolean NOT NULL DEFAULT false,
   privacy_posts text NOT NULL DEFAULT 'friends',
   privacy_friend_requests text NOT NULL DEFAULT 'everyone',
   privacy_friends_list text NOT NULL DEFAULT 'friends',

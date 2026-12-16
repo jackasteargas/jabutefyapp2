@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Check, Eye, EyeOff, Loader2, Sparkles, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { validatePersonName } from '../lib/nameValidation';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
 
 const HERO_IMAGE = '/src/assets/images/kith_welcome_hero_1796236543581.jpg';
@@ -22,8 +23,25 @@ const loginSchema = z.object({
 });
 
 const registerSchema = z.object({
-  firstName: z.string().trim().min(1, 'First name is required'),
-  lastName: z.string().trim().optional(),
+  firstName: z.string().superRefine((val, ctx) => {
+    const res = validatePersonName(val, { required: true, label: 'First name', maxLength: 60 });
+    if (!res.valid) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.error || 'Invalid first name' });
+    }
+  }),
+  lastName: z
+    .string()
+    .optional()
+    .superRefine((val, ctx) => {
+      const res = validatePersonName(val || '', {
+        required: false,
+        label: 'Last name',
+        maxLength: 60,
+      });
+      if (!res.valid) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.error || 'Invalid last name' });
+      }
+    }),
   username: z
     .string()
     .trim()
@@ -595,13 +613,20 @@ export function AuthGate({
                     </p>
                   )}
                 </div>
-                <input
-                  type="text"
-                  autoComplete="family-name"
-                  placeholder="Surname (optional)"
-                  {...regForm.register('lastName')}
-                  className={COMPACT_INPUT_CLASS}
-                />
+                <div>
+                  <input
+                    type="text"
+                    autoComplete="family-name"
+                    placeholder="Surname (optional)"
+                    {...regForm.register('lastName')}
+                    className={COMPACT_INPUT_CLASS}
+                  />
+                  {regForm.formState.errors.lastName && (
+                    <p className="mt-1 text-xs text-[#E41E3F]">
+                      {regForm.formState.errors.lastName.message}
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div>
@@ -785,13 +810,22 @@ export function CompleteNewAccountModal() {
       setErrMsg('That username is already taken.');
       return;
     }
+    const nameCheck = validatePersonName(firstName, {
+      required: true,
+      label: 'Display name',
+      maxLength: 60,
+    });
+    if (!nameCheck.valid) {
+      setErrMsg(nameCheck.error || 'Enter a valid name');
+      return;
+    }
     setSaving(true);
     try {
       const res = await apiFetch<{ user: SelfUser }>('/api/auth/me', {
         method: 'PATCH',
         body: JSON.stringify({
           username: cleaned,
-          firstName: firstName.trim() || user.firstName,
+          firstName: nameCheck.value,
         }),
       });
       setUser(res.user);

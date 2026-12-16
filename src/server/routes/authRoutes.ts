@@ -15,12 +15,28 @@ import {
   setSessionCookie,
   signSessionToken,
   upsertSupabaseUserWithMeta,
+  optionalAuth,
   requireAuth,
   rateLimit,
   type AuthRequest,
 } from '../auth.ts';
 import { sanitizeSelfUser } from '../privacy.ts';
 import { isSafeMediaOrHttpUrl } from '../helpers.ts';
+import { validatePersonName } from '../../lib/nameValidation.ts';
+
+const personFirstNameSchema = z.string().superRefine((val, ctx) => {
+  const res = validatePersonName(val, { required: true, label: 'First name', maxLength: 60 });
+  if (!res.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.error || 'Invalid first name' });
+  }
+});
+
+const personLastNameSchema = z.string().superRefine((val, ctx) => {
+  const res = validatePersonName(val, { required: false, label: 'Last name', maxLength: 60 });
+  if (!res.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.error || 'Invalid last name' });
+  }
+});
 
 const registerSchema = z.object({
   email: z.string().email().max(180),
@@ -30,8 +46,8 @@ const registerSchema = z.object({
     .min(3)
     .max(30)
     .regex(/^[a-zA-Z0-9_]+$/, 'Username may only contain letters, numbers, and underscores'),
-  firstName: z.string().min(1).max(60),
-  lastName: z.string().max(60).optional().default(''),
+  firstName: personFirstNameSchema,
+  lastName: personLastNameSchema.optional().default(''),
   dateOfBirth: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -46,13 +62,13 @@ const loginSchema = z.object({
 });
 
 const updateProfileSchema = z.object({
-  firstName: z.string().min(1).max(60).optional(),
-  lastName: z.string().max(60).optional(),
+  firstName: personFirstNameSchema.optional(),
+  lastName: personLastNameSchema.optional(),
   username: z
     .string()
     .min(3)
     .max(30)
-    .regex(/^[a-zA-Z0-9_]+$/)
+    .regex(/^[a-zA-Z0-9_]+$/, 'Username may only contain letters, numbers, and underscores')
     .optional(),
   bio: z.string().max(500).optional(),
   avatarUrl: z
@@ -185,7 +201,7 @@ export function registerAuthRoutes(app: Express) {
     return res.json({ success: true });
   });
 
-  app.get('/api/auth/check-username', async (req, res: Response) => {
+  app.get('/api/auth/check-username', optionalAuth, async (req: AuthRequest, res: Response) => {
     const username = String(req.query.username || '').trim().toLowerCase();
     if (!/^[a-z0-9_]{3,30}$/.test(username)) {
       return res.json({ available: false, reason: 'Use 3–30 letters, numbers, or underscores' });
@@ -196,7 +212,13 @@ export function registerAuthRoutes(app: Express) {
         .from(users)
         .where(eq(users.username, username))
         .limit(1);
-      return res.json({ available: existing.length === 0 });
+      const isCurrent = Boolean(
+        req.currentUser && existing.length > 0 && existing[0].id === req.currentUser.id
+      );
+      return res.json({
+        available: existing.length === 0 || isCurrent,
+        isCurrent,
+      });
     } catch {
       return res.status(500).json({ error: 'Unable to check username availability' });
     }
@@ -226,6 +248,15 @@ export function registerAuthRoutes(app: Express) {
       const isInitialAdmin = anyUser.length === 0 || email === 'jackasteargas@gmail.com';
       const uid = `local:${crypto.randomUUID()}`;
 
+      const cleanFirst = validatePersonName(parsed.data.firstName, {
+        required: true,
+        label: 'First name',
+      }).value;
+      const cleanLast = validatePersonName(parsed.data.lastName, {
+        required: false,
+        label: 'Last name',
+      }).value;
+
       const [created] = await db
         .insert(users)
         .values({
@@ -233,8 +264,8 @@ export function registerAuthRoutes(app: Express) {
           email,
           username,
           passwordHash: hashPassword(parsed.data.password),
-          firstName: parsed.data.firstName.trim(),
-          lastName: parsed.data.lastName.trim(),
+          firstName: cleanFirst,
+          lastName: cleanLast,
           dateOfBirth: parsed.data.dateOfBirth ?? null,
           role: isInitialAdmin ? 'super_admin' : 'user',
           status: 'active',
@@ -439,8 +470,20 @@ export function registerAuthRoutes(app: Express) {
     }
 
     const updates = { ...parsed.data } as Record<string, unknown>;
+    if (typeof updates.firstName === 'string') {
+      updates.firstName = validatePersonName(updates.firstName, {
+        required: true,
+        label: 'First name',
+      }).value;
+    }
+    if (typeof updates.lastName === 'string') {
+      updates.lastName = validatePersonName(updates.lastName, {
+        required: false,
+        label: 'Last name',
+      }).value;
+    }
     if (typeof updates.username === 'string') {
-      const normalized = updates.username.toLowerCase();
+      const normalized = updates.username.trim().toLowerCase();
       if (normalized !== req.currentUser.username) {
         const clash = await db
           .select({ id: users.id })

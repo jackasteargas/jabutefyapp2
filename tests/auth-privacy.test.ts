@@ -38,6 +38,7 @@ function makeMockUser(overrides: Partial<DbUser> = {}): DbUser {
     website: '',
     role: 'user',
     status: 'active',
+    isVerified: false,
     emailVerified: true,
     privacyPosts: 'friends',
     privacyFriendRequests: 'everyone',
@@ -133,6 +134,22 @@ describe('Privacy & Sanitization Rules', () => {
     expect(summary.email).toBeUndefined();
     expect(summary.isOnline).toBe(true);
     expect(summary.fullName).toBe('Alex Morgan');
+    expect(summary.isVerified).toBe(false);
+  });
+
+  it('rejects fake verification symbols and digits in person names', async () => {
+    const { validatePersonName, sanitizeOAuthPersonNames } = await import(
+      '../src/lib/nameValidation.ts'
+    );
+    expect(validatePersonName('Alex', { required: true }).valid).toBe(true);
+    expect(validatePersonName("O'Connor-Smith Jr.", { required: true }).valid).toBe(true);
+    expect(validatePersonName('Alex ✓', { required: true }).valid).toBe(false);
+    expect(validatePersonName('Alex ✅', { required: true }).valid).toBe(false);
+    expect(validatePersonName('Alex123', { required: true }).valid).toBe(false);
+    expect(sanitizeOAuthPersonNames('Alex ✓ Morgan ✔', 'alex@example.com')).toEqual({
+      firstName: 'Alex',
+      lastName: 'Morgan',
+    });
   });
 
   it('hides online status when showOnlineStatus is false', () => {

@@ -27,6 +27,7 @@ async function runSchemaBootstrap(): Promise<void> {
       role text NOT NULL DEFAULT 'user',
       status text NOT NULL DEFAULT 'active',
       email_verified boolean NOT NULL DEFAULT false,
+      is_verified boolean NOT NULL DEFAULT false,
       privacy_posts text NOT NULL DEFAULT 'friends',
       privacy_friend_requests text NOT NULL DEFAULT 'everyone',
       privacy_friends_list text NOT NULL DEFAULT 'friends',
@@ -482,6 +483,9 @@ async function runSchemaBootstrap(): Promise<void> {
       created_at timestamp NOT NULL DEFAULT now()
     );
 
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS is_verified boolean NOT NULL DEFAULT false;
+
     ALTER TABLE posts
       ADD COLUMN IF NOT EXISTS view_count integer NOT NULL DEFAULT 0,
       ADD COLUMN IF NOT EXISTS moderation_status text NOT NULL DEFAULT 'approved',
@@ -496,6 +500,10 @@ async function runSchemaBootstrap(): Promise<void> {
       ADD COLUMN IF NOT EXISTS media_type text NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS moderation_status text NOT NULL DEFAULT 'approved',
       ADD COLUMN IF NOT EXISTS moderation_reason text NOT NULL DEFAULT '';
+
+    INSERT INTO system_settings (key, value)
+    VALUES ('main_admin_label', 'Founder')
+    ON CONFLICT (key) DO NOTHING;
 
     CREATE INDEX IF NOT EXISTS users_username_idx ON users(username);
     CREATE INDEX IF NOT EXISTS users_status_idx ON users(status);

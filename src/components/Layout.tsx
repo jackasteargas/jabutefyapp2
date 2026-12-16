@@ -35,7 +35,7 @@ import { prefetchRoute } from '../lib/routePrefetch';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useAppStore, type NavSection } from '../store/useAppStore';
 import { KithWordmark } from './AuthGate';
-import { Avatar, FacebookReelsIcon, ListRowsSkeleton, WatchVideoIcon, formatRelativeTime } from './ui/Primitives';
+import { Avatar, FacebookReelsIcon, ListRowsSkeleton, VerifiedBadge, WatchVideoIcon, formatRelativeTime } from './ui/Primitives';
 import { FloatingMiniPlayer } from './ui/FloatingMiniPlayer';
 import { LiveToastStack } from './ui/LiveToastStack';
 import { QuickSearchPanel, type QuickSearchHandle } from './ui/QuickSearchPanel';
@@ -218,8 +218,9 @@ export function MobileMenuView() {
         >
           <Avatar src={user.avatarUrl} name={user.fullName} size="md" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[16px] font-bold text-[var(--fb-ink)]">
-              {user.fullName}
+            <p className="inline-flex max-w-full items-center gap-1 truncate text-[16px] font-bold text-[var(--fb-ink)]">
+              <span className="truncate">{user.fullName}</span>
+              {user.isVerified && <VerifiedBadge size="sm" />}
             </p>
             <p className="text-[13px] text-[var(--fb-ink-muted)]">See your profile</p>
           </div>
@@ -549,7 +550,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [seeMore, setSeeMore] = useState(false);
-  const [leftNavExpanded, setLeftNavExpanded] = useState(false);
+  const [leftNavExpanded, setLeftNavExpanded] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [openNotifMenuId, setOpenNotifMenuId] = useState<number | null>(null);
@@ -623,6 +624,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           fullName: string;
           avatarUrl: string;
           mutualCount: number;
+          isVerified?: boolean;
         }>;
       }>('/api/users/suggestions'),
     enabled: Boolean(user && showRightSidebar),
@@ -638,6 +640,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           fullName: string;
           avatarUrl: string;
           isOnline: boolean;
+          isVerified?: boolean;
         }>;
       }>('/api/friends'),
     enabled: Boolean(user && showRightSidebar),
@@ -1556,8 +1559,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       >
                         <Avatar src={user.avatarUrl} name={user.fullName} size="md" />
                         <div className="min-w-0">
-                          <p className="truncate text-[16px] font-bold text-[var(--fb-ink)]">
-                            {user.fullName}
+                          <p className="inline-flex max-w-full items-center gap-1 truncate text-[16px] font-bold text-[var(--fb-ink)]">
+                            <span className="truncate">{user.fullName}</span>
+                            {user.isVerified && <VerifiedBadge size="sm" />}
                           </p>
                           <p className="text-[13px] text-[#0866FF] dark:text-[#5AA7FF]">
                             See your profile
@@ -1664,7 +1668,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             : 'pb-[env(safe-area-inset-bottom,0px)]'
         } ${!isAdminView ? 'pt-[calc(44px+env(safe-area-inset-top,0px))] md:pt-[64px]' : 'pt-0'}`}
       >
-        {/* Left Sidebar (Desktop) — Icons-only rail by default like YouTube, toggles to text */}
+        {/* Left Sidebar (Desktop) — Expanded with labels by default, toggles to icon rail */}
         <aside
           className={`hidden shrink-0 transition-[width] duration-200 md:block ${
             leftNavExpanded ? 'w-[244px]' : 'w-[60px]'
@@ -1682,8 +1686,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               >
                 <Avatar src={user.avatarUrl} name={user.fullName} size="sm" />
                 {leftNavExpanded && (
-                  <span className="truncate text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                    {user.fullName}
+                  <span className="inline-flex min-w-0 items-center gap-1 truncate text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                    <span className="truncate">{user.fullName}</span>
+                    {user.isVerified && <VerifiedBadge size="xs" />}
                   </span>
                 )}
               </button>
@@ -1884,8 +1889,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         >
                           <Avatar src={s.avatarUrl} name={s.fullName} size="md" />
                           <div className="min-w-0">
-                            <p className="truncate text-[14px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                              {s.fullName}
+                            <p className="inline-flex max-w-full items-center gap-1 truncate text-[14px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                              <span className="truncate">{s.fullName}</span>
+                              {s.isVerified && <VerifiedBadge size="xs" />}
                             </p>
                             <p className="truncate text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
                               {s.mutualCount ? `${s.mutualCount} mutual friends` : `@${s.username}`}
@@ -1929,8 +1935,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           size="sm"
                           isOnline={f.isOnline}
                         />
-                        <span className="truncate text-[14px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                          {f.fullName}
+                        <span className="inline-flex min-w-0 items-center gap-1 truncate text-[14px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                          <span className="truncate">{f.fullName}</span>
+                          {f.isVerified && <VerifiedBadge size="xs" />}
                         </span>
                       </button>
                     ))}

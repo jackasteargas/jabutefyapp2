@@ -219,6 +219,19 @@ export function useWebSocket(
             queryClient.invalidateQueries({ queryKey: ['sponsored'] });
           } else if (msg.event === 'settings:updated') {
             queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
+            queryClient.invalidateQueries({ queryKey: ['public-settings'] });
+            queryClient.invalidateQueries({ queryKey: ['profile'] });
+          } else if (msg.event === 'user:verified') {
+            queryClient.invalidateQueries({ queryKey: ['profile'] });
+            queryClient.invalidateQueries({ queryKey: ['feed'] });
+            queryClient.invalidateQueries({ queryKey: ['user-posts'] });
+            queryClient.invalidateQueries({ queryKey: ['search'] });
+            queryClient.invalidateQueries({ queryKey: ['comments'] });
+            queryClient.invalidateQueries({ queryKey: ['friends'] });
+            queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
+            if (isAuthed && me && msg.data?.userId === me.id && typeof msg.data?.isVerified === 'boolean') {
+              useAppStore.getState().setUser({ ...me, isVerified: msg.data.isVerified });
+            }
           } else if (msg.event === 'community:deleted') {
             queryClient.invalidateQueries({ queryKey: ['groups'] });
             queryClient.invalidateQueries({ queryKey: ['pages'] });

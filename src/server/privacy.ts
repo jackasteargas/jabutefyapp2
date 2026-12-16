@@ -13,6 +13,7 @@ export interface PublicUserSummary {
   coverUrl: string;
   bio: string;
   role: string;
+  isVerified: boolean;
   isOnline: boolean;
   lastSeenAt: string;
 }
@@ -31,6 +32,7 @@ export function sanitizeUserPublic(user: DbUser, onlineUserIds?: Set<number>): P
     coverUrl: user.coverUrl,
     bio: user.bio,
     role: user.role,
+    isVerified: Boolean(user.isVerified),
     isOnline,
     lastSeenAt: user.showOnlineStatus ? user.lastSeenAt.toISOString() : '',
   };
@@ -56,6 +58,7 @@ export function sanitizeSelfUser(user: DbUser) {
     role: user.role,
     status: user.status,
     emailVerified: user.emailVerified,
+    isVerified: Boolean(user.isVerified),
     privacyPosts: user.privacyPosts,
     privacyFriendRequests: user.privacyFriendRequests,
     privacyFriendsList: user.privacyFriendsList,

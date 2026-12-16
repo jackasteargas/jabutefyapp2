@@ -47,6 +47,7 @@ function makeVideoPost(
       coverUrl: '',
       bio: '',
       role: 'user',
+      isVerified: false,
       isOnline: false,
       lastSeenAt: '',
       followerCount: 10,

@@ -12,13 +12,14 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
-import { Card, formatCompactCount } from './ui/Primitives';
+import { Card, VerifiedBadge, formatCompactCount } from './ui/Primitives';
 
 export interface SuggestedCreator {
   id: number;
   username: string;
   fullName: string;
   avatarUrl: string;
+  isVerified?: boolean;
   coverUrl?: string;
   bio?: string;
   mutualCount?: number;
@@ -338,9 +339,10 @@ export function HomeCreatorsShelf({
                     <button
                       type="button"
                       onClick={() => onOpenProfile(creator.username)}
-                      className="block w-full truncate text-left text-[14.5px] font-bold leading-snug text-[var(--fb-ink)] hover:underline focus-visible:outline-none"
+                      className="inline-flex w-full items-center gap-1 truncate text-left text-[14.5px] font-bold leading-snug text-[var(--fb-ink)] hover:underline focus-visible:outline-none"
                     >
-                      {creator.fullName}
+                      <span className="truncate">{creator.fullName}</span>
+                      {creator.isVerified && <VerifiedBadge size="xs" />}
                     </button>
 
                     <div className="mt-0.5 flex h-[18px] items-center gap-1.5 text-[12px] text-[var(--fb-ink-muted)]">

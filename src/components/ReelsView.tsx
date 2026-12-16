@@ -48,6 +48,7 @@ import {
   SocialCommentIcon,
   SocialHeartIcon,
   SocialShareIcon,
+  VerifiedBadge,
   WatchVideoIcon,
   formatCompactCount,
   formatRelativeTime,
@@ -199,9 +200,12 @@ function YouTubeVideoCard({
           <h2 className="truncate text-[14.5px] font-bold leading-[1.28] text-[var(--fb-ink)]">
             {titleText}
           </h2>
-          <p className="mt-0.5 truncate text-[12px] text-[var(--fb-ink-muted)]">
-            <span>{post.author.fullName}</span>
-            <span className="mx-1">·</span>
+          <p className="mt-0.5 flex items-center truncate text-[12px] text-[var(--fb-ink-muted)]">
+            <span className="inline-flex max-w-[140px] items-center gap-1 truncate">
+              <span className="truncate">{post.author.fullName}</span>
+              {post.author.isVerified && <VerifiedBadge size="xs" />}
+            </span>
+            <span className="mx-1 shrink-0">·</span>
             <span className="font-mono-tabular">
               {formatCompactCount(views)} {views === 1 ? 'view' : 'views'}
             </span>
@@ -869,8 +873,9 @@ function YouTubeWatchView({
                       <h3 className="truncate text-[13px] font-bold leading-[1.3] text-[var(--fb-ink)]">
                         {sugTitle}
                       </h3>
-                      <p className="mt-1 truncate text-[11.5px] font-medium text-[var(--fb-ink-muted)]">
-                        {sug.post.author.fullName}
+                      <p className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-[11.5px] font-medium text-[var(--fb-ink-muted)]">
+                        <span className="truncate">{sug.post.author.fullName}</span>
+                        {sug.post.author.isVerified && <VerifiedBadge size="xs" />}
                       </p>
                       <p className="mt-0.5 truncate text-[11px] text-[var(--fb-ink-muted)]">
                         <span className="font-mono-tabular">
@@ -997,8 +1002,9 @@ function YouTubeWatchView({
                     className="h-9 w-9 shrink-0 lg:h-10 lg:w-10"
                   />
                   <div className="min-w-0">
-                    <p className="truncate text-[14px] font-bold text-[var(--fb-ink)] group-hover:underline lg:text-[15px]">
-                      {post.author.fullName}
+                    <p className="inline-flex max-w-full items-center gap-1 truncate text-[14px] font-bold text-[var(--fb-ink)] group-hover:underline lg:text-[15px]">
+                      <span className="truncate">{post.author.fullName}</span>
+                      {post.author.isVerified && <VerifiedBadge size="sm" />}
                     </p>
                     <p className="font-display-script truncate text-[12.5px] text-[var(--fb-ink-muted)] lg:text-[13px]">
                       @{post.author.username}
@@ -1930,9 +1936,10 @@ function ReelSlide({
             <button
               type="button"
               onClick={() => navigate('profile', { username: post.author.username })}
-              className="font-display-script truncate text-[16px] text-white drop-shadow hover:underline"
+              className="inline-flex max-w-full items-center gap-1 truncate text-[16px] text-white drop-shadow hover:underline"
             >
-              @{post.author.username}
+              <span className="font-display-script truncate">@{post.author.username}</span>
+              {post.author.isVerified && <VerifiedBadge size="sm" />}
             </button>
             <span className="text-[12px] text-white/75 drop-shadow">
               · {formatRelativeTime(post.createdAt)}
