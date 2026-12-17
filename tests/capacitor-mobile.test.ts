@@ -118,8 +118,73 @@ describe('Capacitor Backend CORS Allowlist', () => {
       });
       expect(preflightBlocked.status).toBe(403);
       expect(preflightBlocked.headers.get('access-control-allow-origin')).toBeNull();
+
+      const preflightLoopbackPort = await fetch(`${base}/api/ping`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'http://localhost:5173' },
+      });
+      expect(preflightLoopbackPort.status).toBe(204);
+      expect(preflightLoopbackPort.headers.get('access-control-allow-origin')).toBe(
+        'http://localhost:5173'
+      );
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('detects missing API base URL only in bundled native Capacitor builds, not live server.url APKs', async () => {
+    const {
+      isBundledCapacitorOrigin,
+      isMissingNativeApiBaseUrl,
+      shouldUseRemoteApiOrigin,
+    } = await import('../src/lib/mobileRuntime.ts');
+
+    expect(isBundledCapacitorOrigin('https://localhost')).toBe(true);
+    expect(isBundledCapacitorOrigin('capacitor://localhost')).toBe(true);
+    expect(isBundledCapacitorOrigin('https://jabutefy.com')).toBe(false);
+    expect(isBundledCapacitorOrigin('http://10.0.2.2:3000')).toBe(false);
+
+    // Bundled native APK without VITE_API_BASE_URL still warns
+    expect(isMissingNativeApiBaseUrl('', false)).toBe(false);
+    expect(isMissingNativeApiBaseUrl('', true, 'https://localhost')).toBe(true);
+    expect(isMissingNativeApiBaseUrl('https://api.jabutefy.com', true, 'https://localhost')).toBe(false);
+
+    // Live hosted Capacitor APK (server.url) works with empty VITE_API_BASE_URL and uses same-origin calls
+    expect(isMissingNativeApiBaseUrl('', true, 'https://jabutefy.com')).toBe(false);
+    expect(shouldUseRemoteApiOrigin('https://jabutefy.com', true, 'https://jabutefy.com')).toBe(false);
+    expect(getFetchCredentials('', true, 'https://jabutefy.com')).toBe('same-origin');
+    expect(getFetchCredentials('https://jabutefy.com', true, 'https://jabutefy.com')).toBe('same-origin');
+  });
+
+  it('activates capacitor-android styling classes only on native Android APK', async () => {
+    const { isAndroidNativeApp, syncNativeRootClasses } = await import('../src/lib/mobileRuntime.ts');
+
+    const classes = new Set<string>();
+    const fakeDoc = {
+      documentElement: {
+        classList: {
+          toggle: (name: string, force?: boolean) => {
+            if (force) classes.add(name);
+            else classes.delete(name);
+            return classes.has(name);
+          },
+        },
+      },
+    } as unknown as Document;
+
+    expect(isAndroidNativeApp(false, 'web')).toBe(false);
+    expect(isAndroidNativeApp(false, 'android')).toBe(false);
+    expect(isAndroidNativeApp(true, 'ios')).toBe(false);
+    expect(isAndroidNativeApp(true, 'android')).toBe(true);
+
+    // Web browser receives zero native styling classes
+    syncNativeRootClasses(fakeDoc, false, 'web');
+    expect(classes.has('capacitor-native')).toBe(false);
+    expect(classes.has('capacitor-android')).toBe(false);
+
+    // Android APK activates native readability and layout classes
+    syncNativeRootClasses(fakeDoc, true, 'android');
+    expect(classes.has('capacitor-native')).toBe(true);
+    expect(classes.has('capacitor-android')).toBe(true);
   });
 });

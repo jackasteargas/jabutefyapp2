@@ -741,8 +741,8 @@ export function PostCard({
 
       {/* Header Row */}
       <div
-        className={`flex items-center justify-between gap-2 px-3 sm:px-3.5 ${
-          isInstantRepost || typeof trendingRank === 'number' ? 'pt-2' : 'pt-2.5 sm:pt-3'
+        className={`flex items-center justify-between gap-2 px-[var(--apk-card-px)] sm:px-3.5 ${
+          isInstantRepost || typeof trendingRank === 'number' ? 'pt-2' : 'pt-3 sm:pt-3'
         }`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -760,12 +760,12 @@ export function PostCard({
           </button>
 
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5 text-[14px] leading-tight">
+            <div className="flex min-w-0 items-center gap-1.5 text-[length:var(--apk-post-meta-size)] leading-tight">
               <button
                 type="button"
                 title={post.author.fullName}
                 onClick={() => navigate('profile', { username: post.author.username })}
-                className="inline-flex min-w-[48px] flex-[0_1_auto] items-center gap-1 truncate text-[15px] font-bold text-[var(--fb-ink)] hover:underline"
+                className="inline-flex min-w-[48px] flex-[0_1_auto] items-center gap-1 truncate text-[length:var(--apk-post-author-size)] font-bold text-[var(--fb-ink)] hover:underline"
               >
                 <span className="truncate">{post.author.fullName}</span>
                 {post.author.isVerified && <VerifiedBadge size="sm" />}
@@ -774,7 +774,7 @@ export function PostCard({
                 type="button"
                 title={`@${post.author.username}`}
                 onClick={() => navigate('profile', { username: post.author.username })}
-                className="font-display-script min-w-[40px] flex-[0_9999_auto] truncate text-[14px] leading-tight text-[var(--fb-ink-muted)]"
+                className="font-display-script min-w-[40px] flex-[0_9999_auto] truncate text-[length:calc(var(--apk-post-author-size)-0.5px)] leading-tight text-[var(--fb-ink-muted)]"
               >
                 @{post.author.username}
               </button>
@@ -790,7 +790,7 @@ export function PostCard({
                       if (!requireUser('Sign in to follow people')) return;
                       followMutation.mutate();
                     }}
-                    className={`shrink-0 whitespace-nowrap text-[13px] font-semibold transition-colors ${
+                    className={`shrink-0 whitespace-nowrap text-[length:var(--apk-post-meta-size)] font-semibold transition-colors ${
                       localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
                         ? 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
                         : 'text-[var(--fb-blue)] hover:underline'
@@ -809,7 +809,7 @@ export function PostCard({
               </span>
               <span
                 title={new Date(post.createdAt).toLocaleString()}
-                className="shrink-0 whitespace-nowrap text-[13px] text-[var(--fb-ink-muted)]"
+                className="shrink-0 whitespace-nowrap text-[length:var(--apk-post-meta-size)] text-[var(--fb-ink-muted)]"
               >
                 {formatRelativeTime(post.createdAt)}
               </span>
@@ -960,11 +960,11 @@ export function PostCard({
 
       {/* Post Content: 2 lines for photo/video posts, 4 lines for plain text posts with ...more */}
       {post.content && (
-        <div className="px-3 pt-2 sm:px-3.5">
+        <div className="px-[var(--apk-card-px)] pt-2.5 sm:px-3.5 sm:pt-2">
           <div className="relative">
             <p
               ref={contentRef}
-              className={`whitespace-pre-wrap break-words font-sans text-[15px] font-normal leading-[1.45] tracking-normal text-[var(--fb-ink)] ${
+              className={`whitespace-pre-wrap break-words font-sans text-[length:var(--apk-post-text-size)] font-normal leading-[1.48] tracking-normal text-[var(--fb-ink)] ${
                 expandedText
                   ? ''
                   : post.media.length > 0
@@ -978,7 +978,7 @@ export function PostCard({
               <button
                 type="button"
                 onClick={() => setExpandedText(true)}
-                className="absolute bottom-0 right-0 bg-gradient-to-l from-[var(--fb-surface)] via-[var(--fb-surface)] via-75% to-transparent pl-8 text-[15px] font-semibold leading-[1.42] text-[var(--fb-blue)] hover:underline"
+                className="absolute bottom-0 right-0 bg-gradient-to-l from-[var(--fb-surface)] via-[var(--fb-surface)] via-75% to-transparent pl-8 text-[length:var(--apk-post-text-size)] font-semibold leading-[1.45] text-[var(--fb-blue)] hover:underline"
               >
                 ...more
               </button>
@@ -988,7 +988,7 @@ export function PostCard({
             <button
               type="button"
               onClick={() => setExpandedText(false)}
-              className="mt-0.5 text-[13.5px] font-semibold text-[var(--fb-ink-muted)] hover:underline"
+              className="mt-0.5 text-[length:var(--apk-post-meta-size)] font-semibold text-[var(--fb-ink-muted)] hover:underline"
             >
               Show less
             </button>
@@ -1016,7 +1016,7 @@ export function PostCard({
 
       {/* X.com-style inset rounded Media */}
       {post.media.length > 0 && (
-        <div className="mx-3 mt-2 sm:mx-3.5">
+        <div className="mx-[var(--apk-card-px)] mt-2.5 sm:mx-3.5 sm:mt-2">
           <FeedMediaCarousel
             media={post.media}
             videoStateRef={feedVideoStateRef}
@@ -1058,10 +1058,10 @@ export function PostCard({
               openPostInspector(post.sharedPost!.id);
             }
           }}
-          className="group/repost mx-3 mt-2 cursor-pointer rounded-xl border border-[#CED0D4] p-3 transition-colors hover:bg-[var(--fb-surface-alt)]/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] dark:border-[#3E4042] sm:mx-3.5"
+          className="group/repost mx-[var(--apk-card-px)] mt-2.5 cursor-pointer rounded-xl border border-[#CED0D4] p-3.5 transition-colors hover:bg-[var(--fb-surface-alt)]/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] dark:border-[#3E4042] sm:mx-3.5 sm:mt-2 sm:p-3"
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[length:var(--apk-post-meta-size)]">
               <Avatar
                 src={post.sharedPost.author.avatarUrl}
                 name={post.sharedPost.author.fullName}
@@ -1073,16 +1073,16 @@ export function PostCard({
                   e.stopPropagation();
                   navigate('profile', { username: post.sharedPost!.author.username });
                 }}
-                className="inline-flex min-w-[44px] flex-[0_1_auto] items-center gap-1 truncate text-[14px] font-bold text-[var(--fb-ink)] hover:underline"
+                className="inline-flex min-w-[44px] flex-[0_1_auto] items-center gap-1 truncate text-[length:calc(var(--apk-post-author-size)-0.5px)] font-bold text-[var(--fb-ink)] hover:underline"
               >
                 <span className="truncate">{post.sharedPost.author.fullName}</span>
                 {post.sharedPost.author.isVerified && <VerifiedBadge size="xs" />}
               </button>
-              <span className="font-display-script min-w-[36px] flex-[0_9999_auto] truncate text-[13.5px] leading-tight text-[var(--fb-ink-muted)]">
+              <span className="font-display-script min-w-[36px] flex-[0_9999_auto] truncate text-[length:calc(var(--apk-post-meta-size)+0.5px)] leading-tight text-[var(--fb-ink-muted)]">
                 @{post.sharedPost.author.username}
               </span>
               <span className="shrink-0 text-[var(--fb-ink-muted)]">·</span>
-              <span className="shrink-0 text-[12.5px] text-[var(--fb-ink-muted)]">
+              <span className="shrink-0 text-[length:var(--apk-post-meta-size)] text-[var(--fb-ink-muted)]">
                 {formatRelativeTime(post.sharedPost.createdAt)}
               </span>
             </div>
@@ -1092,7 +1092,7 @@ export function PostCard({
             />
           </div>
           {post.sharedPost.content && (
-            <p className="mt-1 font-sans text-[14.5px] font-normal leading-[1.45] tracking-normal text-[var(--fb-ink)]">
+            <p className="mt-1.5 font-sans text-[length:calc(var(--apk-post-text-size)-0.5px)] font-normal leading-[1.46] tracking-normal text-[var(--fb-ink)]">
               <RichText text={post.sharedPost.content} />
             </p>
           )}
@@ -1132,8 +1132,8 @@ export function PostCard({
       {/* EVENLY DISTRIBUTED ACTION BAR — Like, Comment, Share, Save */}
       <div
         className={`${
-          post.media.length > 0 ? 'mt-0.5' : 'mt-1.5'
-        } grid grid-cols-4 gap-1 border-t border-[var(--fb-border)]/50 px-2 py-1 sm:px-3`}
+          post.media.length > 0 ? 'mt-1' : 'mt-2'
+        } grid grid-cols-4 gap-1.5 border-t border-[var(--fb-border)]/50 px-2 py-1.5 sm:px-3 sm:py-1`}
       >
         <div
           className="relative flex"
@@ -1166,7 +1166,7 @@ export function PostCard({
             }}
             aria-label={localReaction ? 'Unlike post' : 'Like post'}
             title={localReaction ? 'Unlike' : 'Like'}
-            className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-transform duration-100 active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
+            className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-transform duration-100 active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
               localReaction
                 ? 'text-[#F33E58]'
                 : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
@@ -1178,7 +1178,7 @@ export function PostCard({
               className="h-[20px] w-[20px]"
             />
             {localTotal > 0 && (
-              <span className="text-[13px] font-semibold font-mono-tabular">
+              <span className="text-[length:var(--apk-post-action-size)] font-semibold font-mono-tabular">
                 {formatCompactCount(localTotal)}
               </span>
             )}
@@ -1190,7 +1190,7 @@ export function PostCard({
           onClick={() => setDetailOpen(true)}
           aria-label="Comment on post"
           title="Comment"
-          className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
+          className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
             commentsOpen || detailOpen
               ? 'text-[var(--fb-blue)]'
               : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
@@ -1198,7 +1198,7 @@ export function PostCard({
         >
           <SocialCommentIcon filled={commentsOpen || detailOpen} className="h-[20px] w-[20px]" />
           {post.commentCount > 0 && (
-            <span className="text-[13px] font-semibold font-mono-tabular">
+            <span className="text-[length:var(--apk-post-action-size)] font-semibold font-mono-tabular">
               {formatCompactCount(post.commentCount)}
             </span>
           )}
@@ -1212,7 +1212,7 @@ export function PostCard({
           }}
           aria-label="Share post"
           title="Share"
-          className="flex min-h-[42px] w-full items-center justify-center rounded-lg px-2 py-1.5 text-[var(--fb-ink-muted)] transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] hover:text-[var(--fb-ink)]"
+          className="flex min-h-[44px] w-full items-center justify-center rounded-lg px-2 py-1.5 text-[var(--fb-ink-muted)] transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] hover:text-[var(--fb-ink)]"
         >
           <SocialShareIcon filled={shareOpen} className="h-[20px] w-[20px]" />
         </button>
@@ -1225,7 +1225,7 @@ export function PostCard({
           }}
           aria-label={localSaved ? 'Remove bookmark' : 'Save post'}
           title={localSaved ? 'Saved' : 'Save'}
-          className={`flex min-h-[42px] w-full items-center justify-center rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
+          className={`flex min-h-[44px] w-full items-center justify-center rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
             localSaved
               ? 'text-[var(--fb-blue)]'
               : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'

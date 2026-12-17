@@ -13,6 +13,15 @@
    - `npm run dev` (starts Express + WebSocket + Vite on port 3000)
    - `npm run build` (builds production web assets to `dist/`)
    - `npm test` (runs automated Vitest suite)
-4. **Android App (`apps/android/`)**:
-   - Set `EXPO_PUBLIC_API_URL` to your deployed HTTPS URL.
-   - Run `npm install && npx expo start` inside `apps/android/`.
+4. **Android APK / AAB (`capacitor.config.ts` -> `android/`) — Live Auto-Updating Setup**:
+   - Do **not** build from the legacy `apps/android/` directory. Use Capacitor at the repository root.
+   - Create `.env.production` in the repository root with your publicly reachable live jabutefy URL (or `http://10.0.2.2:3000` for Android Emulator / `http://<YOUR_PC_LAN_IP>:3000` when testing locally with `npm run dev`):
+     - `CAPACITOR_SERVER_URL=https://your-live-domain.com`
+     - `VITE_API_BASE_URL=https://your-live-domain.com`
+     - Do **not** use private `ais-dev-*.run.app` or `ais-pre-*.run.app` preview URLs inside an APK (they require Google browser sign-in).
+   - Run `npm install && npm run cap:sync` (builds `dist/` and syncs `capacitor.config.json` + `offline.html` into `android/`).
+   - If `android/` has not been created yet, run `npx cap add android` once before `npm run cap:sync`.
+   - Build APK/AAB from `android/`:
+     - Debug APK: `cd android && ./gradlew assembleDebug`
+     - Play Store AAB: `cd android && ./gradlew bundleRelease`
+   - Once installed with `CAPACITOR_SERVER_URL` pointing at your live domain, future web updates deployed to your server load automatically on launch without rebuilding the APK.

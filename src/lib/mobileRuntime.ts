@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 
 export const NATIVE_OAUTH_CALLBACK_URL = 'com.jabutefy.app://auth';
 const NATIVE_SESSION_STORAGE_KEY = 'jabutefy_native_session_token';
+const NATIVE_API_OVERRIDE_KEY = 'jabutefy_native_api_base_url';
 
 export function normalizeApiBaseUrl(raw?: string | null): string {
   const trimmed = (raw || '').trim();
@@ -17,14 +18,6 @@ export function normalizeApiBaseUrl(raw?: string | null): string {
   }
 }
 
-export function getConfiguredApiBaseUrl(): string {
-  try {
-    return normalizeApiBaseUrl(import.meta.env?.VITE_API_BASE_URL);
-  } catch {
-    return '';
-  }
-}
-
 export function isNativeMobileApp(): boolean {
   try {
     return Capacitor.isNativePlatform();
@@ -33,13 +26,120 @@ export function isNativeMobileApp(): boolean {
   }
 }
 
+export function getNativePlatformName(): string {
+  try {
+    return Capacitor.getPlatform();
+  } catch {
+    return 'web';
+  }
+}
+
+export function isAndroidNativeApp(
+  native = isNativeMobileApp(),
+  platform = getNativePlatformName()
+): boolean {
+  return native && platform === 'android';
+}
+
+export function syncNativeRootClasses(
+  doc: Document | null = typeof document !== 'undefined' ? document : null,
+  native = isNativeMobileApp(),
+  platform = getNativePlatformName()
+): void {
+  if (!doc?.documentElement) return;
+  const { classList } = doc.documentElement;
+  classList.toggle('capacitor-native', native);
+  classList.toggle('capacitor-android', isAndroidNativeApp(native, platform));
+}
+
+export function loadNativeApiBaseUrlOverride(native = isNativeMobileApp()): string {
+  if (!native || typeof window === 'undefined') return '';
+  try {
+    return normalizeApiBaseUrl(window.localStorage.getItem(NATIVE_API_OVERRIDE_KEY));
+  } catch {
+    return '';
+  }
+}
+
+export function saveNativeApiBaseUrlOverride(
+  rawUrl: string | null,
+  native = isNativeMobileApp()
+): string {
+  const normalized = normalizeApiBaseUrl(rawUrl);
+  if (!native || typeof window === 'undefined') return normalized;
+  try {
+    if (normalized) {
+      window.localStorage.setItem(NATIVE_API_OVERRIDE_KEY, normalized);
+    } else {
+      window.localStorage.removeItem(NATIVE_API_OVERRIDE_KEY);
+    }
+  } catch {
+    // Ignore native storage errors
+  }
+  return normalized;
+}
+
+declare const __CAPACITOR_SERVER_URL__: string | undefined;
+
+export function isBundledCapacitorOrigin(
+  currentOrigin = typeof window !== 'undefined' ? window.location.origin : ''
+): boolean {
+  if (!currentOrigin || currentOrigin === 'null') return true;
+  return (
+    currentOrigin.startsWith('capacitor://') ||
+    currentOrigin.startsWith('ionic://') ||
+    currentOrigin.startsWith('file://') ||
+    currentOrigin === 'https://localhost' ||
+    currentOrigin === 'http://localhost'
+  );
+}
+
+export function getBuildTimeApiBaseUrl(): string {
+  try {
+    return normalizeApiBaseUrl(import.meta.env?.VITE_API_BASE_URL);
+  } catch {
+    return '';
+  }
+}
+
+export function getBuildTimeLiveServerUrl(): string {
+  try {
+    const defined =
+      typeof __CAPACITOR_SERVER_URL__ !== 'undefined' ? __CAPACITOR_SERVER_URL__ : '';
+    return normalizeApiBaseUrl(defined) || getBuildTimeApiBaseUrl();
+  } catch {
+    return getBuildTimeApiBaseUrl();
+  }
+}
+
+export function getConfiguredApiBaseUrl(): string {
+  const nativeOverride = loadNativeApiBaseUrlOverride();
+  if (nativeOverride) return nativeOverride;
+  return getBuildTimeApiBaseUrl();
+}
+
+export function isMissingNativeApiBaseUrl(
+  configuredBase = getConfiguredApiBaseUrl(),
+  native = isNativeMobileApp(),
+  currentOrigin = typeof window !== 'undefined' ? window.location.origin : ''
+): boolean {
+  if (!native) return false;
+  if (!isBundledCapacitorOrigin(currentOrigin)) return false;
+  return !configuredBase;
+}
+
 export function shouldUseRemoteApiOrigin(
   configuredBase = getConfiguredApiBaseUrl(),
   native = isNativeMobileApp(),
   currentOrigin = typeof window !== 'undefined' ? window.location.origin : ''
 ): boolean {
   if (!configuredBase) return false;
-  if (native) return true;
+  if (native) {
+    if (!isBundledCapacitorOrigin(currentOrigin) && configuredBase === currentOrigin) {
+      return false;
+    }
+    return true;
+  }
   return Boolean(currentOrigin) && configuredBase !== currentOrigin;
 }
 
@@ -121,7 +221,13 @@ export function resolveWsUrl(
   locationLike?: { protocol: string; host: string }
 ): string {
   let wsBase: string;
-  if (shouldUseRemoteApiOrigin(configuredBase, native, locationLike ? `${locationLike.protocol}//${locationLike.host}` : undefined)) {
+  if (
+    shouldUseRemoteApiOrigin(
+      configuredBase,
+      native,
+      locationLike ? `${locationLike.protocol}//${locationLike.host}` : undefined
+    )
+  ) {
     const parsed = new URL(configuredBase);
     const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
     const basePath = parsed.pathname.replace(/\/+$/, '');
@@ -141,10 +247,19 @@ export function resolveWsUrl(
 
 export function getFetchCredentials(
   configuredBase = getConfiguredApiBaseUrl(),
-  native = isNativeMobileApp()
+  native = isNativeMobileApp(),
+  currentOrigin = typeof window !== 'undefined' ? window.location.origin : ''
 ): RequestCredentials {
-  if (native) return 'omit';
-  if (shouldUseRemoteApiOrigin(configuredBase, native)) return 'include';
+  if (native) {
+    if (
+      !isBundledCapacitorOrigin(currentOrigin) &&
+      !shouldUseRemoteApiOrigin(configuredBase, native, currentOrigin)
+    ) {
+      return 'same-origin';
+    }
+    return 'omit';
+  }
+  if (shouldUseRemoteApiOrigin(configuredBase, native, currentOrigin)) return 'include';
   return 'same-origin';
 }
 

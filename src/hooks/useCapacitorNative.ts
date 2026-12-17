@@ -2,15 +2,16 @@ import { useEffect } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { apiFetch } from '../lib/api';
-import { isNativeMobileApp } from '../lib/mobileRuntime';
+import { isNativeMobileApp, syncNativeRootClasses } from '../lib/mobileRuntime';
 import { getOrCreateSupabaseClient } from '../lib/supabase';
 import { useAppStore } from '../store/useAppStore';
 
 export function useCapacitorNative() {
   const darkMode = useAppStore((s) => s.darkMode);
 
-  // Sync Android/iOS status bar appearance with the app theme (no-op on web)
+  // Sync Android/iOS status bar appearance & root native styling classes (no-op on web)
   useEffect(() => {
+    syncNativeRootClasses();
     if (!isNativeMobileApp()) return;
     try {
       void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
@@ -18,7 +19,7 @@ export function useCapacitorNative() {
         style: darkMode ? Style.Dark : Style.Light,
       }).catch(() => {});
       void StatusBar.setBackgroundColor({
-        color: darkMode ? '#080C16' : '#E4EBF5',
+        color: darkMode ? '#000000' : '#EFF4FA',
       }).catch(() => {});
     } catch {
       // Ignore if plugin is unavailable

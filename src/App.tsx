@@ -1,13 +1,12 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { getOrCreateSupabaseClient } from './lib/supabase';
-import { apiFetch } from './lib/api';
+import { ApiError, apiFetch } from './lib/api';
 import { getFetchCredentials, resolveApiUrl } from './lib/mobileRuntime';
 import {
   loadAdminDashboardView,
   loadCreateView,
   loadCreatorDashboardView,
-  loadDownloadsView,
   loadEventsView,
   loadGroupsView,
   loadMessagingView,
@@ -21,6 +20,7 @@ import { useAppStore, type SelfUser } from './store/useAppStore';
 import { useCapacitorNative } from './hooks/useCapacitorNative';
 import { useWebSocket } from './hooks/useWebSocket';
 import { AuthModal, CompleteNewAccountModal, KithWordmark } from './components/AuthGate';
+import { DownloadsView } from './components/DownloadsView';
 import { Layout, MobileMenuView, MobileNotificationsView } from './components/Layout';
 import { FeedView } from './components/FeedView';
 import { PostCard, type PostItem } from './components/PostCard';
@@ -35,7 +35,6 @@ const PagesView = lazy(loadPagesView);
 const EventsView = lazy(loadEventsView);
 const SearchResultsView = lazy(loadSearchResultsView);
 const SettingsView = lazy(loadSettingsView);
-const DownloadsView = lazy(loadDownloadsView);
 const CreatorDashboardView = lazy(loadCreatorDashboardView);
 const AdminDashboardView = lazy(loadAdminDashboardView);
 
@@ -102,7 +101,12 @@ const queryClient = new QueryClient({
       gcTime: 30 * 60_000,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
-      retry: 2,
+      retry: (failureCount, error) => {
+        if (error instanceof ApiError && error.code === 'MOBILE_API_URL_MISSING') {
+          return false;
+        }
+        return failureCount < 2;
+      },
       retryDelay: (attempt) => Math.min(1000 * (attempt + 1), 3000),
     },
   },
@@ -157,7 +161,7 @@ function AuthenticatedShell() {
           authenticated: boolean;
           token: string | null;
           user: SelfUser | null;
-        }>('/api/auth/session');
+        }>('/api/auth/session', { timeoutMs: 5000 });
         if (active && res.authenticated && res.token && res.user) {
           setSession(res.token, res.user);
         }
@@ -206,20 +210,22 @@ function AuthenticatedShell() {
     };
 
     const initAuth = async () => {
-      await restoreCookieSession();
-
       let client = getOrCreateSupabaseClient();
-      if (!client) {
-        try {
-          const providers = await apiFetch<{
-            supabaseUrl?: string;
-            supabaseAnonKey?: string;
-          }>('/api/auth/providers');
-          client = getOrCreateSupabaseClient(providers.supabaseUrl, providers.supabaseAnonKey);
-        } catch {
-          // Ignore provider config fetch error
-        }
-      }
+
+      const [, resolvedClient] = await Promise.all([
+        restoreCookieSession(),
+        client
+          ? Promise.resolve(client)
+          : apiFetch<{
+              supabaseUrl?: string;
+              supabaseAnonKey?: string;
+            }>('/api/auth/providers', { timeoutMs: 5000 })
+              .then((providers) =>
+                getOrCreateSupabaseClient(providers.supabaseUrl, providers.supabaseAnonKey)
+              )
+              .catch(() => null),
+      ]);
+      client = resolvedClient;
 
       if (client && active) {
         const {
@@ -256,10 +262,22 @@ function AuthenticatedShell() {
       if (active) setAuthReady(true);
     };
 
-    void initAuth();
+    const handleOnlineRecover = () => {
+      if (!active) return;
+      void initAuth();
+      queryClient.invalidateQueries();
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setAuthReady(true);
+      window.addEventListener('online', handleOnlineRecover, { once: true });
+    } else {
+      void initAuth();
+    }
 
     return () => {
       active = false;
+      window.removeEventListener('online', handleOnlineRecover);
       authSubscription?.unsubscribe();
     };
   }, [setSession, setAuthReady, signOutState, openAuthModal]);

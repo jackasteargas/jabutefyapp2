@@ -303,17 +303,17 @@ export function HomeMediaShelf({
     kind === 'reel' ? 'top-1/2' : 'top-[71px] sm:top-[78px]';
 
   return (
-    <Card flushMobile className="relative overflow-visible pb-3.5 pt-2.5 sm:rounded-xl sm:pb-4 sm:pt-3">
+    <Card flushMobile className="relative overflow-visible pb-4 pt-3 sm:rounded-xl sm:pb-4 sm:pt-3">
       {/* Shelf Header */}
-      <div className="flex items-center justify-between px-3 pb-2 sm:px-4 sm:pb-2.5">
+      <div className="flex items-center justify-between px-[var(--apk-card-px)] pb-2.5 sm:px-4 sm:pb-2.5">
         <h2 className="m-0">
           <button
             type="button"
             onClick={() => onSeeAll(kind)}
-            className="inline-flex min-h-[36px] items-center gap-2 rounded-lg pr-2 text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF]"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg pr-2 text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF]"
           >
             {kind === 'reel' ? <ReelsShelfGlyph /> : <VideosShelfGlyph />}
-            <span className="whitespace-nowrap text-[16.5px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
+            <span className="whitespace-nowrap text-[length:var(--apk-shelf-title-size)] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
               {titleLabel}
             </span>
           </button>
@@ -370,7 +370,7 @@ export function HomeMediaShelf({
         <div
           ref={railRef}
           onScroll={updateScrollEdges}
-          className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth px-3 no-scrollbar sm:gap-2.5 sm:px-4"
+          className="flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-[var(--apk-card-px)] no-scrollbar sm:gap-2.5 sm:px-4"
         >
           {items.map((post) => {
             const video = getPrimaryVideoMedia(post);
@@ -468,10 +468,10 @@ export function HomeMediaShelf({
                     onClick={() => onOpenItem(post, 'video')}
                     className="min-w-0 flex-1 overflow-hidden text-left focus-visible:outline-none"
                   >
-                    <h3 className="truncate text-[14px] font-bold leading-[1.28] text-[var(--fb-ink)]">
+                    <h3 className="truncate text-[length:calc(var(--apk-post-author-size)-1px)] font-bold leading-[1.3] text-[var(--fb-ink)]">
                       {title}
                     </h3>
-                    <p className="mt-0.5 flex items-center truncate text-[12px] leading-snug text-[var(--fb-ink-muted)]">
+                    <p className="mt-0.5 flex items-center truncate text-[length:calc(var(--apk-post-meta-size)-1px)] leading-snug text-[var(--fb-ink-muted)]">
                       <span className="inline-flex max-w-[125px] items-center gap-1 truncate">
                         <span className="truncate">{post.author.fullName}</span>
                         {post.author.isVerified && <VerifiedBadge size="xs" />}

@@ -22,15 +22,24 @@ import {
   Moon,
   MoreHorizontal,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Sun,
   Trash2,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { getFetchCredentials, resolveApiUrl } from '../lib/mobileRuntime';
+import {
+  getBuildTimeLiveServerUrl,
+  getFetchCredentials,
+  isAndroidNativeApp,
+  isBundledCapacitorOrigin,
+  resolveApiUrl,
+} from '../lib/mobileRuntime';
+import { useOnlineStatus } from '../lib/offlineDownloads';
 import { resolveNotificationRoute } from '../lib/notificationRoute';
 import { prefetchRoute } from '../lib/routePrefetch';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -241,11 +250,11 @@ export function MobileMenuView() {
           >
             {tile.icon}
             <div>
-              <p className="text-[14px] font-semibold text-[var(--fb-ink)]">
+              <p className="text-[length:calc(var(--apk-menu-text-size)-0.5px)] font-semibold text-[var(--fb-ink)]">
                 {tile.label}
               </p>
               {tile.subtitle && (
-                <p className="text-[12px] text-[var(--fb-ink-muted)]">{tile.subtitle}</p>
+                <p className="text-[length:calc(var(--apk-post-meta-size)-0.5px)] text-[var(--fb-ink-muted)]">{tile.subtitle}</p>
               )}
             </div>
           </button>
@@ -280,11 +289,11 @@ export function MobileMenuView() {
       </div>
 
       {/* Settings, Appearance & Log Out */}
-      <div className="mt-4 space-y-2 border-t border-[var(--fb-border)] pt-3">
+      <div className="mt-4 space-y-2.5 border-t border-[var(--fb-border)] pt-3">
         <button
           type="button"
           onClick={() => navigate('settings')}
-          className="flex w-full items-center gap-3 rounded-xl bg-[var(--fb-surface)] px-3.5 py-3 text-left text-[15px] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
+          className="flex min-h-[48px] w-full items-center gap-3 rounded-xl bg-[var(--fb-surface)] px-3.5 py-3 text-left text-[length:var(--apk-menu-text-size)] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
         >
           <Settings className="h-5 w-5 text-[var(--fb-ink-muted)]" />
           <span>Settings &amp; privacy</span>
@@ -293,7 +302,7 @@ export function MobileMenuView() {
         <button
           type="button"
           onClick={toggleDarkMode}
-          className="flex w-full items-center justify-between rounded-xl bg-[var(--fb-surface)] px-3.5 py-3 text-left text-[15px] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
+          className="flex min-h-[48px] w-full items-center justify-between rounded-xl bg-[var(--fb-surface)] px-3.5 py-3 text-left text-[length:var(--apk-menu-text-size)] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
         >
           <span className="flex items-center gap-3">
             {darkMode ? (
@@ -312,7 +321,7 @@ export function MobileMenuView() {
           <button
             type="button"
             onClick={handleSignOut}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--fb-button)] py-2.5 text-[15px] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
+            className="mt-2 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--fb-button)] py-2.5 text-[length:var(--apk-menu-text-size)] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
           >
             <LogOut className="h-4 w-4" />
             <span>Log out</span>
@@ -321,7 +330,7 @@ export function MobileMenuView() {
           <button
             type="button"
             onClick={() => openAuthModal('Sign in to continue')}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[#0866FF] py-2.5 text-[15px] font-semibold text-white transition-colors hover:bg-[#075CE6]"
+            className="mt-2 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#0866FF] py-2.5 text-[length:var(--apk-menu-text-size)] font-semibold text-white transition-colors hover:bg-[#075CE6]"
           >
             <span>Sign in</span>
           </button>
@@ -444,11 +453,11 @@ export function MobileNotificationsView() {
                   size="lg"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14px] leading-snug text-[var(--fb-ink)]">
+                  <p className="text-[length:calc(var(--apk-menu-text-size)-0.5px)] leading-snug text-[var(--fb-ink)]">
                     {n.message}
                   </p>
                   <p
-                    className={`mt-0.5 text-[12px] font-medium ${
+                    className={`mt-0.5 text-[length:calc(var(--apk-post-meta-size)-0.5px)] font-medium ${
                       !n.isRead ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
                     }`}
                   >
@@ -546,6 +555,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const signOutState = useAppStore((s) => s.signOutState);
   const queryClient = useQueryClient();
   const isLargeDesktop = useMediaQuery('(min-width: 1024px)');
+  const isOnline = useOnlineStatus();
 
   const [searchInput, setSearchInput] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -839,6 +849,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const viewTransitionKey =
     activeNav === 'profile' ? `profile-${profileUsername || user?.username || 'me'}` : activeNav;
 
+  const isAndroidApk = isAndroidNativeApp();
+  const handleReconnectLive = () => {
+    const liveUrl = getBuildTimeLiveServerUrl();
+    if (isAndroidApk && isBundledCapacitorOrigin() && liveUrl) {
+      window.location.replace(liveUrl);
+      return;
+    }
+    window.location.reload();
+  };
   const isReels = activeNav === 'video' || activeNav === 'reels';
   const isCreate = activeNav === 'create';
   const isAdminView = activeNav === 'admin';
@@ -990,7 +1009,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchCancel}
-      className="min-h-[100dvh] w-full bg-[var(--fb-canvas)] text-[var(--fb-ink)]"
+      className={`min-h-[100dvh] w-full bg-[var(--fb-canvas)] text-[var(--fb-ink)] ${
+        isAndroidApk ? 'max-w-full overflow-x-clip' : ''
+      }`}
     >
       {/* MOBILE TOP BAR — Permanently fixed at top */}
       {!isReels && !isCreate && !isAdminView && (
@@ -1653,7 +1674,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
           }
           className={`${viewTransitionClass} w-full md:pb-0 md:pt-14 ${
             showMobileBottomNav
-              ? 'pb-[calc(44px+env(safe-area-inset-bottom,0px))]'
+              ? isAndroidApk
+                ? 'pb-[calc(58px+env(safe-area-inset-bottom,0px))]'
+                : 'pb-[calc(44px+env(safe-area-inset-bottom,0px))]'
               : isCreate || activeNav === 'reels'
                 ? 'pb-0'
                 : 'pb-[env(safe-area-inset-bottom,0px)]'
@@ -1665,7 +1688,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <div
         className={`flex w-full justify-between gap-0 sm:gap-3 sm:px-2 md:pb-4 md:pt-[64px] lg:gap-4 lg:px-3 ${
           showMobileBottomNav
-            ? 'pb-[calc(44px+env(safe-area-inset-bottom,0px))]'
+            ? isAndroidApk
+              ? 'pb-[calc(58px+env(safe-area-inset-bottom,0px))]'
+              : 'pb-[calc(44px+env(safe-area-inset-bottom,0px))]'
             : 'pb-[env(safe-area-inset-bottom,0px)]'
         } ${!isAdminView ? 'pt-[calc(44px+env(safe-area-inset-top,0px))] md:pt-[64px]' : 'pt-0'}`}
       >
@@ -1793,6 +1818,33 @@ export function Layout({ children }: { children: React.ReactNode }) {
             }
             className={viewTransitionClass}
           >
+            {!isOnline && (
+              <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 py-2 text-[13px] text-[var(--fb-ink)] sm:rounded-xl sm:border">
+                <div className="flex min-w-0 items-center gap-2">
+                  <WifiOff className="h-4 w-4 shrink-0 text-[#F57C00]" />
+                  <span className="truncate font-medium">You&apos;re offline</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {activeNav !== 'downloads' && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('downloads')}
+                      className="rounded-lg bg-[var(--fb-blue)] px-3 py-1.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-[var(--fb-blue-hover)]"
+                    >
+                      Offline Downloads
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleReconnectLive}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--fb-button)] px-2.5 py-1.5 text-[12.5px] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Retry</span>
+                  </button>
+                </div>
+              </div>
+            )}
             {children}
           </div>
         </main>
@@ -1981,7 +2033,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {showMobileBottomNav && (
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-[var(--fb-border)]/70 bg-[var(--fb-surface)]/95 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-2px_10px_rgba(15,36,74,0.06)] backdrop-blur-md dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)] md:hidden"
+        className={`fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 pb-[env(safe-area-inset-bottom,0px)] md:hidden ${
+          isAndroidApk
+            ? 'border-t border-[var(--fb-border)] bg-[var(--fb-surface)]'
+            : 'border-t border-[var(--fb-border)]/70 bg-[var(--fb-surface)]/95 shadow-[0_-2px_10px_rgba(15,36,74,0.06)] backdrop-blur-md dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)]'
+        }`}
       >
         {[
           {

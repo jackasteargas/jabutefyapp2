@@ -2,6 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Flame, Hash, Loader2, Users, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import {
+  getConfiguredApiBaseUrl,
+  isNativeMobileApp,
+  loadNativeApiBaseUrlOverride,
+  normalizeApiBaseUrl,
+  saveNativeApiBaseUrlOverride,
+} from '../lib/mobileRuntime';
 import { patchPostInCaches } from '../lib/realtimeCache';
 import {
   VIDEOS_FEED_QUERY_KEY,
@@ -52,6 +59,10 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   const [dismissedCreatorIds, setDismissedCreatorIds] = useState<Set<number>>(() => new Set());
   const [savedOverrides, setSavedOverrides] = useState<Record<number, boolean>>({});
   const [shelfMenuTarget, setShelfMenuTarget] = useState<{ post: PostItem; kind: HomeMediaKind } | null>(null);
+  const [nativeUrlInput, setNativeUrlInput] = useState<string>(() =>
+    isNativeMobileApp() ? getConfiguredApiBaseUrl() : ''
+  );
+  const [nativeUrlError, setNativeUrlError] = useState<string | null>(null);
 
   const showInlineMediaShelves = mode === 'home' && filter === 'for_you' && !selectedTag;
 
@@ -69,7 +80,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
           ? 'videos'
           : filter;
 
-  const { data, isLoading, isFetching, isError, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
     queryKey: ['feed', effectiveFilter, selectedTag, limit],
     queryFn: () =>
       apiFetch<{
@@ -527,7 +538,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                       setLimit(15);
                       setFeedBarFaded(false);
                     }}
-                    className={`relative flex min-h-[44px] flex-1 shrink-0 items-center justify-center whitespace-nowrap px-4 text-[14.5px] tracking-[-0.01em] transition-colors active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:min-h-[42px] ${
+                    className={`relative flex min-h-[44px] flex-1 shrink-0 items-center justify-center whitespace-nowrap px-4 text-[length:calc(var(--apk-post-author-size)-0.5px)] tracking-[-0.01em] transition-colors active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:min-h-[42px] ${
                       isActive
                         ? 'font-bold text-[var(--fb-blue)]'
                         : 'font-semibold text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
@@ -829,16 +840,76 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
         </div>
       ) : isError && posts.length === 0 ? (
         <Card flushMobile className="p-6 text-center">
-          <p className="text-sm text-[var(--fb-ink-muted)]">
+          <p className="text-sm font-medium text-[var(--fb-ink)]">
             Unable to load posts right now.
           </p>
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="mt-3 rounded-md bg-[var(--fb-blue)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
-          >
-            Try again
-          </button>
+          {isNativeMobileApp() ? (
+            <div className="mx-auto mt-3 max-w-sm space-y-2.5 text-left">
+              <p className="text-center text-xs text-[var(--fb-ink-muted)]">
+                {(error as Error)?.message ||
+                  'Make sure your backend server is running and reachable from this device.'}
+              </p>
+              <div className="rounded-lg border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] p-3">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--fb-ink-muted)]">
+                  Backend Server URL
+                </label>
+                <input
+                  type="url"
+                  value={nativeUrlInput}
+                  onChange={(e) => {
+                    setNativeUrlInput(e.target.value);
+                    setNativeUrlError(null);
+                  }}
+                  placeholder="https://your-backend.com or http://10.0.2.2:3000"
+                  className="mt-1.5 w-full rounded-md border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 py-2 text-xs text-[var(--fb-ink)] outline-none focus:border-[var(--fb-blue)]"
+                />
+                {nativeUrlError && (
+                  <p className="mt-1 text-[11px] text-[#E41E3F]">{nativeUrlError}</p>
+                )}
+                <div className="mt-2.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = normalizeApiBaseUrl(nativeUrlInput);
+                      if (!clean) {
+                        setNativeUrlError('Enter a valid http:// or https:// backend URL.');
+                        return;
+                      }
+                      saveNativeApiBaseUrlOverride(clean);
+                      setNativeUrlInput(clean);
+                      void queryClient.invalidateQueries();
+                      void refetch();
+                    }}
+                    className="flex-1 rounded-md bg-[var(--fb-blue)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
+                  >
+                    Save &amp; Retry
+                  </button>
+                  {loadNativeApiBaseUrlOverride() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        saveNativeApiBaseUrlOverride(null);
+                        setNativeUrlInput(getConfiguredApiBaseUrl());
+                        void queryClient.invalidateQueries();
+                        void refetch();
+                      }}
+                      className="rounded-md border border-[var(--fb-border)] px-3 py-2 text-xs font-medium text-[var(--fb-ink-muted)]"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="mt-3 rounded-md bg-[var(--fb-blue)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
+            >
+              Try again
+            </button>
+          )}
         </Card>
       ) : homeTimeline.length === 0 ? (
         <Card flushMobile className="p-8 text-center">

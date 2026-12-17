@@ -325,7 +325,9 @@ export function CommentThread({
                 type="button"
                 onClick={() => onNavigateProfile(comment.author.username)}
                 className={`inline-flex min-w-0 flex-[0_1_auto] items-center gap-1 truncate text-[var(--fb-ink)] hover:underline ${
-                  isReply ? 'text-[13px] font-semibold' : 'text-[14.5px] font-bold'
+                  isReply
+                    ? 'text-[length:var(--apk-reply-text-size)] font-semibold'
+                    : 'text-[length:var(--apk-comment-text-size)] font-bold'
                 }`}
               >
                 <span className="truncate">{comment.author.fullName}</span>
@@ -342,20 +344,22 @@ export function CommentThread({
               )}
               <span
                 className={`min-w-0 flex-[0_9999_auto] truncate text-[var(--fb-ink-muted)] ${
-                  isReply ? 'text-[11px]' : 'text-[12.5px]'
+                  isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-meta-size)-0.5px)]'
                 }`}
               >
                 @{comment.author.username}
               </span>
               <span
                 aria-hidden="true"
-                className={`shrink-0 text-[var(--fb-ink-muted)] ${isReply ? 'text-[11px]' : 'text-[12.5px]'}`}
+                className={`shrink-0 text-[var(--fb-ink-muted)] ${
+                  isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-meta-size)-0.5px)]'
+                }`}
               >
                 ·
               </span>
               <span
                 className={`shrink-0 whitespace-nowrap text-[var(--fb-ink-muted)] ${
-                  isReply ? 'text-[11px]' : 'text-[12.5px]'
+                  isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-meta-size)-0.5px)]'
                 }`}
               >
                 {formatRelativeTime(comment.createdAt)}
@@ -557,8 +561,8 @@ export function CommentThread({
               <p
                 className={`mt-0.5 whitespace-pre-wrap break-words ${
                   isReply
-                    ? 'text-[13px] leading-[1.38] text-[#0F1419]/90 dark:text-[#E7E9EA]/90'
-                    : 'text-[14.5px] leading-[1.42] text-[#0F1419] dark:text-[#E7E9EA]'
+                    ? 'text-[length:var(--apk-reply-text-size)] leading-[1.4] text-[#0F1419]/90 dark:text-[#E7E9EA]/90'
+                    : 'text-[length:var(--apk-comment-text-size)] leading-[1.44] text-[#0F1419] dark:text-[#E7E9EA]'
                 }`}
               >
                 <RichText text={comment.content} />
@@ -570,8 +574,8 @@ export function CommentThread({
 
           {/* Clean, compact comment action row */}
           <div
-            className={`mt-1 flex items-center gap-1.5 text-[var(--fb-ink-muted)] ${
-              isReply ? 'text-[11px]' : 'text-[12px]'
+            className={`mt-1 flex items-center gap-2 text-[var(--fb-ink-muted)] ${
+              isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-action-size)-1px)]'
             }`}
           >
             <button
@@ -587,11 +591,11 @@ export function CommentThread({
                 }
               }}
               aria-label={`Reply to ${comment.author.fullName}`}
-              className="-ml-1.5 inline-flex min-h-[24px] items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors hover:bg-[var(--fb-blue-soft)] hover:text-[var(--fb-blue)] active:scale-95"
+              className="-ml-1.5 inline-flex min-h-[28px] items-center gap-1 rounded-full px-2 py-0.5 transition-colors hover:bg-[var(--fb-blue-soft)] hover:text-[var(--fb-blue)] active:scale-95"
             >
               <SocialCommentIcon className={isReply ? 'h-3.5 w-3.5' : 'h-[15px] w-[15px]'} />
               {replyCount > 0 && (
-                <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[12px]'}`}>
+                <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-action-size)-1px)]'}`}>
                   {formatCompactCount(replyCount)}
                 </span>
               )}
@@ -614,7 +618,7 @@ export function CommentThread({
                   onReactComment(comment.id);
                 }}
                 aria-label={comment.myReaction ? 'Unlike comment' : 'Like comment'}
-                className={`inline-flex min-h-[24px] items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors active:scale-95 ${
+                className={`inline-flex min-h-[28px] items-center gap-1 rounded-full px-2 py-0.5 transition-colors active:scale-95 ${
                   comment.myReaction
                     ? 'text-[#F33E58] hover:bg-[#F33E58]/10'
                     : 'hover:bg-[#F33E58]/10 hover:text-[#F33E58]'
@@ -626,7 +630,7 @@ export function CommentThread({
                   className={isReply ? 'h-3.5 w-3.5' : 'h-[16px] w-[16px]'}
                 />
                 {likeCount > 0 && (
-                  <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[12px]'}`}>
+                  <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-action-size)-1px)]'}`}>
                     {formatCompactCount(likeCount)}
                   </span>
                 )}

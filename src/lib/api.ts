@@ -1,6 +1,7 @@
 import { useAppStore } from '../store/useAppStore';
 import {
   getFetchCredentials,
+  isMissingNativeApiBaseUrl,
   resolveApiMediaTree,
   resolveApiUrl,
 } from './mobileRuntime';
@@ -31,8 +32,16 @@ export class ApiError extends Error {
 
 export async function apiFetch<T = unknown>(
   path: string,
-  options: RequestInit & { tokenOverride?: string } = {}
+  options: RequestInit & { tokenOverride?: string; timeoutMs?: number } = {}
 ): Promise<T> {
+  if (path.startsWith('/api/') && isMissingNativeApiBaseUrl()) {
+    throw new ApiError(
+      'Mobile backend URL is not configured. Set VITE_API_BASE_URL in .env.production before building, or enter your server URL below.',
+      0,
+      'MOBILE_API_URL_MISSING'
+    );
+  }
+
   const token = options.tokenOverride ?? useAppStore.getState().token;
   const headers = new Headers(options.headers);
 
@@ -65,7 +74,7 @@ export async function apiFetch<T = unknown>(
     timeoutId = window.setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 12_000);
+    }, options.timeoutMs ?? 12_000);
   }
 
   let res: Response;

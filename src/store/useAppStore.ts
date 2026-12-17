@@ -246,11 +246,26 @@ const AUTH_REQUIRED_REASONS: Partial<Record<NavSection, string>> = {
   memories: 'Sign in to view your memories',
   notifications: 'Sign in to view your notifications',
   settings: 'Sign in to manage account settings',
-  downloads: 'Sign in to access offline downloads',
   create: 'Sign in to create posts, videos, or reels',
   dashboard: 'Sign in to view your creator analytics',
   admin: 'Sign in to access the admin dashboard',
 };
+
+function getInitialNavSection(): NavSection {
+  if (typeof window === 'undefined') return 'home';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('nav') === 'downloads' || params.get('offline') === '1') {
+      return 'downloads';
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'downloads';
+    }
+  } catch {
+    // Ignore storage/URL errors
+  }
+  return 'home';
+}
 
 function getInitialDarkMode(): boolean {
   if (typeof window === 'undefined') return true;
@@ -272,7 +287,7 @@ export const useAppStore = create<AppState>((set) => ({
   authPromptReason: null,
   onboardingNewUser: false,
   darkMode: getInitialDarkMode(),
-  activeNav: 'home',
+  activeNav: getInitialNavSection(),
   homeFeedFilter: 'for_you',
   lastNavDirection: 0,
   homeTapNonce: 0,

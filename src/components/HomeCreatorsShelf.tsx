@@ -231,17 +231,17 @@ export function HomeCreatorsShelf({
   if (creators.length === 0) return null;
 
   return (
-    <Card flushMobile className="relative overflow-visible pb-3.5 pt-2.5 sm:rounded-xl sm:pb-4 sm:pt-3">
+    <Card flushMobile className="relative overflow-visible pb-4 pt-3 sm:rounded-xl sm:pb-4 sm:pt-3">
       {/* Shelf Header */}
-      <div className="flex items-center justify-between px-3 pb-2 sm:px-4 sm:pb-2.5">
+      <div className="flex items-center justify-between px-[var(--apk-card-px)] pb-2.5 sm:px-4 sm:pb-2.5">
         <h2 className="m-0">
           <button
             type="button"
             onClick={onSeeAll}
-            className="inline-flex min-h-[36px] items-center gap-2 rounded-lg pr-2 text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF]"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg pr-2 text-left transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF]"
           >
             <Users className="h-[20px] w-[20px] shrink-0 text-[var(--fb-ink)]" />
-            <span className="whitespace-nowrap text-[16.5px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
+            <span className="whitespace-nowrap text-[length:var(--apk-shelf-title-size)] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
               Creators to follow
             </span>
           </button>
@@ -298,7 +298,7 @@ export function HomeCreatorsShelf({
         <div
           ref={railRef}
           onScroll={updateScrollEdges}
-          className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth px-3 no-scrollbar sm:px-4"
+          className="flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-[var(--apk-card-px)] no-scrollbar sm:gap-2.5 sm:px-4"
         >
           {creators.map((creator) => {
             const status: FollowState = followStatusById[creator.id] ?? 'none';
@@ -310,7 +310,7 @@ export function HomeCreatorsShelf({
             return (
               <article
                 key={creator.id}
-                className="group relative flex w-[156px] shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.06)] sm:w-[174px]"
+                className="group relative flex w-[160px] shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.06)] sm:w-[174px]"
               >
                 {/* Top Photo + Dismiss X */}
                 <div className="relative aspect-square w-full overflow-hidden bg-[var(--fb-surface-alt)]">
@@ -334,18 +334,18 @@ export function HomeCreatorsShelf({
                 </div>
 
                 {/* Details + Follow Button */}
-                <div className="flex flex-1 flex-col justify-between p-2.5">
+                <div className="flex flex-1 flex-col justify-between p-3 sm:p-2.5">
                   <div className="min-w-0">
                     <button
                       type="button"
                       onClick={() => onOpenProfile(creator.username)}
-                      className="inline-flex w-full items-center gap-1 truncate text-left text-[14.5px] font-bold leading-snug text-[var(--fb-ink)] hover:underline focus-visible:outline-none"
+                      className="inline-flex w-full items-center gap-1 truncate text-left text-[length:calc(var(--apk-post-author-size)-0.5px)] font-bold leading-snug text-[var(--fb-ink)] hover:underline focus-visible:outline-none"
                     >
                       <span className="truncate">{creator.fullName}</span>
                       {creator.isVerified && <VerifiedBadge size="xs" />}
                     </button>
 
-                    <div className="mt-0.5 flex h-[18px] items-center gap-1.5 text-[12px] text-[var(--fb-ink-muted)]">
+                    <div className="mt-0.5 flex h-[20px] items-center gap-1.5 text-[length:calc(var(--apk-post-meta-size)-1px)] text-[var(--fb-ink-muted)]">
                       {creator.mutualCount && creator.mutualCount > 0 ? (
                         <>
                           {mutualAvatar?.avatarUrl ? (
@@ -385,7 +385,7 @@ export function HomeCreatorsShelf({
                       }
                       followMutation.mutate({ creatorId: creator.id, current: status });
                     }}
-                    className={`mt-2.5 flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13.5px] font-semibold whitespace-nowrap transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] ${
+                    className={`mt-3 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[length:calc(var(--apk-post-meta-size)+0.5px)] font-semibold whitespace-nowrap transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:mt-2.5 sm:min-h-[36px] sm:py-1.5 ${
                       isFollowing
                         ? 'bg-[var(--fb-button)] text-[var(--fb-ink-muted)] hover:bg-[var(--fb-button-hover)]'
                         : 'bg-[#E7F3FF] text-[#0866FF] hover:bg-[#D8EBFF] dark:bg-[#263951] dark:text-[#5AA7FF] dark:hover:bg-[#2F4663]'
