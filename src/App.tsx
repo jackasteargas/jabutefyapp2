@@ -8,9 +8,7 @@ import {
   loadCreateView,
   loadCreatorDashboardView,
   loadEventsView,
-  loadGroupsView,
   loadMessagingView,
-  loadPagesView,
   loadProfileView,
   loadReelsView,
   loadSearchResultsView,
@@ -30,8 +28,6 @@ const ReelsView = lazy(loadReelsView);
 const CreateView = lazy(loadCreateView);
 const ProfileView = lazy(loadProfileView);
 const MessagingView = lazy(loadMessagingView);
-const GroupsView = lazy(loadGroupsView);
-const PagesView = lazy(loadPagesView);
 const EventsView = lazy(loadEventsView);
 const SearchResultsView = lazy(loadSearchResultsView);
 const SettingsView = lazy(loadSettingsView);
@@ -72,20 +68,20 @@ function PostInspectorModal() {
       <div className="w-full max-w-sm rounded-xl bg-[var(--fb-surface)] p-6 text-center shadow-2xl">
         {postQuery.isError ? (
           <>
-            <p className="text-[15px] font-semibold text-[var(--fb-ink)]">Post unavailable</p>
-            <p className="mt-1 text-[13px] text-[var(--fb-ink-muted)]">
+            <p className="text-[0.9375rem] font-semibold text-[var(--fb-ink)]">Post unavailable</p>
+            <p className="mt-1 text-[0.8125rem] text-[var(--fb-ink-muted)]">
               This post may have been deleted or its privacy changed.
             </p>
             <button
               type="button"
               onClick={closePostInspector}
-              className="mt-4 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
+              className="mt-4 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[0.8125rem] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
             >
               Close
             </button>
           </>
         ) : (
-          <p className="text-[14px] font-medium text-[var(--fb-ink-muted)]">
+          <p className="text-[0.875rem] font-medium text-[var(--fb-ink-muted)]">
             Opening original post...
           </p>
         )}
@@ -306,8 +302,6 @@ function AuthenticatedShell() {
         : activeNav === 'profile'
           ? 'profile'
           : activeNav === 'messages' ||
-              activeNav === 'groups' ||
-              activeNav === 'pages' ||
               activeNav === 'events' ||
               activeNav === 'settings' ||
               activeNav === 'downloads'
@@ -345,8 +339,6 @@ function AuthenticatedShell() {
         {activeNav === 'messages' && (
           <MessagingView typingUsers={typingUsers} sendTyping={sendTyping} />
         )}
-        {activeNav === 'groups' && <GroupsView />}
-        {activeNav === 'pages' && <PagesView />}
         {activeNav === 'events' && <EventsView />}
         {activeNav === 'search' && <SearchResultsView />}
         {activeNav === 'settings' && <SettingsView />}

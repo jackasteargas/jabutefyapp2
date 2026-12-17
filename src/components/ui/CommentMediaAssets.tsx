@@ -266,7 +266,7 @@ export function CommentMediaPicker({
           <button
             type="button"
             onClick={() => onTabChange('sticker')}
-            className={`rounded-full px-3 py-1 text-[12px] font-bold transition-colors ${
+            className={`rounded-full px-3 py-1 text-[0.75rem] font-bold transition-colors ${
               activeTab === 'sticker'
                 ? 'bg-[#1D9BF0]/15 text-[#1D9BF0]'
                 : 'text-[#536471] hover:bg-[#EFF3F4] dark:text-[#71767B] dark:hover:bg-[#2F3336]'
@@ -277,7 +277,7 @@ export function CommentMediaPicker({
           <button
             type="button"
             onClick={() => onTabChange('gif')}
-            className={`rounded-full px-3 py-1 text-[12px] font-bold transition-colors ${
+            className={`rounded-full px-3 py-1 text-[0.75rem] font-bold transition-colors ${
               activeTab === 'gif'
                 ? 'bg-[#1D9BF0]/15 text-[#1D9BF0]'
                 : 'text-[#536471] hover:bg-[#EFF3F4] dark:text-[#71767B] dark:hover:bg-[#2F3336]'
@@ -290,7 +290,7 @@ export function CommentMediaPicker({
           <button
             type="button"
             onClick={onUploadGifClick}
-            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-[#1D9BF0] hover:bg-[#1D9BF0]/10"
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[0.75rem] font-semibold text-[#1D9BF0] hover:bg-[#1D9BF0]/10"
           >
             <Upload className="h-3.5 w-3.5" />
             <span>Upload GIF</span>
@@ -309,7 +309,7 @@ export function CommentMediaPicker({
               className="flex flex-col items-center justify-center gap-1 rounded-xl p-1.5 transition-transform hover:scale-105 hover:bg-[#F7F9F9] active:scale-95 dark:hover:bg-[#22252A]"
             >
               {s.render('h-12 w-12')}
-              <span className="text-[10.5px] font-medium text-[#536471] dark:text-[#71767B]">
+              <span className="text-[0.6875rem] font-medium text-[#536471] dark:text-[#71767B]">
                 {s.label}
               </span>
             </button>
@@ -330,7 +330,7 @@ export function CommentMediaPicker({
                 alt={g.label}
                 className="aspect-[4/3] w-full object-cover"
               />
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-1 py-0.5 text-[10px] font-semibold text-white">
+              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-1 py-0.5 text-[0.6875rem] font-semibold text-white">
                 {g.label}
               </span>
             </button>

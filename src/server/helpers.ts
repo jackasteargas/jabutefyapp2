@@ -4,9 +4,7 @@ import {
   auditLogs,
   comments,
   friendships,
-  groups,
   notifications,
-  pages,
   postMedia,
   postReactions,
   posts,
@@ -87,6 +85,75 @@ export async function writeAuditLog(params: {
 
 export type FollowStatus = 'self' | 'friends' | 'outgoing' | 'incoming' | 'none';
 
+export interface UserFollowCounts {
+  userId: number;
+  followerCount: number;
+  followingCount: number;
+  friendsCount: number;
+}
+
+export async function getUserFollowCountsMap(
+  userIds: number[]
+): Promise<Map<number, UserFollowCounts>> {
+  const uniqueIds = Array.from(
+    new Set(userIds.filter((id) => Number.isInteger(id) && id > 0))
+  );
+  const countsMap = new Map<number, UserFollowCounts>();
+  for (const id of uniqueIds) {
+    countsMap.set(id, {
+      userId: id,
+      followerCount: 0,
+      followingCount: 0,
+      friendsCount: 0,
+    });
+  }
+  if (uniqueIds.length === 0) return countsMap;
+
+  const targetSet = new Set(uniqueIds);
+  const rels = await db
+    .select({
+      requesterId: friendships.requesterId,
+      addresseeId: friendships.addresseeId,
+      status: friendships.status,
+    })
+    .from(friendships)
+    .where(
+      and(
+        or(
+          inArray(friendships.requesterId, uniqueIds),
+          inArray(friendships.addresseeId, uniqueIds)
+        ),
+        inArray(friendships.status, ['accepted', 'pending'])
+      )
+    );
+
+  for (const rel of rels) {
+    if (rel.status === 'accepted') {
+      if (targetSet.has(rel.requesterId)) {
+        const entry = countsMap.get(rel.requesterId)!;
+        entry.followerCount += 1;
+        entry.followingCount += 1;
+        entry.friendsCount += 1;
+      }
+      if (targetSet.has(rel.addresseeId)) {
+        const entry = countsMap.get(rel.addresseeId)!;
+        entry.followerCount += 1;
+        entry.followingCount += 1;
+        entry.friendsCount += 1;
+      }
+    } else if (rel.status === 'pending') {
+      if (targetSet.has(rel.addresseeId)) {
+        countsMap.get(rel.addresseeId)!.followerCount += 1;
+      }
+      if (targetSet.has(rel.requesterId)) {
+        countsMap.get(rel.requesterId)!.followingCount += 1;
+      }
+    }
+  }
+
+  return countsMap;
+}
+
 export type SubtitleTrack = {
   lang: string;
   label: string;
@@ -100,10 +167,6 @@ export type HydratedPost = {
     friendshipStatus?: FollowStatus;
     followerCount?: number;
   };
-  groupId: number | null;
-  groupName: string | null;
-  pageId: number | null;
-  pageName: string | null;
   eventId: number | null;
   sharedPostId: number | null;
   sharedPost: HydratedPost | null;
@@ -164,12 +227,6 @@ export async function hydratePosts(
 
   const postIds = rawPosts.map((p) => p.id);
   const authorIds = Array.from(new Set(rawPosts.map((p) => p.authorId)));
-  const groupIds = Array.from(
-    new Set(rawPosts.map((p) => p.groupId).filter((x): x is number => x !== null))
-  );
-  const pageIds = Array.from(
-    new Set(rawPosts.map((p) => p.pageId).filter((x): x is number => x !== null))
-  );
   const sharedIds =
     depth === 0
       ? Array.from(
@@ -185,11 +242,9 @@ export async function hydratePosts(
     reactionRows,
     commentCountRows,
     savedRows,
-    groupRows,
-    pageRows,
     sharedPostRows,
     friendshipRows,
-    authorAllRels,
+    followCountsMap,
   ] = await Promise.all([
     db.select().from(users).where(inArray(users.id, authorIds)),
     db
@@ -212,12 +267,6 @@ export async function hydratePosts(
           .from(savedPosts)
           .where(and(inArray(savedPosts.postId, postIds), eq(savedPosts.userId, viewerId)))
       : Promise.resolve([]),
-    groupIds.length > 0
-      ? db.select().from(groups).where(inArray(groups.id, groupIds))
-      : Promise.resolve([]),
-    pageIds.length > 0
-      ? db.select().from(pages).where(inArray(pages.id, pageIds))
-      : Promise.resolve([]),
     sharedIds.length > 0
       ? db
           .select()
@@ -235,37 +284,8 @@ export async function hydratePosts(
             )
           )
       : Promise.resolve([]),
-    authorIds.length > 0
-      ? db
-          .select({
-            requesterId: friendships.requesterId,
-            addresseeId: friendships.addresseeId,
-            status: friendships.status,
-          })
-          .from(friendships)
-          .where(
-            and(
-              or(inArray(friendships.requesterId, authorIds), inArray(friendships.addresseeId, authorIds)),
-              inArray(friendships.status, ['accepted', 'pending'])
-            )
-          )
-      : Promise.resolve([]),
+    getUserFollowCountsMap(authorIds),
   ]);
-
-  const followerCountMap = new Map<number, number>();
-  const authorIdSet = new Set(authorIds);
-  for (const rel of authorAllRels) {
-    if (rel.status === 'accepted') {
-      if (authorIdSet.has(rel.requesterId)) {
-        followerCountMap.set(rel.requesterId, (followerCountMap.get(rel.requesterId) || 0) + 1);
-      }
-      if (authorIdSet.has(rel.addresseeId)) {
-        followerCountMap.set(rel.addresseeId, (followerCountMap.get(rel.addresseeId) || 0) + 1);
-      }
-    } else if (rel.status === 'pending' && authorIdSet.has(rel.addresseeId)) {
-      followerCountMap.set(rel.addresseeId, (followerCountMap.get(rel.addresseeId) || 0) + 1);
-    }
-  }
 
   const followStatusMap = new Map<number, FollowStatus>();
   if (viewerId) {
@@ -291,13 +311,11 @@ export async function hydratePosts(
         {
           ...sanitizeUserPublic(u, onlineSet),
           friendshipStatus: status,
-          followerCount: followerCountMap.get(u.id) ?? 0,
+          followerCount: followCountsMap.get(u.id)?.followerCount ?? 0,
         },
       ];
     })
   );
-  const groupMap = new Map(groupRows.map((g) => [g.id, g.name]));
-  const pageMap = new Map(pageRows.map((p) => [p.id, p.name]));
 
   const mediaMap = new Map<number, HydratedPost['media']>();
   for (const m of mediaRows) {
@@ -359,10 +377,6 @@ export async function hydratePosts(
       id: p.id,
       authorId: p.authorId,
       author,
-      groupId: p.groupId,
-      groupName: p.groupId ? groupMap.get(p.groupId) || null : null,
-      pageId: p.pageId,
-      pageName: p.pageId ? pageMap.get(p.pageId) || null : null,
       eventId: p.eventId,
       sharedPostId: p.sharedPostId,
       sharedPost: p.sharedPostId ? sharedMap.get(p.sharedPostId) || null : null,

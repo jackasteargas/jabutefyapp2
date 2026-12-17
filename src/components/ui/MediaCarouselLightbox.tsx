@@ -340,7 +340,7 @@ export function FeedMediaCarousel({
       }}
     >
       {/* Top-right slide counter (e.g. 1 / 4) */}
-      <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-black/65 px-2.5 py-0.5 text-[11.5px] font-bold font-mono-tabular text-white backdrop-blur-xs">
+      <span className="pointer-events-none absolute right-3 top-3 z-20 rounded-full bg-black/65 px-2.5 py-0.5 text-[0.75rem] font-bold font-mono-tabular text-white backdrop-blur-xs">
         {safeIdx + 1} / {count}
       </span>
 
@@ -582,14 +582,14 @@ export function MediaLightboxModal({
             >
               <Avatar src={author.avatarUrl} name={author.fullName} size="sm" />
               <div className="min-w-0">
-                <p className="truncate text-[14px] font-bold text-white">{author.fullName}</p>
-                <p className="text-[11.5px] text-white/80">{formatRelativeTime(createdAt)}</p>
+                <p className="truncate text-[0.875rem] font-bold text-white">{author.fullName}</p>
+                <p className="text-[0.75rem] text-white/80">{formatRelativeTime(createdAt)}</p>
               </div>
             </button>
           </div>
 
           {media.length > 1 && (
-            <span className="rounded-full bg-black/45 px-3 py-1 text-[12px] font-bold font-mono-tabular backdrop-blur-xs">
+            <span className="rounded-full bg-black/45 px-3 py-1 text-[0.75rem] font-bold font-mono-tabular backdrop-blur-xs">
               {idx + 1} / {media.length}
             </span>
           )}
@@ -677,7 +677,7 @@ export function MediaLightboxModal({
           }`}
         >
           {content && (
-            <p className="mb-3 line-clamp-2 max-w-2xl text-[14px] leading-snug text-white/95">
+            <p className="mb-3 line-clamp-2 max-w-2xl text-[0.875rem] leading-snug text-white/95">
               <RichText
                 text={content}
                 hashtagClassName="font-medium text-[#60A5FA] hover:underline"
@@ -729,7 +729,7 @@ export function MediaLightboxModal({
                   className="h-[23px] w-[23px]"
                 />
                 {localTotal > 0 && (
-                  <span className="text-[13px] font-semibold font-mono-tabular">
+                  <span className="text-[0.8125rem] font-semibold font-mono-tabular">
                     {formatCompactCount(localTotal)}
                   </span>
                 )}
@@ -790,7 +790,7 @@ export function MediaLightboxModal({
         } overflow-hidden border-l border-white/10 bg-white text-[#050505] dark:bg-[#1C1D1E] dark:text-[#E4E6EB] lg:static lg:mt-0 lg:flex lg:h-full lg:w-[370px] lg:flex-none lg:rounded-none`}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-[#E4E6EB] px-4 py-3 dark:border-[#3E4042]">
-          <h3 className="text-[15px] font-bold">
+          <h3 className="text-[0.9375rem] font-bold">
             Comments{' '}
             <span className="font-normal font-mono-tabular text-[#65676B] dark:text-[#B0B3B8]">
               {formatCompactCount(commentsList.length)}

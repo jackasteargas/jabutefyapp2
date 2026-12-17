@@ -14,10 +14,10 @@ import { useAppStore, type SelfUser } from '../store/useAppStore';
 const HERO_IMAGE = '/src/assets/images/kith_welcome_hero_1796236543581.jpg';
 
 const INPUT_CLASS =
-  'w-full rounded-md border border-[#CBD5E1] bg-white px-4 py-3 text-[15px] text-[#071330] placeholder:text-[#64748B] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#0866FF]/20 dark:border-[#333639] dark:bg-[#16181C] dark:text-[#F1F5F9] dark:placeholder:text-[#8E96A0] dark:focus:border-[#1D9BF0] dark:focus:ring-[#1D9BF0]/25';
+  'w-full rounded-md border border-[#CBD5E1] bg-white px-4 py-3 text-[0.9375rem] text-[#071330] placeholder:text-[#64748B] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#0866FF]/20 dark:border-[#333639] dark:bg-[#16181C] dark:text-[#F1F5F9] dark:placeholder:text-[#8E96A0] dark:focus:border-[#1D9BF0] dark:focus:ring-[#1D9BF0]/25';
 
 const COMPACT_INPUT_CLASS =
-  'w-full rounded-[6px] border border-[#CBD5E1] bg-white px-3 py-2.5 text-[14px] text-[#071330] placeholder:text-[#64748B] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#0866FF]/20 dark:border-[#333639] dark:bg-[#16181C] dark:text-[#F1F5F9] dark:placeholder:text-[#8E96A0] dark:focus:border-[#1D9BF0] dark:focus:ring-[#1D9BF0]/25';
+  'w-full rounded-[6px] border border-[#CBD5E1] bg-white px-3 py-2.5 text-[0.875rem] text-[#071330] placeholder:text-[#64748B] focus:border-[#0866FF] focus:outline-none focus:ring-2 focus:ring-[#0866FF]/20 dark:border-[#333639] dark:bg-[#16181C] dark:text-[#F1F5F9] dark:placeholder:text-[#8E96A0] dark:focus:border-[#1D9BF0] dark:focus:ring-[#1D9BF0]/25';
 
 const loginSchema = z.object({
   identifier: z.string().trim().min(1, 'Enter your email or username'),
@@ -419,7 +419,7 @@ export function AuthGate({
               <KithWordmark className="h-[68px] sm:h-[82px]" />
             </div>
             <h1
-              className="mt-3 text-[22px] font-normal leading-[1.3] text-[#1C1E21] dark:text-[#E4E6EB] sm:text-[26px]"
+              className="mt-3 text-[1.375rem] font-normal leading-[1.3] text-[#1C1E21] dark:text-[#E4E6EB] sm:text-[1.625rem]"
               style={{ textWrap: 'balance' }}
             >
               Connect with friends and the world around you on jabutefy.
@@ -448,7 +448,7 @@ export function AuthGate({
               {errorMsg && (
                 <div
                   role="alert"
-                  className="mb-3 rounded-md border border-[#E41E3F]/30 bg-[#FFF0F2] px-3 py-2 text-[13px] text-[#C41230] dark:bg-red-950/40 dark:text-red-300"
+                  className="mb-3 rounded-md border border-[#E41E3F]/30 bg-[#FFF0F2] px-3 py-2 text-[0.8125rem] text-[#C41230] dark:bg-red-950/40 dark:text-red-300"
                 >
                   <p>{errorMsg}</p>
                   {deactivatedCreds && (
@@ -508,7 +508,7 @@ export function AuthGate({
                 <button
                   type="submit"
                   disabled={loginForm.formState.isSubmitting}
-                  className="w-full rounded-md bg-[#0866FF] py-3 text-[18px] font-bold text-white transition-colors hover:bg-[#075CE6] active:scale-[0.99] disabled:opacity-60"
+                  className="w-full rounded-md bg-[#0866FF] py-3 text-[1.125rem] font-bold text-white transition-colors hover:bg-[#075CE6] active:scale-[0.99] disabled:opacity-60"
                 >
                   {loginForm.formState.isSubmitting ? 'Logging in...' : 'Log in'}
                 </button>
@@ -520,7 +520,7 @@ export function AuthGate({
                     type="button"
                     disabled={googleBusy}
                     onClick={handleGoogleSignIn}
-                    className="mt-3 flex w-full items-center justify-center gap-2.5 rounded-md border border-[#CBD5E1] bg-white px-4 py-2.5 text-[14px] font-semibold text-[#071330] transition-colors hover:bg-[#F5F6F7] disabled:opacity-60 dark:border-[#333639] dark:bg-[#16181C] dark:text-[#F1F5F9] dark:hover:bg-[#1D1F23]"
+                    className="mt-3 flex w-full items-center justify-center gap-2.5 rounded-md border border-[#CBD5E1] bg-white px-4 py-2.5 text-[0.875rem] font-semibold text-[#071330] transition-colors hover:bg-[#F5F6F7] disabled:opacity-60 dark:border-[#333639] dark:bg-[#16181C] dark:text-[#F1F5F9] dark:hover:bg-[#1D1F23]"
                   >
                     {googleBusy ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -547,7 +547,7 @@ export function AuthGate({
                     <span>Continue with Google</span>
                   </button>
                   {iframeGoogleUrl && (
-                    <div className="mt-2 rounded-md border border-[#0866FF]/25 bg-[#EBF5FF] px-3 py-2 text-center text-[12px] text-[#0866FF] dark:border-[#5AA7FF]/30 dark:bg-[#263951] dark:text-[#5AA7FF]">
+                    <div className="mt-2 rounded-md border border-[#0866FF]/25 bg-[#EBF5FF] px-3 py-2 text-center text-[0.75rem] text-[#0866FF] dark:border-[#5AA7FF]/30 dark:bg-[#263951] dark:text-[#5AA7FF]">
                       Google sign-in cannot run inside an embedded preview.{' '}
                       <a
                         href={iframeGoogleUrl}
@@ -580,14 +580,14 @@ export function AuthGate({
                     });
                     setRegisterOpen(true);
                   }}
-                  className="rounded-md bg-[#42B72A] px-5 py-3 text-[16px] font-bold text-white transition-colors hover:bg-[#36A420] active:scale-[0.99]"
+                  className="rounded-md bg-[#42B72A] px-5 py-3 text-[1rem] font-bold text-white transition-colors hover:bg-[#36A420] active:scale-[0.99]"
                 >
                   Create new account
                 </button>
               </div>
             </div>
 
-            <p className="mt-6 text-center text-[13px] text-[var(--fb-ink-muted)]">
+            <p className="mt-6 text-center text-[0.8125rem] text-[var(--fb-ink-muted)]">
               Share moments, message friends in real time, and join local communities.
             </p>
           </div>
@@ -605,10 +605,10 @@ export function AuthGate({
           <div className="w-full max-w-[432px] overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-2xl">
             <div className="flex items-start justify-between border-b border-[var(--fb-border)] px-4 py-3">
               <div>
-                <h2 className="text-[26px] font-bold leading-tight text-[var(--fb-ink)]">
+                <h2 className="text-[1.625rem] font-bold leading-tight text-[var(--fb-ink)]">
                   Create Account
                 </h2>
-                <p className="text-[13.5px] text-[var(--fb-ink-muted)]">
+                <p className="text-[0.875rem] text-[var(--fb-ink-muted)]">
                   Quick &amp; simple setup to join jabutefy.
                 </p>
               </div>
@@ -624,7 +624,7 @@ export function AuthGate({
 
             <form onSubmit={regForm.handleSubmit(onRegister)} className="space-y-3 p-4">
               {autoSignupBanner && (
-                <div className="flex items-start gap-2 rounded-lg border border-[#0866FF]/30 bg-[#EBF5FF] px-3 py-2 text-[12.5px] font-medium text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#0A2538] dark:text-[#60A5FA]">
+                <div className="flex items-start gap-2 rounded-lg border border-[#0866FF]/30 bg-[#EBF5FF] px-3 py-2 text-[0.8125rem] font-medium text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#0A2538] dark:text-[#60A5FA]">
                   <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{autoSignupBanner}</span>
                 </div>
@@ -633,7 +633,7 @@ export function AuthGate({
               {regErrorMsg && (
                 <div
                   role="alert"
-                  className="rounded-md border border-[#E41E3F]/30 bg-[#FFF0F2] px-3 py-2 text-[13px] text-[#C41230] dark:bg-red-950/40 dark:text-red-300"
+                  className="rounded-md border border-[#E41E3F]/30 bg-[#FFF0F2] px-3 py-2 text-[0.8125rem] text-[#C41230] dark:bg-red-950/40 dark:text-red-300"
                 >
                   {regErrorMsg}
                 </div>
@@ -754,7 +754,7 @@ export function AuthGate({
               </div>
 
               <div>
-                <label className="block text-[12px] font-medium text-[var(--fb-ink-muted)]">
+                <label className="block text-[0.75rem] font-medium text-[var(--fb-ink-muted)]">
                   Birthday (optional)
                 </label>
                 <input
@@ -768,7 +768,7 @@ export function AuthGate({
                 <button
                   type="submit"
                   disabled={regForm.formState.isSubmitting || usernameStatus === 'taken'}
-                  className="min-w-[200px] rounded-md bg-[#00A400] px-8 py-2.5 text-[16.5px] font-bold text-white transition-colors hover:bg-[#008F00] disabled:opacity-50"
+                  className="min-w-[200px] rounded-md bg-[#00A400] px-8 py-2.5 text-[1.0625rem] font-bold text-white transition-colors hover:bg-[#008F00] disabled:opacity-50"
                 >
                   {regForm.formState.isSubmitting ? 'Creating account...' : 'Create Account'}
                 </button>
@@ -883,8 +883,8 @@ export function CompleteNewAccountModal() {
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]">
       <div className="w-full max-w-[400px] overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-2xl">
         <div className="border-b border-[var(--fb-border)] px-5 py-4">
-          <h2 className="text-[20px] font-bold text-[var(--fb-ink)]">Finish your account</h2>
-          <p className="mt-0.5 text-[13px] text-[var(--fb-ink-muted)]">
+          <h2 className="text-[1.25rem] font-bold text-[var(--fb-ink)]">Finish your account</h2>
+          <p className="mt-0.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
             Welcome! Choose your unique handle so friends can find you.
           </p>
         </div>

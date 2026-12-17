@@ -47,8 +47,6 @@ export type NavSection =
   | 'home'
   | 'reels'
   | 'video'
-  | 'groups'
-  | 'pages'
   | 'events'
   | 'messages'
   | 'saved'
@@ -69,8 +67,6 @@ export type CreateMode = 'post' | 'video' | 'reel';
 
 export interface CreateContext {
   mode: CreateMode;
-  groupId?: number;
-  pageId?: number;
   eventId?: number;
   contextLabel?: string;
   presetSound?: string;
@@ -79,8 +75,6 @@ export interface CreateContext {
 
 export interface NavigateOptions {
   username?: string;
-  groupId?: number;
-  pageId?: number;
   eventId?: number;
   conversationId?: number | null;
   searchQuery?: string;
@@ -143,8 +137,6 @@ interface AppState {
   prevNonReelsRoute: SavedRoute;
   createContext: CreateContext;
   profileUsername: string | null;
-  selectedGroupId: number | null;
-  selectedPageId: number | null;
   selectedEventId: number | null;
   selectedConversationId: number | null;
   searchQuery: string;
@@ -208,8 +200,6 @@ function captureRoute(state: AppState): SavedRoute {
     homeFeedFilter: state.homeFeedFilter,
     opts: {
       username: state.profileUsername ?? undefined,
-      groupId: state.selectedGroupId ?? undefined,
-      pageId: state.selectedPageId ?? undefined,
       eventId: state.selectedEventId ?? undefined,
       conversationId: state.selectedConversationId ?? undefined,
       searchQuery: state.searchQuery || undefined,
@@ -231,8 +221,6 @@ function isSameRouteSnapshot(a: SavedRoute, nav: NavSection, opts?: NavigateOpti
   if (a.nav !== nav) return false;
   return (
     (a.opts?.username ?? null) === (opts?.username ?? null) &&
-    (a.opts?.groupId ?? null) === (opts?.groupId ?? null) &&
-    (a.opts?.pageId ?? null) === (opts?.pageId ?? null) &&
     (a.opts?.eventId ?? null) === (opts?.eventId ?? null) &&
     (a.opts?.conversationId ?? null) === (opts?.conversationId ?? null)
   );
@@ -306,8 +294,6 @@ export const useAppStore = create<AppState>((set) => ({
   prevNonReelsRoute: { nav: 'home' },
   createContext: { mode: 'post' },
   profileUsername: null,
-  selectedGroupId: null,
-  selectedPageId: null,
   selectedEventId: null,
   selectedConversationId: null,
   searchQuery: '',
@@ -388,8 +374,6 @@ export const useAppStore = create<AppState>((set) => ({
         homeFeedFilter: state.homeFeedFilter,
         opts: {
           username: state.profileUsername ?? undefined,
-          groupId: state.selectedGroupId ?? undefined,
-          pageId: state.selectedPageId ?? undefined,
           eventId: state.selectedEventId ?? undefined,
           conversationId: state.selectedConversationId ?? undefined,
           searchQuery: state.searchQuery || undefined,
@@ -433,8 +417,6 @@ export const useAppStore = create<AppState>((set) => ({
             ? { mode: opts.create.mode ?? 'post', ...opts.create }
             : state.createContext,
         profileUsername: opts?.username ?? (activeNav === 'profile' ? state.profileUsername : null),
-        selectedGroupId: opts?.groupId ?? (activeNav === 'groups' ? state.selectedGroupId : null),
-        selectedPageId: opts?.pageId ?? (activeNav === 'pages' ? state.selectedPageId : null),
         selectedEventId: opts?.eventId ?? (activeNav === 'events' ? state.selectedEventId : null),
         selectedConversationId:
           opts && 'conversationId' in opts
@@ -464,8 +446,6 @@ export const useAppStore = create<AppState>((set) => ({
           lastNavDirection: -1,
           navHistory: [],
           profileUsername: null,
-          selectedGroupId: null,
-          selectedPageId: null,
           selectedEventId: null,
           selectedConversationId: null,
           isWatchPlayerOpen: false,
@@ -478,8 +458,6 @@ export const useAppStore = create<AppState>((set) => ({
         navHistory: historyCopy,
         homeFeedFilter: previous.homeFeedFilter ?? state.homeFeedFilter,
         profileUsername: previous.opts?.username ?? null,
-        selectedGroupId: previous.opts?.groupId ?? null,
-        selectedPageId: previous.opts?.pageId ?? null,
         selectedEventId: previous.opts?.eventId ?? null,
         selectedConversationId: previous.opts?.conversationId ?? null,
         searchQuery: previous.opts?.searchQuery ?? state.searchQuery,
@@ -504,8 +482,6 @@ export const useAppStore = create<AppState>((set) => ({
         prevCreateRoute: state.activeNav !== 'create' ? captureRoute(state) : state.prevCreateRoute,
         createContext: {
           mode: ctx?.mode ?? 'post',
-          groupId: ctx?.groupId,
-          pageId: ctx?.pageId,
           eventId: ctx?.eventId,
           contextLabel: ctx?.contextLabel,
           presetSound: ctx?.presetSound,
@@ -524,8 +500,6 @@ export const useAppStore = create<AppState>((set) => ({
         activeNav: targetNav,
         lastNavDirection: 0,
         profileUsername: back.opts?.username ?? null,
-        selectedGroupId: back.opts?.groupId ?? null,
-        selectedPageId: back.opts?.pageId ?? null,
         selectedEventId: back.opts?.eventId ?? null,
         selectedConversationId: back.opts?.conversationId ?? null,
         searchQuery: back.opts?.searchQuery ?? state.searchQuery,
@@ -546,8 +520,6 @@ export const useAppStore = create<AppState>((set) => ({
         activeNav: targetNav,
         lastNavDirection: -1,
         profileUsername: back.opts?.username ?? null,
-        selectedGroupId: back.opts?.groupId ?? null,
-        selectedPageId: back.opts?.pageId ?? null,
         selectedEventId: back.opts?.eventId ?? null,
         selectedConversationId: back.opts?.conversationId ?? null,
         searchQuery: back.opts?.searchQuery ?? state.searchQuery,
@@ -564,8 +536,6 @@ export const useAppStore = create<AppState>((set) => ({
           activeNav: back.nav,
           lastNavDirection: 0,
           profileUsername: back.opts?.username ?? null,
-          selectedGroupId: back.opts?.groupId ?? null,
-          selectedPageId: back.opts?.pageId ?? null,
           selectedEventId: back.opts?.eventId ?? null,
           selectedConversationId: back.opts?.conversationId ?? null,
           searchQuery: back.opts?.searchQuery ?? state.searchQuery,

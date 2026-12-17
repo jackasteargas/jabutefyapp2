@@ -134,10 +134,10 @@ export function FloatingMiniPlayer() {
           onClick={handleExpand}
           className="min-w-0 flex-1 text-left focus:outline-none"
         >
-          <p className="truncate text-[12px] font-bold leading-tight text-white">
+          <p className="truncate text-[0.75rem] font-bold leading-tight text-white">
             {miniPlayer.title}
           </p>
-          <p className="truncate text-[10.5px] text-white/65">{miniPlayer.authorName}</p>
+          <p className="truncate text-[0.6875rem] text-white/65">{miniPlayer.authorName}</p>
         </button>
 
         <div className="flex shrink-0 items-center gap-1">

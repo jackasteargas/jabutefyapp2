@@ -15,13 +15,14 @@ export function useCapacitorNative() {
     syncNativeRootClasses();
     if (!isNativeMobileApp()) return;
     try {
-      void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+      void StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
       void StatusBar.setStyle({
         style: darkMode ? Style.Dark : Style.Light,
       }).catch(() => {});
       void StatusBar.setBackgroundColor({
         color: darkMode ? '#000000' : '#EFF4FA',
       }).catch(() => {});
+      void StatusBar.hide().catch(() => {});
     } catch {
       // Ignore if plugin is unavailable
     }
@@ -34,6 +35,7 @@ export function useCapacitorNative() {
     let disposed = false;
     let backHandle: { remove: () => Promise<void> } | null = null;
     let urlHandle: { remove: () => Promise<void> } | null = null;
+    let resumeHandle: { remove: () => Promise<void> } | null = null;
 
     const setupListeners = async () => {
       try {
@@ -139,6 +141,20 @@ export function useCapacitorNative() {
       } catch {
         // Ignore deep link registration errors
       }
+      try {
+        const resumeListener = await CapApp.addListener('resume', () => {
+          void StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
+          void StatusBar.hide().catch(() => {});
+        });
+
+        if (disposed) {
+          await resumeListener.remove();
+        } else {
+          resumeHandle = resumeListener;
+        }
+      } catch {
+        // Ignore resume listener registration errors
+      }
     };
 
     void setupListeners();
@@ -150,6 +166,9 @@ export function useCapacitorNative() {
       }
       if (urlHandle) {
         void urlHandle.remove().catch(() => {});
+      }
+      if (resumeHandle) {
+        void resumeHandle.remove().catch(() => {});
       }
     };
   }, []);

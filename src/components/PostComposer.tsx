@@ -5,15 +5,11 @@ import { useAppStore } from '../store/useAppStore';
 import { Avatar, Card } from './ui/Primitives';
 
 export function PostComposer({
-  groupId,
-  pageId,
   eventId,
   contextLabel,
   placeholder,
   triggerId = 'kith-open-composer',
 }: {
-  groupId?: number;
-  pageId?: number;
   eventId?: number;
   contextLabel?: string;
   placeholder?: string;
@@ -25,10 +21,8 @@ export function PostComposer({
   const openAuthModal = useAppStore((s) => s.openAuthModal);
   const quickMediaRef = useRef<HTMLInputElement>(null);
 
-  const isScoped = Boolean(groupId || pageId || eventId);
+  const isScoped = Boolean(eventId);
   const baseContext = {
-    groupId,
-    pageId,
     eventId,
     contextLabel,
   };
@@ -76,7 +70,7 @@ export function PostComposer({
             id={triggerId}
             type="button"
             onClick={() => openCreate({ ...baseContext, mode: 'post' })}
-            className="flex-1 rounded-full bg-transparent px-1 py-2 text-left text-[14.5px] text-[var(--fb-ink)]/80 transition-colors sm:bg-[var(--fb-surface-alt)] sm:px-4 sm:text-[var(--fb-ink-muted)] sm:hover:bg-[var(--fb-button)]"
+            className="flex-1 rounded-full bg-transparent px-1 py-2 text-left text-[0.9375rem] text-[var(--fb-ink)]/80 transition-colors sm:bg-[var(--fb-surface-alt)] sm:px-4 sm:text-[var(--fb-ink-muted)] sm:hover:bg-[var(--fb-button)]"
           >
             {placeholder || "What's on your mind?"}
           </button>
@@ -107,7 +101,7 @@ export function PostComposer({
               }
               quickMediaRef.current?.click();
             }}
-            className="flex items-center justify-center gap-2 rounded-lg py-2 text-[14px] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
+            className="flex items-center justify-center gap-2 rounded-lg py-2 text-[0.875rem] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
           >
             <ImageIcon className="h-5 w-5 text-[#45BD62]" />
             <span>Photo / Video</span>
@@ -117,7 +111,7 @@ export function PostComposer({
             <button
               type="button"
               onClick={() => openCreate({ mode: 'reel' })}
-              className="flex items-center justify-center gap-2 rounded-lg py-2 text-[14px] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
+              className="flex items-center justify-center gap-2 rounded-lg py-2 text-[0.875rem] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
             >
               <Clapperboard className="h-5 w-5 text-[#FE2C55]" />
               <span>Reel</span>
@@ -126,7 +120,7 @@ export function PostComposer({
             <button
               type="button"
               onClick={() => openCreate({ ...baseContext, mode: 'post', initialPanel: 'location' })}
-              className="flex items-center justify-center gap-2 rounded-lg py-2 text-[14px] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
+              className="flex items-center justify-center gap-2 rounded-lg py-2 text-[0.875rem] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
             >
               <MapPin className="h-5 w-5 text-[#F5533D]" />
               <span>Location</span>
@@ -137,7 +131,7 @@ export function PostComposer({
             <button
               type="button"
               onClick={() => openCreate({ mode: 'post', initialPanel: 'feeling' })}
-              className="flex items-center justify-center gap-2 rounded-lg py-2 text-[14px] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
+              className="flex items-center justify-center gap-2 rounded-lg py-2 text-[0.875rem] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
             >
               <Smile className="h-5 w-5 text-[#E59A00]" />
               <span>Feeling</span>
@@ -146,7 +140,7 @@ export function PostComposer({
             <button
               type="button"
               onClick={() => openCreate({ ...baseContext, mode: 'post', initialPanel: 'link' })}
-              className="flex items-center justify-center gap-2 rounded-lg py-2 text-[14px] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
+              className="flex items-center justify-center gap-2 rounded-lg py-2 text-[0.875rem] font-semibold text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-surface-alt)]"
             >
               <Link2 className="h-5 w-5 text-[var(--fb-blue)]" />
               <span>Link</span>

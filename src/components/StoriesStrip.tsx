@@ -508,13 +508,13 @@ export function StoriesStrip() {
       <Card flushMobile className="px-3 py-2.5 sm:px-4 sm:py-3">
         {/* Header Row matching reference: "Stories" on left, "▶ Watch All" on right */}
         <div className="mb-2.5 flex items-center justify-between">
-          <h2 className="text-[13.5px] font-bold tracking-[-0.01em] text-[var(--fb-ink)]">
+          <h2 className="text-[0.875rem] font-bold tracking-[-0.01em] text-[var(--fb-ink)]">
             Stories
           </h2>
           <button
             type="button"
             onClick={handleWatchAll}
-            className="inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[13px] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-surface-alt)] hover:text-[var(--fb-blue)] active:scale-95"
+            className="inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[0.8125rem] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-surface-alt)] hover:text-[var(--fb-blue)] active:scale-95"
           >
             <Play className="h-3 w-3 fill-current" />
             <span>Watch All</span>
@@ -529,7 +529,7 @@ export function StoriesStrip() {
             className="flex items-start gap-3.5 overflow-x-auto scroll-smooth py-0.5 no-scrollbar"
           >
             {/* First Circle: "You" */}
-            <div className="flex w-[68px] shrink-0 flex-col items-center">
+            <div className="flex w-[4.5rem] shrink-0 flex-col items-center">
               <div className="relative">
                 <button
                   type="button"
@@ -591,7 +591,7 @@ export function StoriesStrip() {
                   <Plus className="h-3.5 w-3.5 stroke-[3]" />
                 </button>
               </div>
-              <span className="mt-1.5 w-full truncate text-center text-[11.5px] font-medium text-[var(--fb-ink)]">
+              <span className="mt-1.5 w-full truncate text-center text-[0.75rem] font-medium text-[var(--fb-ink)]">
                 You
               </span>
             </div>
@@ -604,7 +604,7 @@ export function StoriesStrip() {
                   key={group.authorId}
                   type="button"
                   onClick={() => openViewerAt(allGroups, Math.max(0, queueIndex))}
-                  className="group flex w-[68px] shrink-0 flex-col items-center transition-transform active:scale-95"
+                  className="group flex w-[4.5rem] shrink-0 flex-col items-center transition-transform active:scale-95"
                 >
                   <span
                     className={`flex h-[64px] w-[64px] items-center justify-center rounded-full p-[2.5px] ${
@@ -622,7 +622,7 @@ export function StoriesStrip() {
                     </span>
                   </span>
                   <span
-                    className={`mt-1.5 w-full truncate text-center text-[11.5px] ${
+                    className={`mt-1.5 w-full truncate text-center text-[0.75rem] ${
                       group.hasUnviewed
                         ? 'font-medium text-[var(--fb-ink)]'
                         : 'font-normal text-[var(--fb-ink-muted)]'
@@ -793,7 +793,7 @@ export function StoriesStrip() {
                       }`}
                     >
                       <span className="text-sm font-semibold">{title}</span>
-                      <span className="text-[11px] text-white/75">{desc}</span>
+                      <span className="text-[0.75rem] text-white/75">{desc}</span>
                     </button>
                   ))}
                 </div>
@@ -814,7 +814,7 @@ export function StoriesStrip() {
                     className="h-2 rounded-full bg-white transition-all"
                     style={{ width: `${uploadPct}%` }}
                   />
-                  <p className="mt-1 text-center text-[11px] font-semibold text-white">
+                  <p className="mt-1 text-center text-[0.75rem] font-semibold text-white">
                     Uploading {uploadPct}%
                   </p>
                 </div>
@@ -998,7 +998,7 @@ export function StoriesStrip() {
                           setShowTextOverlayInput(false);
                         }
                       }}
-                      className={`relative pb-2 text-[11px] font-bold tracking-[0.12em] transition-colors ${
+                      className={`relative pb-2 text-[0.75rem] font-bold tracking-[0.12em] transition-colors ${
                         active ? 'text-white' : 'text-white/60 hover:text-white/85'
                       }`}
                     >
@@ -1149,10 +1149,10 @@ export function StoriesStrip() {
                     className="h-8 w-8 ring-1 ring-white/40"
                   />
                   <div className="flex min-w-0 items-baseline gap-2">
-                    <span className="truncate text-[13.5px] font-semibold text-white drop-shadow">
+                    <span className="truncate text-[0.875rem] font-semibold text-white drop-shadow">
                       {activeStory.author?.fullName}
                     </span>
-                    <span className="shrink-0 text-[12px] font-medium text-white/80 drop-shadow">
+                    <span className="shrink-0 text-[0.75rem] font-medium text-white/80 drop-shadow">
                       {formatRelativeTime(activeStory.createdAt)}
                     </span>
                   </div>
@@ -1223,7 +1223,7 @@ export function StoriesStrip() {
               onPointerDown={(e) => e.stopPropagation()}
             >
               {activeStory.caption && (
-                <p className="px-1 text-center text-[13.5px] font-medium text-white drop-shadow">
+                <p className="px-1 text-center text-[0.875rem] font-medium text-white drop-shadow">
                   {activeStory.caption}
                 </p>
               )}
@@ -1268,7 +1268,7 @@ export function StoriesStrip() {
                               <span className="font-medium text-white">{viewerUser.fullName}</span>
                             </div>
                             {v.viewedAt && (
-                              <span className="text-[11px] text-white/60">
+                              <span className="text-[0.75rem] text-white/60">
                                 {formatRelativeTime(v.viewedAt)}
                               </span>
                             )}

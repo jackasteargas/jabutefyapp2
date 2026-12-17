@@ -3,8 +3,6 @@ import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
-  groupMembers,
-  groups,
   hiddenPosts,
   postMedia,
   posts,
@@ -101,7 +99,7 @@ async function verifyVideoAccess(postId: number, viewerId: number | null) {
     return { ok: false as const, status: 404, error: 'Video not found' };
   }
 
-  const [authorRows, mediaRows, friendIds, blockedIds, groupRows, membershipRows] =
+  const [authorRows, mediaRows, friendIds, blockedIds] =
     await Promise.all([
       db
         .select()
@@ -116,26 +114,6 @@ async function verifyVideoAccess(postId: number, viewerId: number | null) {
         .limit(1),
       viewerId ? getFriendIds(viewerId) : Promise.resolve(new Set<number>()),
       viewerId ? getBlockedUserIds(viewerId) : Promise.resolve(new Set<number>()),
-      targetPost.groupId
-        ? db
-            .select({ privacy: groups.privacy })
-            .from(groups)
-            .where(eq(groups.id, targetPost.groupId))
-            .limit(1)
-        : Promise.resolve([]),
-      viewerId && targetPost.groupId
-        ? db
-            .select()
-            .from(groupMembers)
-            .where(
-              and(
-                eq(groupMembers.groupId, targetPost.groupId),
-                eq(groupMembers.userId, viewerId),
-                eq(groupMembers.status, 'active')
-              )
-            )
-            .limit(1)
-        : Promise.resolve([]),
     ]);
 
   const author = authorRows[0];
@@ -154,8 +132,6 @@ async function verifyVideoAccess(postId: number, viewerId: number | null) {
     authorPrivacyPosts: author.privacyPosts,
     friendIds,
     blockedIds,
-    isGroupMember: membershipRows.length > 0,
-    groupPrivacy: groupRows[0]?.privacy,
   });
 
   if (!allowed) {
@@ -182,8 +158,6 @@ export function registerVideoRoutes(app: Express) {
         friendIds,
         blockedIds,
         hiddenRows,
-        myGroupRows,
-        allGroupRows,
         watchRows,
         seedRows,
         candidatePosts,
@@ -193,13 +167,6 @@ export function registerVideoRoutes(app: Express) {
         viewer
           ? db.select().from(hiddenPosts).where(eq(hiddenPosts.userId, viewer.id))
           : Promise.resolve([]),
-        viewer
-          ? db
-              .select()
-              .from(groupMembers)
-              .where(and(eq(groupMembers.userId, viewer.id), eq(groupMembers.status, 'active')))
-          : Promise.resolve([]),
-        db.select({ id: groups.id, privacy: groups.privacy }).from(groups),
         viewer
           ? db
               .select({
@@ -237,8 +204,6 @@ export function registerVideoRoutes(app: Express) {
       ]);
 
       const hiddenSet = new Set(hiddenRows.map((h) => h.postId));
-      const memberGroupSet = new Set(myGroupRows.map((g) => g.groupId));
-      const groupPrivacyMap = new Map(allGroupRows.map((g) => [g.id, g.privacy]));
 
       const authorIds = Array.from(new Set(candidatePosts.map((p) => p.authorId)));
       const authorRows =
@@ -251,8 +216,6 @@ export function registerVideoRoutes(app: Express) {
         if (hiddenSet.has(p.id)) return false;
         const author = authorMap.get(p.authorId);
         if (!author || author.status !== 'active') return false;
-        const groupPrivacy = p.groupId ? groupPrivacyMap.get(p.groupId) : undefined;
-        const isMember = p.groupId ? memberGroupSet.has(p.groupId) : false;
         return canViewPost({
           viewerId: viewer?.id ?? null,
           authorId: p.authorId,
@@ -260,8 +223,6 @@ export function registerVideoRoutes(app: Express) {
           authorPrivacyPosts: author.privacyPosts,
           friendIds,
           blockedIds,
-          isGroupMember: isMember,
-          groupPrivacy,
         });
       });
 

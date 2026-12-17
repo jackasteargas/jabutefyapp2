@@ -27,11 +27,13 @@ import {
   patchAuthorFollowInCaches,
   patchCommentReactionInCache,
   patchPostInCaches,
+  patchUserCountsInCaches,
   prependPublicPostToFeeds,
   removeCommentFromCache,
   removePostFromCaches,
   updateCommentInCache,
   upsertCommentInCache,
+  type UserFollowCountsPatch,
 } from '../lib/realtimeCache';
 import { useAppStore } from '../store/useAppStore';
 import {
@@ -72,10 +74,6 @@ export interface PostItem {
     friendshipStatus?: 'self' | 'friends' | 'outgoing' | 'incoming' | 'none';
     followerCount?: number;
   };
-  groupId: number | null;
-  groupName: string | null;
-  pageId: number | null;
-  pageName: string | null;
   sharedPostId: number | null;
   sharedPost: PostItem | null;
   postType: string;
@@ -333,18 +331,27 @@ export function PostCard({
     mutationFn: async () => {
       const current = localFollowStatus;
       if (current === 'friends' || current === 'outgoing') {
-        return apiFetch<{ status: 'none' }>(`/api/friends/${post.authorId}`, { method: 'DELETE' });
+        return apiFetch<{ status: 'none'; counts?: UserFollowCountsPatch[] }>(
+          `/api/friends/${post.authorId}`,
+          { method: 'DELETE' }
+        );
       }
       if (current === 'incoming') {
-        return apiFetch<{ status: 'friends' | 'none' }>('/api/friends/respond', {
-          method: 'POST',
-          body: JSON.stringify({ requesterId: post.authorId, action: 'accept' }),
-        });
+        return apiFetch<{ status: 'friends' | 'none'; counts?: UserFollowCountsPatch[] }>(
+          '/api/friends/respond',
+          {
+            method: 'POST',
+            body: JSON.stringify({ requesterId: post.authorId, action: 'accept' }),
+          }
+        );
       }
-      return apiFetch<{ status: 'friends' | 'outgoing' }>('/api/friends/request', {
-        method: 'POST',
-        body: JSON.stringify({ targetUserId: post.authorId }),
-      });
+      return apiFetch<{ status: 'friends' | 'outgoing'; counts?: UserFollowCountsPatch[] }>(
+        '/api/friends/request',
+        {
+          method: 'POST',
+          body: JSON.stringify({ targetUserId: post.authorId }),
+        }
+      );
     },
     onMutate: () => {
       const prev = localFollowStatus;
@@ -369,8 +376,13 @@ export function PostCard({
         setLocalFollowStatus(res.status);
         patchAuthorFollowInCaches(queryClient, post.authorId, res.status);
       }
+      if (Array.isArray(res?.counts)) {
+        patchUserCountsInCaches(queryClient, res.counts, user?.id);
+      }
       queryClient.invalidateQueries({ queryKey: ['friends'] });
       queryClient.invalidateQueries({ queryKey: ['friend-suggestions'] });
+      queryClient.invalidateQueries({ queryKey: ['creator-suggestions'] });
+      queryClient.invalidateQueries({ queryKey: ['creator-insights'] });
       queryClient.invalidateQueries({ queryKey: ['profile', post.author.username] });
       queryClient.invalidateQueries({
         queryKey: ['profile-follow-status', post.author.username],
@@ -709,7 +721,7 @@ export function PostCard({
               aria-hidden="true"
             />
             <span
-              className={`text-[12px] font-bold font-mono-tabular ${
+              className={`text-[0.75rem] font-bold font-mono-tabular ${
                 trendingRank <= 3
                   ? 'text-[var(--fb-ink)]'
                   : 'text-[var(--fb-ink-muted)]'
@@ -717,11 +729,11 @@ export function PostCard({
             >
               #{trendingRank}
             </span>
-            <span className="text-[12px] font-medium text-[var(--fb-ink-muted)]">
+            <span className="text-[0.75rem] font-medium text-[var(--fb-ink-muted)]">
               {trendingRank <= 3 ? 'Hot right now' : 'Trending'}
             </span>
           </div>
-          <span className="text-[11.5px] font-medium text-[var(--fb-ink-muted)] font-mono-tabular">
+          <span className="text-[0.75rem] font-medium text-[var(--fb-ink-muted)] font-mono-tabular">
             {formatCompactCount(
               Math.max(localTotal + post.commentCount, post.viewCount ?? 0)
             )}{' '}
@@ -733,7 +745,7 @@ export function PostCard({
       )}
 
       {isInstantRepost && (
-        <div className="flex items-center gap-1.5 px-3 pt-2 text-[12px] font-semibold text-[var(--fb-ink-muted)] sm:px-3.5">
+        <div className="flex items-center gap-1.5 px-3 pt-2 text-[0.75rem] font-semibold text-[var(--fb-ink-muted)] sm:px-3.5">
           <Repeat2 className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">{post.author.fullName} reposted</span>
         </div>
@@ -774,7 +786,7 @@ export function PostCard({
                 type="button"
                 title={`@${post.author.username}`}
                 onClick={() => navigate('profile', { username: post.author.username })}
-                className="font-display-script min-w-[40px] flex-[0_9999_auto] truncate text-[length:calc(var(--apk-post-author-size)-0.5px)] leading-tight text-[var(--fb-ink-muted)]"
+                className="font-display-script min-w-[40px] flex-[0_9999_auto] truncate text-[length:var(--apk-post-author-sm-size)] leading-tight text-[var(--fb-ink-muted)]"
               >
                 @{post.author.username}
               </button>
@@ -856,7 +868,7 @@ export function PostCard({
                   if (!requireUser('Sign in to repost')) return;
                   repostMutation.mutate();
                 }}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)] disabled:opacity-60"
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)] disabled:opacity-60"
               >
                 <Repeat2 className="h-4 w-4 shrink-0" />
                 <span>Repost</span>
@@ -869,7 +881,7 @@ export function PostCard({
                   if (!requireUser('Sign in to repost')) return;
                   setShareOpen(true);
                 }}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
               >
                 <PenLine className="h-4 w-4 shrink-0" />
                 <span>Quote repost</span>
@@ -882,7 +894,7 @@ export function PostCard({
                   saveMutation.mutate();
                   setMenuOpen(false);
                 }}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
               >
                 <Bookmark className="h-4 w-4" />
                 <span>{localSaved ? 'Unsave post' : 'Save post'}</span>
@@ -890,7 +902,7 @@ export function PostCard({
               <button
                 type="button"
                 onClick={handleCopyLink}
-                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
               >
                 {copiedNotice ? (
                   <Check className="h-4 w-4 text-[#31A24C]" />
@@ -907,7 +919,7 @@ export function PostCard({
                     hideMutation.mutate();
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                 >
                   <EyeOff className="h-4 w-4" />
                   <span>Hide post</span>
@@ -920,7 +932,7 @@ export function PostCard({
                     setEditPostOpen(true);
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                 >
                   <Pencil className="h-4 w-4" />
                   <span>Edit post</span>
@@ -933,7 +945,7 @@ export function PostCard({
                     deletePostMutation.mutate();
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[#E41E3F] hover:bg-[#FFF0F2] dark:hover:bg-red-950/30"
+                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[#E41E3F] hover:bg-[#FFF0F2] dark:hover:bg-red-950/30"
                 >
                   <Trash2 className="h-4 w-4" />
                   <span>Delete post</span>
@@ -947,7 +959,7 @@ export function PostCard({
                     setReportOpen(true);
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] font-semibold text-[#E41E3F] hover:bg-[#FFF0F2] dark:hover:bg-red-950/30"
+                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[#E41E3F] hover:bg-[#FFF0F2] dark:hover:bg-red-950/30"
                 >
                   <Flag className="h-4 w-4" />
                   <span>Report post</span>
@@ -1005,8 +1017,8 @@ export function PostCard({
           className="mx-3 mt-2 flex items-center justify-between overflow-hidden rounded-xl border border-[#CED0D4] bg-[#F0F2F5] px-3 py-2 transition-colors hover:bg-[#E4E6EB] dark:border-[#3E4042] dark:bg-[#3A3B3C]/60 sm:mx-3.5"
         >
           <div className="min-w-0 pr-3">
-            <p className="truncate text-[12px] text-[#65676B] dark:text-[#B0B3B8]">{post.linkUrl}</p>
-            <p className="truncate text-[14.5px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+            <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">{post.linkUrl}</p>
+            <p className="truncate text-[0.9375rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
               {post.linkTitle || post.linkUrl}
             </p>
           </div>
@@ -1073,12 +1085,12 @@ export function PostCard({
                   e.stopPropagation();
                   navigate('profile', { username: post.sharedPost!.author.username });
                 }}
-                className="inline-flex min-w-[44px] flex-[0_1_auto] items-center gap-1 truncate text-[length:calc(var(--apk-post-author-size)-0.5px)] font-bold text-[var(--fb-ink)] hover:underline"
+                className="inline-flex min-w-[44px] flex-[0_1_auto] items-center gap-1 truncate text-[length:var(--apk-post-author-sm-size)] font-bold text-[var(--fb-ink)] hover:underline"
               >
                 <span className="truncate">{post.sharedPost.author.fullName}</span>
                 {post.sharedPost.author.isVerified && <VerifiedBadge size="xs" />}
               </button>
-              <span className="font-display-script min-w-[36px] flex-[0_9999_auto] truncate text-[length:calc(var(--apk-post-meta-size)+0.5px)] leading-tight text-[var(--fb-ink-muted)]">
+              <span className="font-display-script min-w-[36px] flex-[0_9999_auto] truncate text-[length:var(--apk-post-meta-md-size)] leading-tight text-[var(--fb-ink-muted)]">
                 @{post.sharedPost.author.username}
               </span>
               <span className="shrink-0 text-[var(--fb-ink-muted)]">·</span>
@@ -1092,7 +1104,7 @@ export function PostCard({
             />
           </div>
           {post.sharedPost.content && (
-            <p className="mt-1.5 font-sans text-[length:calc(var(--apk-post-text-size)-0.5px)] font-normal leading-[1.46] tracking-normal text-[var(--fb-ink)]">
+            <p className="mt-1.5 font-sans text-[length:var(--apk-post-text-sm-size)] font-normal leading-[1.46] tracking-normal text-[var(--fb-ink)]">
               <RichText text={post.sharedPost.content} />
             </p>
           )}
@@ -1151,7 +1163,7 @@ export function PostCard({
                     if (!requireUser('Sign in to react to posts')) return;
                     reactMutation.mutate(r.type);
                   }}
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-[22px] transition-transform duration-150 hover:-translate-y-1 hover:scale-125"
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-[1.375rem] transition-transform duration-150 hover:-translate-y-1 hover:scale-125"
                 >
                   {r.emoji}
                 </button>
@@ -1285,7 +1297,7 @@ export function PostCard({
                 >
                   <ArrowLeft className="h-[18px] w-[18px]" />
                 </button>
-                <h2 className="text-[17px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
+                <h2 className="text-[1.0625rem] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
                   Post
                 </h2>
               </div>
@@ -1341,11 +1353,11 @@ export function PostCard({
                           size="md"
                         />
                         <div className="min-w-0">
-                          <p className="inline-flex max-w-full items-center gap-1 truncate text-[15px] font-bold leading-tight text-[var(--fb-ink)] group-hover:underline">
+                          <p className="inline-flex max-w-full items-center gap-1 truncate text-[0.9375rem] font-bold leading-tight text-[var(--fb-ink)] group-hover:underline">
                             <span className="truncate">{post.author.fullName}</span>
                             {post.author.isVerified && <VerifiedBadge size="sm" />}
                           </p>
-                          <p className="font-display-script truncate text-[13.5px] leading-tight text-[var(--fb-ink-muted)]">
+                          <p className="font-display-script truncate text-[0.875rem] leading-tight text-[var(--fb-ink-muted)]">
                             @{post.author.username}
                           </p>
                         </div>
@@ -1359,7 +1371,7 @@ export function PostCard({
                             if (!requireUser('Sign in to follow people')) return;
                             followMutation.mutate();
                           }}
-                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-bold transition-colors ${
+                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-[0.8125rem] font-bold transition-colors ${
                             localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
                               ? 'border border-[var(--fb-border)] bg-transparent text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]'
                               : 'bg-[var(--fb-ink)] text-[var(--fb-canvas)] hover:opacity-90'
@@ -1377,7 +1389,7 @@ export function PostCard({
                     {/* Focal Post Text (Always ABOVE media, generous X.com typography & space) */}
                     {post.content && (
                       <div className="px-4 pt-3 pb-1">
-                        <p className="whitespace-pre-wrap break-words font-sans text-[17px] font-normal leading-[1.46] tracking-[-0.005em] text-[var(--fb-ink)] sm:text-[18px]">
+                        <p className="whitespace-pre-wrap break-words font-sans text-[1.0625rem] font-normal leading-[1.46] tracking-[-0.005em] text-[var(--fb-ink)] sm:text-[1.125rem]">
                           <RichText
                             text={post.content}
                             onHashtagClick={(tag) => {
@@ -1439,10 +1451,10 @@ export function PostCard({
                         className="mx-4 mt-2.5 flex items-center justify-between overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] px-3 py-2 transition-colors hover:bg-[var(--fb-button)]"
                       >
                         <div className="min-w-0 pr-3">
-                          <p className="truncate text-[12px] text-[var(--fb-ink-muted)]">
+                          <p className="truncate text-[0.75rem] text-[var(--fb-ink-muted)]">
                             {post.linkUrl}
                           </p>
-                          <p className="truncate text-[14px] font-bold text-[var(--fb-ink)]">
+                          <p className="truncate text-[0.875rem] font-bold text-[var(--fb-ink)]">
                             {post.linkTitle || post.linkUrl}
                           </p>
                         </div>
@@ -1457,7 +1469,7 @@ export function PostCard({
                         onClick={() => openPostInspector(post.sharedPost!.id)}
                         className="mx-4 mt-2.5 block w-[calc(100%-2rem)] rounded-xl border border-[var(--fb-border)] p-3 text-left transition-colors hover:bg-[var(--fb-surface-alt)]/75"
                       >
-                        <div className="flex items-center gap-1.5 text-[13px]">
+                        <div className="flex items-center gap-1.5 text-[0.8125rem]">
                           <Avatar
                             src={post.sharedPost.author.avatarUrl}
                             name={post.sharedPost.author.fullName}
@@ -1472,7 +1484,7 @@ export function PostCard({
                           </span>
                         </div>
                         {post.sharedPost.content && (
-                          <p className="mt-1 line-clamp-3 text-[13.5px] leading-snug text-[var(--fb-ink)]">
+                          <p className="mt-1 line-clamp-3 text-[0.875rem] leading-snug text-[var(--fb-ink)]">
                             {post.sharedPost.content}
                           </p>
                         )}
@@ -1480,7 +1492,7 @@ export function PostCard({
                     )}
 
                     {/* Quiet X.com Timestamp & Views Metadata Line */}
-                    <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 pt-2.5 text-[13px] text-[var(--fb-ink-muted)]">
+                    <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 pt-2.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
                       <span>
                         {new Date(post.createdAt).toLocaleString(undefined, {
                           hour: 'numeric',
@@ -1535,7 +1547,7 @@ export function PostCard({
                           className="h-[19px] w-[19px]"
                         />
                         {localTotal > 0 && (
-                          <span className="text-[12.5px] font-semibold font-mono-tabular">
+                          <span className="text-[0.8125rem] font-semibold font-mono-tabular">
                             {formatCompactCount(localTotal)}
                           </span>
                         )}
@@ -1549,7 +1561,7 @@ export function PostCard({
                       >
                         <SocialCommentIcon filled className="h-[19px] w-[19px]" />
                         {commentsList.length > 0 && (
-                          <span className="text-[12.5px] font-semibold font-mono-tabular">
+                          <span className="text-[0.8125rem] font-semibold font-mono-tabular">
                             {formatCompactCount(commentsList.length)}
                           </span>
                         )}
@@ -1633,7 +1645,7 @@ export function PostCard({
               rows={4}
               value={editContent}
               onChange={setEditContent}
-              textStyleClass="text-[15px] leading-[1.48]"
+              textStyleClass="text-[0.9375rem] leading-[1.48]"
             />
           </div>
           <select
@@ -1665,7 +1677,7 @@ export function PostCard({
               placeholder="Say something about this..."
               value={shareText}
               onChange={setShareText}
-              textStyleClass="text-[15px] leading-[1.48]"
+              textStyleClass="text-[0.9375rem] leading-[1.48]"
             />
           </div>
           <button

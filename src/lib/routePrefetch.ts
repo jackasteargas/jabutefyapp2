@@ -10,10 +10,6 @@ export const loadProfileView = () =>
   import('../components/ProfileView').then((m) => ({ default: m.ProfileView }));
 export const loadMessagingView = () =>
   import('../components/MessagingView').then((m) => ({ default: m.MessagingView }));
-export const loadGroupsView = () =>
-  import('../components/CommunityModules').then((m) => ({ default: m.GroupsView }));
-export const loadPagesView = () =>
-  import('../components/CommunityModules').then((m) => ({ default: m.PagesView }));
 export const loadEventsView = () =>
   import('../components/CommunityModules').then((m) => ({ default: m.EventsView }));
 export const loadSearchResultsView = () =>
@@ -35,8 +31,6 @@ const chunkLoaders: Partial<Record<NavSection, () => Promise<unknown>>> = {
   create: loadCreateView,
   profile: loadProfileView,
   messages: loadMessagingView,
-  groups: loadGroupsView,
-  pages: loadPagesView,
   events: loadEventsView,
   search: loadSearchResultsView,
   settings: loadSettingsView,
@@ -191,14 +185,6 @@ export function prefetchRoute(
       .prefetchQuery({
         queryKey: ['profile', uname],
         queryFn: () => apiFetch(`/api/users/${encodeURIComponent(uname)}`),
-        staleTime,
-      })
-      .catch(() => {});
-  } else if (nav === 'groups') {
-    queryClient
-      .prefetchQuery({
-        queryKey: ['groups'],
-        queryFn: () => apiFetch('/api/groups'),
         staleTime,
       })
       .catch(() => {});

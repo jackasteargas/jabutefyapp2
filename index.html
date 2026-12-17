@@ -8,9 +8,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <title>jabutefy</title>
-    <meta name="description" content="Connect with friends, watch videos and reels, and join communities, groups, and events on jabutefy." />
+    <meta name="description" content="Connect with friends, watch videos and reels, and discover events on jabutefy." />
     <meta property="og:title" content="jabutefy" />
-    <meta property="og:description" content="Connect with friends, watch videos and reels, and join communities, groups, and events on jabutefy." />
+    <meta property="og:description" content="Connect with friends, watch videos and reels, and discover events on jabutefy." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <script>
@@ -21,6 +21,10 @@
             document.documentElement.classList.remove('dark');
           } else {
             document.documentElement.classList.add('dark');
+          }
+          var savedScale = localStorage.getItem('jabutefy_ui_scale');
+          if (savedScale === 'small' || savedScale === 'medium' || savedScale === 'large' || savedScale === 'xlarge') {
+            document.documentElement.dataset.uiScale = savedScale;
           }
         } catch (e) {}
       })();

@@ -19,8 +19,6 @@ interface SearchResponse {
   }>;
   posts: PostItem[];
   hashtags?: Array<{ tag: string; count: number }>;
-  groups: Array<{ id: number; name: string; description: string }>;
-  pages: Array<{ id: number; name: string; category: string }>;
   marketplace: Array<{ id: number; title: string; priceCents: number }>;
   events: Array<{ id: number; title: string; startTime: string }>;
 }
@@ -29,7 +27,7 @@ export function SearchResultsView() {
   const searchQuery = useAppStore((s) => s.searchQuery);
   const navigate = useAppStore((s) => s.navigate);
   const [draft, setDraft] = useState(searchQuery);
-  const [filter, setFilter] = useState<'all' | 'users' | 'posts' | 'groups' | 'pages' | 'events'>('all');
+  const [filter, setFilter] = useState<'all' | 'users' | 'posts' | 'events'>('all');
 
   useEffect(() => {
     setDraft(searchQuery);
@@ -55,21 +53,14 @@ export function SearchResultsView() {
     navigate('search', { searchQuery: trimmed });
   };
 
-  const tabCounts: Record<'all' | 'users' | 'posts' | 'groups' | 'pages' | 'events', number | null> = data
+  const tabCounts: Record<'all' | 'users' | 'posts' | 'events', number | null> = data
     ? {
-        all:
-          data.users.length +
-          data.posts.length +
-          data.groups.length +
-          data.pages.length +
-          data.events.length,
+        all: data.users.length + data.posts.length + data.events.length,
         users: data.users.length,
         posts: data.posts.length,
-        groups: data.groups.length,
-        pages: data.pages.length,
         events: data.events.length,
       }
-    : { all: null, users: null, posts: null, groups: null, pages: null, events: null };
+    : { all: null, users: null, posts: null, events: null };
 
   return (
     <div className="space-y-3 sm:space-y-4">
@@ -87,9 +78,9 @@ export function SearchResultsView() {
               type="search"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="Search people, posts, #hashtags, groups"
+              placeholder="Search people, posts, #hashtags"
               aria-label="Search jabutefy"
-              className="h-10 w-full rounded-full bg-[#F0F2F5] pl-9 pr-9 text-[14.5px] text-[#050505] placeholder:text-[#65676B] focus:outline-none dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8]"
+              className="h-10 w-full rounded-full bg-[#F0F2F5] pl-9 pr-9 text-[0.9375rem] text-[#050505] placeholder:text-[#65676B] focus:outline-none dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8]"
             />
             {draft.length > 0 && (
               <button
@@ -105,7 +96,7 @@ export function SearchResultsView() {
           <button
             type="button"
             onClick={() => navigate('home')}
-            className="flex h-10 shrink-0 items-center px-1.5 text-[13.5px] font-semibold text-[#0866FF] whitespace-nowrap hover:underline dark:text-[#5AA7FF]"
+            className="flex h-10 shrink-0 items-center px-1.5 text-[0.875rem] font-semibold text-[#0866FF] whitespace-nowrap hover:underline dark:text-[#5AA7FF]"
           >
             Back
           </button>
@@ -113,7 +104,7 @@ export function SearchResultsView() {
 
         {hasActiveQuery && (
           <h1
-            className={`mt-3 text-[17px] font-bold tracking-[-0.015em] ${
+            className={`mt-3 text-[1.0625rem] font-bold tracking-[-0.015em] ${
               isHashtag
                 ? 'text-[#0866FF] dark:text-[#5AA7FF]'
                 : 'text-[#050505] dark:text-[#E4E6EB]'
@@ -133,7 +124,7 @@ export function SearchResultsView() {
                   key={normalized}
                   type="button"
                   onClick={() => runSearch(normalized)}
-                  className="shrink-0 whitespace-nowrap rounded-lg bg-[#EBF5FF] px-2.5 py-1 text-[12.5px] font-semibold text-[#0866FF] transition-colors active:scale-95 hover:bg-[#DCEBFF] dark:bg-[#263951] dark:text-[#5AA7FF]"
+                  className="shrink-0 whitespace-nowrap rounded-lg bg-[#EBF5FF] px-2.5 py-1 text-[0.8125rem] font-semibold text-[#0866FF] transition-colors active:scale-95 hover:bg-[#DCEBFF] dark:bg-[#263951] dark:text-[#5AA7FF]"
                 >
                   {normalized}{' '}
                   <span className="font-mono-tabular font-normal opacity-75">{h.count}</span>
@@ -145,14 +136,14 @@ export function SearchResultsView() {
 
         {hasActiveQuery && !isHashtag && (
           <div className="mt-3 flex gap-1.5 overflow-x-auto no-scrollbar">
-            {(['all', 'users', 'posts', 'groups', 'pages', 'events'] as const).map((tab) => {
+            {(['all', 'users', 'posts', 'events'] as const).map((tab) => {
               const count = tabCounts[tab];
               return (
                 <button
                   key={tab}
                   type="button"
                   onClick={() => setFilter(tab)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold capitalize transition-colors active:scale-95 ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[0.8125rem] font-semibold capitalize transition-colors active:scale-95 ${
                     filter === tab
                       ? 'bg-[#0866FF] text-white'
                       : 'bg-[#F0F2F5] text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]'
@@ -161,7 +152,7 @@ export function SearchResultsView() {
                   <span>{tab === 'users' ? 'People' : tab}</span>
                   {count !== null && count > 0 && (
                     <span
-                      className={`font-mono-tabular text-[11px] font-medium ${
+                      className={`font-mono-tabular text-[0.75rem] font-medium ${
                         filter === tab ? 'text-white/80' : 'text-[#65676B] dark:text-[#B0B3B8]'
                       }`}
                     >
@@ -183,7 +174,6 @@ export function SearchResultsView() {
             variant="page"
             onSubmitQuery={runSearch}
             onSelectUser={(username) => navigate('profile', { username })}
-            onSelectGroup={(groupId) => navigate('groups', { groupId })}
           />
         </Card>
       ) : query.isLoading && !data ? (
@@ -201,7 +191,7 @@ export function SearchResultsView() {
         >
           {(filter === 'all' || filter === 'users') && data.users.length > 0 && (
             <Card flushMobile className="p-3.5 sm:p-4 space-y-1">
-              <h2 className="px-1.5 pb-1 text-[14px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+              <h2 className="px-1.5 pb-1 text-[0.875rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
                 People
               </h2>
               {data.users.map((u) => (
@@ -213,11 +203,11 @@ export function SearchResultsView() {
                 >
                   <Avatar src={u.avatarUrl} name={u.fullName} size="md" />
                   <div className="min-w-0 flex-1">
-                    <p className="inline-flex max-w-full items-center gap-1 truncate text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                    <p className="inline-flex max-w-full items-center gap-1 truncate text-[0.9375rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                       <span className="truncate">{u.fullName}</span>
                       {u.isVerified && <VerifiedBadge size="xs" />}
                     </p>
-                    <p className="truncate text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="truncate text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                       @{u.username}
                     </p>
                   </div>
@@ -226,57 +216,9 @@ export function SearchResultsView() {
             </Card>
           )}
 
-          {(filter === 'all' || filter === 'groups') && data.groups.length > 0 && (
-            <Card flushMobile className="p-3.5 sm:p-4 space-y-1">
-              <h2 className="px-1.5 pb-1 text-[14px] font-bold text-[#050505] dark:text-[#E4E6EB]">
-                Groups
-              </h2>
-              {data.groups.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => navigate('groups', { groupId: g.id })}
-                  className="block min-h-[50px] w-full rounded-xl px-2 py-2 text-left transition-colors active:scale-[0.99] hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
-                >
-                  <p className="text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                    {g.name}
-                  </p>
-                  {g.description && (
-                    <p className="truncate text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
-                      {g.description}
-                    </p>
-                  )}
-                </button>
-              ))}
-            </Card>
-          )}
-
-          {(filter === 'all' || filter === 'pages') && data.pages.length > 0 && (
-            <Card flushMobile className="p-3.5 sm:p-4 space-y-1">
-              <h2 className="px-1.5 pb-1 text-[14px] font-bold text-[#050505] dark:text-[#E4E6EB]">
-                Pages
-              </h2>
-              {data.pages.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => navigate('pages', { pageId: p.id })}
-                  className="block min-h-[50px] w-full rounded-xl px-2 py-2 text-left transition-colors active:scale-[0.99] hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
-                >
-                  <p className="text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                    {p.name}
-                  </p>
-                  <p className="text-[12.5px] capitalize text-[#65676B] dark:text-[#B0B3B8]">
-                    {p.category}
-                  </p>
-                </button>
-              ))}
-            </Card>
-          )}
-
           {(filter === 'all' || filter === 'events') && data.events.length > 0 && (
             <Card flushMobile className="p-3.5 sm:p-4 space-y-1">
-              <h2 className="px-1.5 pb-1 text-[14px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+              <h2 className="px-1.5 pb-1 text-[0.875rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
                 Events
               </h2>
               {data.events.map((ev) => (
@@ -286,10 +228,10 @@ export function SearchResultsView() {
                   onClick={() => navigate('events', { eventId: ev.id })}
                   className="block min-h-[50px] w-full rounded-xl px-2 py-2 text-left transition-colors active:scale-[0.99] hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
                 >
-                  <p className="text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                  <p className="text-[0.9375rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                     {ev.title}
                   </p>
-                  <p className="text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
+                  <p className="text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                     {new Date(ev.startTime).toLocaleString()}
                   </p>
                 </button>
@@ -302,10 +244,8 @@ export function SearchResultsView() {
 
           {data.users.length === 0 &&
             data.posts.length === 0 &&
-            data.groups.length === 0 &&
-            data.pages.length === 0 &&
             data.events.length === 0 && (
-              <Card flushMobile className="p-8 text-center text-[14px] text-[#65676B] dark:text-[#B0B3B8]">
+              <Card flushMobile className="p-8 text-center text-[0.875rem] text-[#65676B] dark:text-[#B0B3B8]">
                 No matching results for &ldquo;{activeQuery}&rdquo;.
               </Card>
             )}

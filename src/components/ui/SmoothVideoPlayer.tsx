@@ -987,7 +987,7 @@ export function SmoothVideoPlayer({
         {/* Active WebVTT Caption Overlay */}
         {prefs.subtitlesEnabled && activeCueText && (
           <div className="pointer-events-none absolute inset-x-4 bottom-14 z-20 flex justify-center text-center">
-            <span className="max-w-[90%] rounded-md bg-black/78 px-2.5 py-1 text-[13px] font-medium leading-snug text-white shadow backdrop-blur-xs sm:text-[15px]">
+            <span className="max-w-[90%] rounded-md bg-black/78 px-2.5 py-1 text-[0.8125rem] font-medium leading-snug text-white shadow backdrop-blur-xs sm:text-[0.9375rem]">
               {activeCueText}
             </span>
           </div>
@@ -1013,7 +1013,7 @@ export function SmoothVideoPlayer({
 
         {/* Quality Switch Confirmation Pill */}
         {qualityBadgeToast && (
-          <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+          <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-[0.75rem] font-semibold text-white backdrop-blur-sm">
             Quality: {qualityBadgeToast}
           </div>
         )}
@@ -1021,11 +1021,11 @@ export function SmoothVideoPlayer({
         {/* Network Error Recovery Banner */}
         {playbackError && (
           <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-black/75 px-4 text-center text-white">
-            <p className="text-[13px] font-medium text-white/90">{playbackError}</p>
+            <p className="text-[0.8125rem] font-medium text-white/90">{playbackError}</p>
             <button
               type="button"
               onClick={handleRetryStream}
-              className="rounded-full bg-[#FF0033] px-4 py-1.5 text-[12.5px] font-bold text-white shadow hover:bg-[#E0002D]"
+              className="rounded-full bg-[#FF0033] px-4 py-1.5 text-[0.8125rem] font-bold text-white shadow hover:bg-[#E0002D]"
             >
               Tap to retry
             </button>
@@ -1105,7 +1105,7 @@ export function SmoothVideoPlayer({
                 </>
               )}
               {isOfflineLocal && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#31A24C]/90 px-2 py-0.5 text-[10px] font-bold text-white shadow">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#31A24C]/90 px-2 py-0.5 text-[0.6875rem] font-bold text-white shadow">
                   <WifiOff className="h-2.5 w-2.5" />
                   <span>Offline</span>
                 </span>
@@ -1219,7 +1219,7 @@ export function SmoothVideoPlayer({
             }
           >
             <div className="-mb-0.5 flex items-center justify-between text-white">
-              <div className="flex items-center gap-1 text-[10.5px] font-semibold leading-none font-mono-tabular drop-shadow">
+              <div className="flex items-center gap-1 text-[0.6875rem] font-semibold leading-none font-mono-tabular drop-shadow">
                 <span ref={currentTimeRef}>0:00</span>
                 <span className="text-white/60">/</span>
                 <span ref={totalTimeRef} className="text-white/85">
@@ -1271,7 +1271,7 @@ export function SmoothVideoPlayer({
                     setSettingsOpen(true);
                   }}
                   aria-label="Playback speed"
-                  className="rounded-full bg-black/45 px-1.5 py-0.5 text-[10px] font-bold font-mono-tabular text-white backdrop-blur-xs hover:bg-black/70"
+                  className="rounded-full bg-black/45 px-1.5 py-0.5 text-[0.6875rem] font-bold font-mono-tabular text-white backdrop-blur-xs hover:bg-black/70"
                 >
                   {prefs.speed}x
                 </button>
@@ -1285,7 +1285,7 @@ export function SmoothVideoPlayer({
                     setSettingsOpen(true);
                   }}
                   aria-label="Video quality"
-                  className="hidden rounded-full bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs hover:bg-black/70 sm:inline-flex"
+                  className="hidden rounded-full bg-black/45 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-white backdrop-blur-xs hover:bg-black/70 sm:inline-flex"
                 >
                   {selectedQualityValid === 'auto' ? 'Auto' : selectedQualityValid}
                 </button>
@@ -1385,7 +1385,7 @@ export function SmoothVideoPlayer({
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
               {settingsPanel === 'main' ? (
-                <div className="flex items-center gap-2 text-[15px] font-bold">
+                <div className="flex items-center gap-2 text-[0.9375rem] font-bold">
                   <Sliders className="h-4 w-4 text-white/80" />
                   <span>Playback settings</span>
                 </div>
@@ -1393,7 +1393,7 @@ export function SmoothVideoPlayer({
                 <button
                   type="button"
                   onClick={() => setSettingsPanel('main')}
-                  className="flex items-center gap-1.5 text-[14px] font-bold text-white hover:text-white/80"
+                  className="flex items-center gap-1.5 text-[0.875rem] font-bold text-white hover:text-white/80"
                 >
                   <ChevronLeft className="h-4 w-4" />
                   <span>
@@ -1426,8 +1426,8 @@ export function SmoothVideoPlayer({
                     onClick={() => setSettingsPanel('quality')}
                     className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left hover:bg-white/8"
                   >
-                    <span className="text-[14px] font-semibold">Quality</span>
-                    <span className="flex items-center gap-1 text-[13px] text-white/70">
+                    <span className="text-[0.875rem] font-semibold">Quality</span>
+                    <span className="flex items-center gap-1 text-[0.8125rem] text-white/70">
                       <span>{effectiveQualityLabel}</span>
                       <ChevronRight className="h-4 w-4" />
                     </span>
@@ -1438,8 +1438,8 @@ export function SmoothVideoPlayer({
                     onClick={() => setSettingsPanel('speed')}
                     className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left hover:bg-white/8"
                   >
-                    <span className="text-[14px] font-semibold">Playback speed</span>
-                    <span className="flex items-center gap-1 text-[13px] text-white/70">
+                    <span className="text-[0.875rem] font-semibold">Playback speed</span>
+                    <span className="flex items-center gap-1 text-[0.8125rem] text-white/70">
                       <span>{prefs.speed === 1 ? 'Normal (1x)' : `${prefs.speed}x`}</span>
                       <ChevronRight className="h-4 w-4" />
                     </span>
@@ -1450,8 +1450,8 @@ export function SmoothVideoPlayer({
                     onClick={() => setSettingsPanel('subtitles')}
                     className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left hover:bg-white/8"
                   >
-                    <span className="text-[14px] font-semibold">Subtitles</span>
-                    <span className="flex items-center gap-1 text-[13px] text-white/70">
+                    <span className="text-[0.875rem] font-semibold">Subtitles</span>
+                    <span className="flex items-center gap-1 text-[0.8125rem] text-white/70">
                       <span>
                         {subtitles.length === 0
                           ? 'Unavailable'
@@ -1469,8 +1469,8 @@ export function SmoothVideoPlayer({
                     className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left hover:bg-white/8"
                   >
                     <div>
-                      <p className="text-[14px] font-semibold">Autoplay next video</p>
-                      <p className="text-[11.5px] text-white/55">
+                      <p className="text-[0.875rem] font-semibold">Autoplay next video</p>
+                      <p className="text-[0.75rem] text-white/55">
                         Automatically play the next queued video
                       </p>
                     </div>
@@ -1495,8 +1495,8 @@ export function SmoothVideoPlayer({
                     <div className="flex items-center gap-2.5">
                       <Sparkles className="h-4 w-4 text-white/70" />
                       <div>
-                        <p className="text-[14px] font-semibold">Ambient mode</p>
-                        <p className="text-[11.5px] text-white/55">
+                        <p className="text-[0.875rem] font-semibold">Ambient mode</p>
+                        <p className="text-[0.75rem] text-white/55">
                           Softly blends video colors behind the player
                         </p>
                       </div>
@@ -1525,9 +1525,9 @@ export function SmoothVideoPlayer({
                     >
                       <div className="flex items-center gap-2.5">
                         <PictureInPicture2 className="h-4 w-4 text-white/70" />
-                        <span className="text-[14px] font-semibold">Picture-in-Picture</span>
+                        <span className="text-[0.875rem] font-semibold">Picture-in-Picture</span>
                       </div>
-                      <span className="text-[12px] text-white/60">
+                      <span className="text-[0.75rem] text-white/60">
                         {isPiP ? 'Active' : 'Pop out'}
                       </span>
                     </button>
@@ -1547,11 +1547,11 @@ export function SmoothVideoPlayer({
                         className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left hover:bg-white/8"
                       >
                         <div>
-                          <p className="text-[14px] font-semibold">
+                          <p className="text-[0.875rem] font-semibold">
                             {q.id === 'auto' ? effectiveQualityLabel : q.label}
                           </p>
                           {q.id === 'auto' && (
-                            <p className="text-[11.5px] text-white/55">
+                            <p className="text-[0.75rem] text-white/55">
                               Adjusts automatically for your network and screen
                             </p>
                           )}
@@ -1579,7 +1579,7 @@ export function SmoothVideoPlayer({
                         }}
                         className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left hover:bg-white/8"
                       >
-                        <span className="text-[14px] font-semibold">
+                        <span className="text-[0.875rem] font-semibold">
                           {spd === 1 ? 'Normal (1x)' : `${spd}x`}
                         </span>
                         {active && <Check className="h-4 w-4 text-[#0866FF]" />}
@@ -1600,12 +1600,12 @@ export function SmoothVideoPlayer({
                     }}
                     className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left hover:bg-white/8"
                   >
-                    <span className="text-[14px] font-semibold">Off</span>
+                    <span className="text-[0.875rem] font-semibold">Off</span>
                     {!prefs.subtitlesEnabled && <Check className="h-4 w-4 text-[#0866FF]" />}
                   </button>
 
                   {subtitles.length === 0 ? (
-                    <p className="px-3.5 py-3 text-[12.5px] text-white/55">
+                    <p className="px-3.5 py-3 text-[0.8125rem] text-white/55">
                       No subtitle tracks were uploaded for this video.
                     </p>
                   ) : (
@@ -1622,7 +1622,7 @@ export function SmoothVideoPlayer({
                           }}
                           className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left hover:bg-white/8"
                         >
-                          <span className="text-[14px] font-semibold">{track.label}</span>
+                          <span className="text-[0.875rem] font-semibold">{track.label}</span>
                           {active && <Check className="h-4 w-4 text-[#0866FF]" />}
                         </button>
                       );

@@ -11,6 +11,11 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import {
+  patchAuthorFollowInCaches,
+  patchUserCountsInCaches,
+  type UserFollowCountsPatch,
+} from '../lib/realtimeCache';
 import { useAppStore } from '../store/useAppStore';
 import { Card, VerifiedBadge, formatCompactCount } from './ui/Primitives';
 
@@ -25,6 +30,7 @@ export interface SuggestedCreator {
   mutualCount?: number;
   mutualAvatars?: Array<{ id: number; fullName: string; avatarUrl: string }>;
   followerCount?: number;
+  friendshipStatus?: FollowState;
 }
 
 type FollowState = 'none' | 'outgoing' | 'friends' | 'incoming';
@@ -152,18 +158,27 @@ export function HomeCreatorsShelf({
   const followMutation = useMutation({
     mutationFn: async ({ creatorId, current }: { creatorId: number; current: FollowState }) => {
       if (current === 'friends' || current === 'outgoing') {
-        return apiFetch<{ status: FollowState }>(`/api/friends/${creatorId}`, { method: 'DELETE' });
+        return apiFetch<{ status: FollowState; counts?: UserFollowCountsPatch[] }>(
+          `/api/friends/${creatorId}`,
+          { method: 'DELETE' }
+        );
       }
       if (current === 'incoming') {
-        return apiFetch<{ status: FollowState }>('/api/friends/respond', {
-          method: 'POST',
-          body: JSON.stringify({ requesterId: creatorId, action: 'accept' }),
-        });
+        return apiFetch<{ status: FollowState; counts?: UserFollowCountsPatch[] }>(
+          '/api/friends/respond',
+          {
+            method: 'POST',
+            body: JSON.stringify({ requesterId: creatorId, action: 'accept' }),
+          }
+        );
       }
-      return apiFetch<{ status: FollowState }>('/api/friends/request', {
-        method: 'POST',
-        body: JSON.stringify({ targetUserId: creatorId }),
-      });
+      return apiFetch<{ status: FollowState; counts?: UserFollowCountsPatch[] }>(
+        '/api/friends/request',
+        {
+          method: 'POST',
+          body: JSON.stringify({ targetUserId: creatorId }),
+        }
+      );
     },
     onMutate: ({ creatorId, current }) => {
       const next: FollowState =
@@ -173,18 +188,26 @@ export function HomeCreatorsShelf({
             ? 'friends'
             : 'outgoing';
       setFollowStatusById((prev) => ({ ...prev, [creatorId]: next }));
+      patchAuthorFollowInCaches(queryClient, creatorId, next);
       return { creatorId, prevStatus: current };
     },
     onSuccess: (res, vars) => {
       if (res?.status) {
         setFollowStatusById((prev) => ({ ...prev, [vars.creatorId]: res.status }));
+        patchAuthorFollowInCaches(queryClient, vars.creatorId, res.status);
+      }
+      if (Array.isArray(res?.counts)) {
+        patchUserCountsInCaches(queryClient, res.counts, user?.id);
       }
       queryClient.invalidateQueries({ queryKey: ['friends'] });
       queryClient.invalidateQueries({ queryKey: ['feed'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['creator-insights'] });
     },
     onError: (_err, _vars, ctx) => {
       if (ctx) {
         setFollowStatusById((prev) => ({ ...prev, [ctx.creatorId]: ctx.prevStatus }));
+        patchAuthorFollowInCaches(queryClient, ctx.creatorId, ctx.prevStatus);
       }
       pushToast({
         title: 'Could not update follow status',
@@ -204,14 +227,14 @@ export function HomeCreatorsShelf({
   if (isHidden) {
     return (
       <Card flushMobile className="flex items-center justify-between gap-3 px-3.5 py-2.5 sm:rounded-xl sm:px-4">
-        <p className="min-w-0 truncate text-[13.5px] font-medium text-[#65676B] dark:text-[#B0B3B8]">
+        <p className="min-w-0 truncate text-[0.875rem] font-medium text-[#65676B] dark:text-[#B0B3B8]">
           Creators to follow hidden for now
         </p>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={onUndoHideShelf}
-            className="min-h-[36px] rounded-lg px-2.5 text-[13.5px] font-semibold text-[#0866FF] transition-colors hover:bg-[#EBF5FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:text-[#5AA7FF] dark:hover:bg-[#263951]"
+            className="min-h-[36px] rounded-lg px-2.5 text-[0.875rem] font-semibold text-[#0866FF] transition-colors hover:bg-[#EBF5FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:text-[#5AA7FF] dark:hover:bg-[#263951]"
           >
             Undo
           </button>
@@ -271,7 +294,7 @@ export function HomeCreatorsShelf({
                   setHeaderMenuOpen(false);
                   onSeeAll();
                 }}
-                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[0.875rem] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
               >
                 <Users className="h-4 w-4 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
                 <span>See all creators</span>
@@ -283,7 +306,7 @@ export function HomeCreatorsShelf({
                   setHeaderMenuOpen(false);
                   onHideShelf();
                 }}
-                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[0.875rem] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
               >
                 <EyeOff className="h-4 w-4 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
                 <span>Hide for now</span>
@@ -301,7 +324,8 @@ export function HomeCreatorsShelf({
           className="flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-[var(--apk-card-px)] no-scrollbar sm:gap-2.5 sm:px-4"
         >
           {creators.map((creator) => {
-            const status: FollowState = followStatusById[creator.id] ?? 'none';
+            const status: FollowState =
+              followStatusById[creator.id] ?? creator.friendshipStatus ?? 'none';
             const isFollowing = status === 'friends' || status === 'outgoing';
             const photoSrc = creator.avatarUrl || creator.coverUrl || '';
             const mutualAvatar = creator.mutualAvatars?.[0];
@@ -310,7 +334,7 @@ export function HomeCreatorsShelf({
             return (
               <article
                 key={creator.id}
-                className="group relative flex w-[160px] shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.06)] sm:w-[174px]"
+                className="group relative flex w-[11.25rem] shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.06)] sm:w-[11.75rem]"
               >
                 {/* Top Photo + Dismiss X */}
                 <div className="relative aspect-square w-full overflow-hidden bg-[var(--fb-surface-alt)]">
@@ -339,13 +363,13 @@ export function HomeCreatorsShelf({
                     <button
                       type="button"
                       onClick={() => onOpenProfile(creator.username)}
-                      className="inline-flex w-full items-center gap-1 truncate text-left text-[length:calc(var(--apk-post-author-size)-0.5px)] font-bold leading-snug text-[var(--fb-ink)] hover:underline focus-visible:outline-none"
+                      className="inline-flex w-full items-center gap-1 truncate text-left text-[length:var(--apk-post-author-sm-size)] font-bold leading-snug text-[var(--fb-ink)] hover:underline focus-visible:outline-none"
                     >
                       <span className="truncate">{creator.fullName}</span>
                       {creator.isVerified && <VerifiedBadge size="xs" />}
                     </button>
 
-                    <div className="mt-0.5 flex h-[20px] items-center gap-1.5 text-[length:calc(var(--apk-post-meta-size)-1px)] text-[var(--fb-ink-muted)]">
+                    <div className="mt-0.5 flex min-h-[1.375rem] items-center gap-1.5 text-[length:var(--apk-post-meta-sm-size)] text-[var(--fb-ink-muted)]">
                       {creator.mutualCount && creator.mutualCount > 0 ? (
                         <>
                           {mutualAvatar?.avatarUrl ? (
@@ -356,7 +380,7 @@ export function HomeCreatorsShelf({
                               className="h-4 w-4 shrink-0 rounded-full object-cover"
                             />
                           ) : (
-                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--fb-blue-soft)] text-[9px] font-bold text-[var(--fb-blue)]">
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--fb-blue-soft)] text-[0.6875rem] font-bold text-[var(--fb-blue)]">
                               {(mutualAvatar?.fullName || 'M')[0]}
                             </span>
                           )}
@@ -385,7 +409,7 @@ export function HomeCreatorsShelf({
                       }
                       followMutation.mutate({ creatorId: creator.id, current: status });
                     }}
-                    className={`mt-3 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[length:calc(var(--apk-post-meta-size)+0.5px)] font-semibold whitespace-nowrap transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:mt-2.5 sm:min-h-[36px] sm:py-1.5 ${
+                    className={`mt-3 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[length:var(--apk-post-meta-md-size)] font-semibold whitespace-nowrap transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:mt-2.5 sm:min-h-[36px] sm:py-1.5 ${
                       isFollowing
                         ? 'bg-[var(--fb-button)] text-[var(--fb-ink-muted)] hover:bg-[var(--fb-button-hover)]'
                         : 'bg-[#E7F3FF] text-[#0866FF] hover:bg-[#D8EBFF] dark:bg-[#263951] dark:text-[#5AA7FF] dark:hover:bg-[#2F4663]'

@@ -509,7 +509,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
           {/* 0. Scrollable "For you · Trending · Following" bar above Stories with smooth 2s scroll fade */}
           <div
             aria-hidden={feedBarFaded}
-            className={`feed-tabs-fade sticky top-[calc(44px+env(safe-area-inset-top,0px))] z-30 border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 backdrop-blur-md md:top-14 sm:rounded-xl sm:border sm:fb-card-shadow ${
+            className={`feed-tabs-fade sticky top-[calc(var(--mobile-header-h)+env(safe-area-inset-top,0px))] z-30 border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 backdrop-blur-md md:top-14 sm:rounded-xl sm:border sm:fb-card-shadow ${
               feedBarFaded
                 ? 'pointer-events-none -translate-y-2 opacity-0'
                 : 'translate-y-0 opacity-100'
@@ -538,7 +538,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                       setLimit(15);
                       setFeedBarFaded(false);
                     }}
-                    className={`relative flex min-h-[44px] flex-1 shrink-0 items-center justify-center whitespace-nowrap px-4 text-[length:calc(var(--apk-post-author-size)-0.5px)] tracking-[-0.01em] transition-colors active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:min-h-[42px] ${
+                    className={`relative flex min-h-[44px] flex-1 shrink-0 items-center justify-center whitespace-nowrap px-4 text-[length:var(--apk-post-author-sm-size)] tracking-[-0.01em] transition-colors active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:min-h-[42px] ${
                       isActive
                         ? 'font-bold text-[var(--fb-blue)]'
                         : 'font-semibold text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
@@ -575,10 +575,10 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                       <Flame className="h-4.5 w-4.5 fill-current" />
                     </span>
                     <div>
-                      <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
+                      <h2 className="text-[1rem] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
                         Trending right now
                       </h2>
-                      <p className="text-[12px] text-[var(--fb-ink-muted)]">
+                      <p className="text-[0.75rem] text-[var(--fb-ink-muted)]">
                         Ranked by live engagement velocity &amp; discussion
                       </p>
                     </div>
@@ -590,7 +590,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                         setSelectedTag('');
                         setLimit(15);
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--fb-blue)] px-2.5 py-1 text-[12px] font-semibold text-white transition-transform active:scale-95"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--fb-blue)] px-2.5 py-1 text-[0.75rem] font-semibold text-white transition-transform active:scale-95"
                     >
                       <span>{normalizeHashtag(selectedTag)}</span>
                       <X className="h-3 w-3" />
@@ -610,7 +610,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                             setSelectedTag(active ? '' : h.tag);
                             setLimit(15);
                           }}
-                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-semibold transition-[background-color,color,transform] duration-150 active:scale-95 ${
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[0.8125rem] font-semibold transition-[background-color,color,transform] duration-150 active:scale-95 ${
                             active
                               ? 'bg-[var(--fb-blue)] text-white'
                               : 'border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] text-[#0866FF] hover:border-[var(--fb-blue)]/40 hover:bg-[var(--fb-blue-soft)] dark:text-[#5AA7FF]'
@@ -618,7 +618,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                         >
                           <span>{normalizeHashtag(h.tag)}</span>
                           <span
-                            className={`text-[11px] font-mono-tabular ${
+                            className={`text-[0.75rem] font-mono-tabular ${
                               active ? 'text-white/85' : 'text-[var(--fb-ink-muted)]'
                             }`}
                           >
@@ -641,7 +641,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <Clock className="h-4 w-4 shrink-0 text-[var(--fb-blue)]" />
-                    <span className="truncate text-[14px] font-bold tracking-[-0.01em] text-[var(--fb-ink)]">
+                    <span className="truncate text-[0.875rem] font-bold tracking-[-0.01em] text-[var(--fb-ink)]">
                       {selectedCreator
                         ? `${selectedCreator.fullName}'s latest posts`
                         : 'Following · Latest chronological'}
@@ -652,14 +652,14 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                       <button
                         type="button"
                         onClick={() => navigate('profile', { username: selectedCreator.username })}
-                        className="text-[12.5px] font-semibold text-[var(--fb-blue)] hover:underline"
+                        className="text-[0.8125rem] font-semibold text-[var(--fb-blue)] hover:underline"
                       >
                         View profile
                       </button>
                       <button
                         type="button"
                         onClick={() => setSelectedCreatorId(null)}
-                        className="rounded-full bg-[var(--fb-surface-alt)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]"
+                        className="rounded-full bg-[var(--fb-surface-alt)] px-2.5 py-0.5 text-[0.75rem] font-semibold text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]"
                       >
                         All
                       </button>
@@ -684,7 +684,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                         <Users className="h-5 w-5" />
                       </span>
                       <span
-                        className={`max-w-[54px] truncate text-[11px] font-semibold ${
+                        className={`max-w-[54px] truncate text-[0.75rem] font-semibold ${
                           selectedCreatorId === null
                             ? 'text-[var(--fb-blue)]'
                             : 'text-[var(--fb-ink-muted)]'
@@ -722,7 +722,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                             />
                           </span>
                           <span
-                            className={`max-w-[56px] truncate text-[11px] font-semibold ${
+                            className={`max-w-[56px] truncate text-[0.75rem] font-semibold ${
                               active ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
                             }`}
                           >
@@ -745,7 +745,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                 <button
                   type="button"
                   onClick={() => navigate('messages')}
-                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 text-[13px] font-semibold text-[var(--fb-blue)] transition-colors hover:bg-[var(--fb-surface-alt)]"
+                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 text-[0.8125rem] font-semibold text-[var(--fb-blue)] transition-colors hover:bg-[var(--fb-surface-alt)]"
                 >
                   <WatchVideoIcon className="h-5 w-5 text-[#A033FF]" />
                   <span className="leading-tight whitespace-nowrap">Create room</span>
@@ -774,7 +774,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
           {/* 5. For you Hashtags Bar (shown on For you when real hashtags exist in posts) */}
           {filter === 'for_you' && (trendingTagsQuery.data?.hashtags || []).length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto bg-[var(--fb-surface)] px-3 py-2 no-scrollbar sm:rounded-xl sm:fb-card-shadow">
-              <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[var(--fb-ink-muted)]">
+              <span className="inline-flex shrink-0 items-center gap-1 text-[0.75rem] font-semibold text-[var(--fb-ink-muted)]">
                 <Hash className="h-3.5 w-3.5 text-[var(--fb-blue)]" />
                 <span>Topics</span>
               </span>
@@ -785,7 +785,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                     setSelectedTag('');
                     setLimit(15);
                   }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--fb-blue)] px-2.5 py-1 text-[12px] font-semibold text-white transition-transform active:scale-95"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--fb-blue)] px-2.5 py-1 text-[0.75rem] font-semibold text-white transition-transform active:scale-95"
                 >
                   <span>{normalizeHashtag(selectedTag)}</span>
                   <X className="h-3 w-3" />
@@ -801,7 +801,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                       setSelectedTag(h.tag);
                       setLimit(15);
                     }}
-                    className="shrink-0 rounded-full bg-[var(--fb-surface-alt)] px-2.5 py-1 text-[12px] font-semibold text-[var(--fb-blue)] transition-[background-color,transform] duration-150 active:scale-95 hover:bg-[var(--fb-button)]"
+                    className="shrink-0 rounded-full bg-[var(--fb-surface-alt)] px-2.5 py-1 text-[0.75rem] font-semibold text-[var(--fb-blue)] transition-[background-color,transform] duration-150 active:scale-95 hover:bg-[var(--fb-button)]"
                   >
                     {normalizeHashtag(h.tag)}
                   </button>
@@ -814,14 +814,14 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       {mode !== 'home' && (
         <>
           <Card flushMobile className="px-4 py-3.5">
-            <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
+            <h1 className="text-[1.25rem] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
               {mode === 'saved'
                 ? 'Saved'
                 : mode === 'memories'
                   ? 'Memories'
                   : 'Reels & Video'}
             </h1>
-            <p className="mt-0.5 text-[14px] text-[var(--fb-ink-muted)]">
+            <p className="mt-0.5 text-[0.875rem] text-[var(--fb-ink-muted)]">
               {mode === 'saved'
                 ? 'Posts you bookmarked for later.'
                 : mode === 'memories'
@@ -850,7 +850,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                   'Make sure your backend server is running and reachable from this device.'}
               </p>
               <div className="rounded-lg border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] p-3">
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--fb-ink-muted)]">
+                <label className="block text-[0.75rem] font-semibold uppercase tracking-wide text-[var(--fb-ink-muted)]">
                   Backend Server URL
                 </label>
                 <input
@@ -864,7 +864,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                   className="mt-1.5 w-full rounded-md border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 py-2 text-xs text-[var(--fb-ink)] outline-none focus:border-[var(--fb-blue)]"
                 />
                 {nativeUrlError && (
-                  <p className="mt-1 text-[11px] text-[#E41E3F]">{nativeUrlError}</p>
+                  <p className="mt-1 text-[0.75rem] text-[#E41E3F]">{nativeUrlError}</p>
                 )}
                 <div className="mt-2.5 flex items-center gap-2">
                   <button
@@ -913,7 +913,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
         </Card>
       ) : homeTimeline.length === 0 ? (
         <Card flushMobile className="p-8 text-center">
-          <h3 className="text-[16px] font-bold text-[var(--fb-ink)]">
+          <h3 className="text-[1rem] font-bold text-[var(--fb-ink)]">
             {mode === 'home' && filter === 'following' && selectedCreator
               ? `No posts from ${selectedCreator.fullName} yet`
               : mode === 'home' && filter === 'following'
@@ -922,7 +922,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                   ? 'No trending posts yet'
                   : 'No posts yet'}
           </h3>
-          <p className="mt-1 text-[14px] text-[var(--fb-ink-muted)]">
+          <p className="mt-1 text-[0.875rem] text-[var(--fb-ink-muted)]">
             {mode === 'home' && filter === 'following' && selectedCreator
               ? 'Try another creator from the strip above or view all following updates.'
               : mode === 'home' && filter === 'following'
@@ -939,7 +939,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
             <button
               type="button"
               onClick={() => setSelectedCreatorId(null)}
-              className="mt-4 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
+              className="mt-4 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[0.875rem] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
             >
               Show all following
             </button>
@@ -990,7 +990,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                 <button
                   type="button"
                   onClick={() => refetch()}
-                  className="rounded-full bg-white px-4 py-2 text-[13.5px] font-semibold text-[#0866FF] fb-card-shadow active:scale-95 dark:bg-[#242526] dark:text-[#5AA7FF]"
+                  className="rounded-full bg-white px-4 py-2 text-[0.875rem] font-semibold text-[#0866FF] fb-card-shadow active:scale-95 dark:bg-[#242526] dark:text-[#5AA7FF]"
                 >
                   Tap to load more
                 </button>
@@ -1027,22 +1027,22 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
           <div className="w-full max-w-sm rounded-xl bg-white p-6 text-center shadow-2xl dark:bg-[#242526]">
             {deepPostQuery.isError ? (
               <>
-                <p className="text-[15px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                <p className="text-[0.9375rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                   Post unavailable
                 </p>
-                <p className="mt-1 text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
+                <p className="mt-1 text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                   This post may have been deleted or its privacy changed.
                 </p>
                 <button
                   type="button"
                   onClick={clearPendingPost}
-                  className="mt-4 rounded-lg bg-[#0866FF] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#075CE6]"
+                  className="mt-4 rounded-lg bg-[#0866FF] px-4 py-2 text-[0.8125rem] font-semibold text-white hover:bg-[#075CE6]"
                 >
                   Close
                 </button>
               </>
             ) : (
-              <p className="text-[14px] font-medium text-[#65676B] dark:text-[#B0B3B8]">
+              <p className="text-[0.875rem] font-medium text-[#65676B] dark:text-[#B0B3B8]">
                 Opening post...
               </p>
             )}

@@ -263,7 +263,7 @@ export function MessagingView({
                         {getConvLabel(c)}
                       </p>
                       {c.unreadCount > 0 && (
-                        <span className="rounded-full bg-[#1877F2] px-1.5 py-0.5 text-[11px] font-bold text-white font-mono-tabular">
+                        <span className="rounded-full bg-[#1877F2] px-1.5 py-0.5 text-[0.75rem] font-bold text-white font-mono-tabular">
                           {c.unreadCount}
                         </span>
                       )}
@@ -366,7 +366,7 @@ export function MessagingView({
                               onClick={() =>
                                 reactMsgMutation.mutate({ messageId: m.id, emoji })
                               }
-                              className="flex h-8 w-8 items-center justify-center rounded-full text-[18px] transition-transform hover:scale-125 active:scale-95"
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-[1.125rem] transition-transform hover:scale-125 active:scale-95"
                             >
                               {emoji}
                             </button>
@@ -444,7 +444,7 @@ export function MessagingView({
                               onClick={() =>
                                 reactMsgMutation.mutate({ messageId: m.id, emoji: r.emoji })
                               }
-                              className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-semibold shadow-xs transition-transform active:scale-90 ${
+                              className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[0.75rem] font-semibold shadow-xs transition-transform active:scale-90 ${
                                 r.reactedByMe
                                   ? 'border-[#0866FF]/40 bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]'
                                   : 'border-black/10 bg-white text-[#050505] dark:border-white/15 dark:bg-[#242526] dark:text-[#E4E6EB]'
@@ -457,7 +457,7 @@ export function MessagingView({
                         </div>
                       )}
 
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[0.75rem] text-slate-400">
                         <span>{formatRelativeTime(m.createdAt)}</span>
                         {mine && readByOther && <CheckCheck className="h-3.5 w-3.5 text-[#1877F2]" />}
                       </div>

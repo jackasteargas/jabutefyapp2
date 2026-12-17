@@ -74,56 +74,6 @@ async function runSchemaBootstrap(): Promise<void> {
       created_at timestamp NOT NULL DEFAULT now()
     );
 
-    CREATE TABLE IF NOT EXISTS groups (
-      id serial PRIMARY KEY,
-      name text NOT NULL,
-      slug text NOT NULL UNIQUE,
-      description text NOT NULL DEFAULT '',
-      privacy text NOT NULL DEFAULT 'public',
-      cover_url text NOT NULL DEFAULT '',
-      rules text NOT NULL DEFAULT '',
-      creator_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at timestamp NOT NULL DEFAULT now(),
-      updated_at timestamp NOT NULL DEFAULT now()
-    );
-
-    CREATE TABLE IF NOT EXISTS group_members (
-      id serial PRIMARY KEY,
-      group_id integer NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
-      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      role text NOT NULL DEFAULT 'member',
-      status text NOT NULL DEFAULT 'active',
-      created_at timestamp NOT NULL DEFAULT now()
-    );
-
-    CREATE TABLE IF NOT EXISTS pages (
-      id serial PRIMARY KEY,
-      name text NOT NULL,
-      slug text NOT NULL UNIQUE,
-      category text NOT NULL DEFAULT 'community',
-      description text NOT NULL DEFAULT '',
-      avatar_url text NOT NULL DEFAULT '',
-      cover_url text NOT NULL DEFAULT '',
-      owner_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at timestamp NOT NULL DEFAULT now(),
-      updated_at timestamp NOT NULL DEFAULT now()
-    );
-
-    CREATE TABLE IF NOT EXISTS page_followers (
-      id serial PRIMARY KEY,
-      page_id integer NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
-      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at timestamp NOT NULL DEFAULT now()
-    );
-
-    CREATE TABLE IF NOT EXISTS page_admins (
-      id serial PRIMARY KEY,
-      page_id integer NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
-      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      role text NOT NULL DEFAULT 'admin',
-      created_at timestamp NOT NULL DEFAULT now()
-    );
-
     CREATE TABLE IF NOT EXISTS events (
       id serial PRIMARY KEY,
       title text NOT NULL,
@@ -151,8 +101,6 @@ async function runSchemaBootstrap(): Promise<void> {
     CREATE TABLE IF NOT EXISTS posts (
       id serial PRIMARY KEY,
       author_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      group_id integer REFERENCES groups(id) ON DELETE CASCADE,
-      page_id integer REFERENCES pages(id) ON DELETE CASCADE,
       event_id integer REFERENCES events(id) ON DELETE CASCADE,
       shared_post_id integer,
       post_type text NOT NULL DEFAULT 'text',
@@ -511,16 +459,9 @@ async function runSchemaBootstrap(): Promise<void> {
     CREATE INDEX IF NOT EXISTS friendships_addressee_status_idx ON friendships(addressee_id, status);
     CREATE UNIQUE INDEX IF NOT EXISTS user_blocks_pair_unique ON user_blocks(blocker_id, blocked_id);
     CREATE INDEX IF NOT EXISTS media_assets_owner_idx ON media_assets(owner_id);
-    CREATE INDEX IF NOT EXISTS groups_privacy_idx ON groups(privacy);
-    CREATE UNIQUE INDEX IF NOT EXISTS group_members_unique ON group_members(group_id, user_id);
-    CREATE INDEX IF NOT EXISTS pages_category_idx ON pages(category);
-    CREATE UNIQUE INDEX IF NOT EXISTS page_followers_unique ON page_followers(page_id, user_id);
-    CREATE UNIQUE INDEX IF NOT EXISTS page_admins_unique ON page_admins(page_id, user_id);
     CREATE INDEX IF NOT EXISTS events_start_time_idx ON events(start_time);
     CREATE UNIQUE INDEX IF NOT EXISTS event_invitations_unique ON event_invitations(event_id, user_id);
     CREATE INDEX IF NOT EXISTS posts_author_created_idx ON posts(author_id, created_at);
-    CREATE INDEX IF NOT EXISTS posts_group_idx ON posts(group_id);
-    CREATE INDEX IF NOT EXISTS posts_page_idx ON posts(page_id);
     CREATE INDEX IF NOT EXISTS posts_event_idx ON posts(event_id);
     CREATE INDEX IF NOT EXISTS post_media_post_idx ON post_media(post_id);
     CREATE UNIQUE INDEX IF NOT EXISTS post_reactions_unique ON post_reactions(post_id, user_id);
@@ -552,6 +493,13 @@ async function runSchemaBootstrap(): Promise<void> {
     CREATE INDEX IF NOT EXISTS content_filter_rules_enabled_idx ON content_filter_rules(enabled);
     CREATE INDEX IF NOT EXISTS moderation_queue_status_idx ON moderation_queue(status, created_at);
     CREATE INDEX IF NOT EXISTS moderation_queue_target_idx ON moderation_queue(target_type, target_id);
+
+    DROP INDEX IF EXISTS posts_group_idx;
+    DROP INDEX IF EXISTS posts_page_idx;
+    ALTER TABLE posts DROP COLUMN IF EXISTS group_id, DROP COLUMN IF EXISTS page_id;
+    DROP TABLE IF EXISTS page_admins, page_followers, pages, group_members, groups CASCADE;
+    DELETE FROM notifications WHERE entity_type IN ('group', 'page') OR type = 'group_activity';
+    DELETE FROM reports WHERE target_type IN ('group', 'page');
   `);
 
   const superAdmins = await db

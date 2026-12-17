@@ -106,8 +106,8 @@ export function WatchCommentsSheet({
           <span className="mb-2 h-1 w-10 rounded-full bg-[#CED0D4] dark:bg-[#3E4042]" />
           <div className="flex w-full items-center justify-between px-4">
             <div className="flex items-center gap-2">
-              <h2 className="text-[15.5px] font-bold">Comments</h2>
-              <span className="font-mono-tabular text-[13px] font-medium text-[#606060] dark:text-[#AAAAAA]">
+              <h2 className="text-[1rem] font-bold">Comments</h2>
+              <span className="font-mono-tabular text-[0.8125rem] font-medium text-[#606060] dark:text-[#AAAAAA]">
                 {formatCompactCount(comments.length)}
               </span>
             </div>
@@ -115,7 +115,7 @@ export function WatchCommentsSheet({
               <button
                 type="button"
                 onClick={() => setExpandedFull((v) => !v)}
-                className="rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-[#606060] hover:bg-[#F2F2F2] dark:text-[#AAAAAA] dark:hover:bg-[#2F3336] sm:hidden"
+                className="rounded-full px-2.5 py-1 text-[0.75rem] font-semibold text-[#606060] hover:bg-[#F2F2F2] dark:text-[#AAAAAA] dark:hover:bg-[#2F3336] sm:hidden"
               >
                 {expandedFull ? 'Half' : 'Full'}
               </button>

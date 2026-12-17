@@ -47,16 +47,16 @@ export function LiveToastStack() {
                 size="sm"
               />
               {toast.emojiBadge && (
-                <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[12px] shadow-xs dark:bg-[#18191A]">
+                <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[0.75rem] shadow-xs dark:bg-[#18191A]">
                   {toast.emojiBadge}
                 </span>
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+              <p className="truncate text-[0.8125rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
                 {toast.title}
               </p>
-              <p className="truncate text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+              <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                 {toast.body}
               </p>
             </div>

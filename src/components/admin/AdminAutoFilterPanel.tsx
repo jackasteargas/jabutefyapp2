@@ -261,7 +261,7 @@ export function AdminAutoFilterPanel({
           {(r.targetTypes || []).map((t) => (
             <span
               key={t}
-              className="rounded bg-[#F0F2F5] px-1.5 py-0.5 text-[11px] font-semibold uppercase text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+              className="rounded bg-[#F0F2F5] px-1.5 py-0.5 text-[0.75rem] font-semibold uppercase text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
             >
               {t}
             </span>
@@ -274,7 +274,7 @@ export function AdminAutoFilterPanel({
       label: 'Action',
       render: (r) => (
         <span
-          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${
+          className={`inline-flex rounded-full px-2 py-0.5 text-[0.75rem] font-bold ${
             r.action === 'block_upload' || r.action === 'auto_delete'
               ? 'bg-red-100 text-[#E41E3F] dark:bg-red-950/40'
               : r.action === 'auto_hide'
@@ -326,7 +326,7 @@ export function AdminAutoFilterPanel({
       render: (item) => (
         <div>
           <div className="flex items-center gap-1.5">
-            <span className="rounded bg-[#E7F3FF] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#0866FF] dark:bg-[#0866FF]/20">
+            <span className="rounded bg-[#E7F3FF] px-1.5 py-0.5 text-[0.6875rem] font-bold uppercase text-[#0866FF] dark:bg-[#0866FF]/20">
               {item.targetType}
             </span>
             <span className="font-mono text-xs font-semibold">#{item.targetId}</span>
@@ -355,7 +355,7 @@ export function AdminAutoFilterPanel({
       label: 'Severity',
       render: (item) => (
         <span
-          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase ${
+          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.75rem] font-bold uppercase ${
             item.severity === 'critical' || item.severity === 'high'
               ? 'bg-red-100 text-[#E41E3F] dark:bg-red-950/40'
               : item.severity === 'medium'

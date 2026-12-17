@@ -140,15 +140,36 @@ export function prependPublicPostToFeeds(queryClient: QueryClient, post: PostIte
   }
 }
 
+export type FollowStatusValue = 'self' | 'friends' | 'outgoing' | 'incoming' | 'none';
+
+export interface UserFollowCountsPatch {
+  userId: number;
+  followerCount: number;
+  followingCount: number;
+  friendsCount: number;
+}
+
 export function patchAuthorFollowInCaches(
   queryClient: QueryClient,
   authorId: number,
-  friendshipStatus: 'self' | 'friends' | 'outgoing' | 'incoming' | 'none'
+  friendshipStatus: FollowStatusValue
 ) {
-  const applyStatus = (p: PostItem): PostItem =>
-    p.authorId === authorId
-      ? { ...p, author: { ...p.author, friendshipStatus } }
-      : p;
+  const applyStatus = (p: PostItem): PostItem => {
+    let next = p;
+    if (p.authorId === authorId) {
+      next = { ...next, author: { ...next.author, friendshipStatus } };
+    }
+    if (next.sharedPost && next.sharedPost.authorId === authorId) {
+      next = {
+        ...next,
+        sharedPost: {
+          ...next.sharedPost,
+          author: { ...next.sharedPost.author, friendshipStatus },
+        },
+      };
+    }
+    return next;
+  };
 
   queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
     if (!old || !Array.isArray(old.posts)) return old;
@@ -164,6 +185,206 @@ export function patchAuthorFollowInCaches(
     if (!old || !Array.isArray(old.posts)) return old;
     return { ...old, posts: old.posts.map(applyStatus) };
   });
+
+  queryClient.setQueriesData({ queryKey: ['video-recommendations'] }, (old: any) => {
+    if (!old || !Array.isArray(old.pages)) return old;
+    return {
+      ...old,
+      pages: old.pages.map((page: any) =>
+        Array.isArray(page?.videos)
+          ? { ...page, videos: page.videos.map(applyStatus) }
+          : page
+      ),
+    };
+  });
+
+  queryClient.setQueriesData({ queryKey: ['profile'] }, (old: any) => {
+    if (!old || !old.profile || old.profile.id !== authorId) return old;
+    return {
+      ...old,
+      profile: {
+        ...old.profile,
+        friendshipStatus,
+      },
+    };
+  });
+
+  queryClient.setQueriesData({ queryKey: ['profile-follow-status'] }, (old: any) => {
+    if (!old) return old;
+    if (old.profile && old.profile.id === authorId) {
+      return {
+        ...old,
+        friendshipStatus,
+        profile: {
+          ...old.profile,
+          friendshipStatus,
+        },
+      };
+    }
+    return old;
+  });
+
+  queryClient.setQueriesData({ queryKey: ['creator-suggestions'] }, (old: any) => {
+    if (!old || !Array.isArray(old.suggestions)) return old;
+    let changed = false;
+    const suggestions = old.suggestions.map((s: any) => {
+      if (s.id !== authorId) return s;
+      changed = true;
+      return { ...s, friendshipStatus };
+    });
+    return changed ? { ...old, suggestions } : old;
+  });
+}
+
+export function patchUserCountsInCaches(
+  queryClient: QueryClient,
+  counts: UserFollowCountsPatch[],
+  currentUserId?: number | null
+) {
+  if (!Array.isArray(counts) || counts.length === 0) return;
+  const countsById = new Map<number, UserFollowCountsPatch>();
+  for (const item of counts) {
+    if (item && Number.isInteger(item.userId)) {
+      countsById.set(item.userId, item);
+    }
+  }
+  if (countsById.size === 0) return;
+
+  const applyPostAuthorCounts = (p: PostItem): PostItem => {
+    let next = p;
+    const authorCounts = countsById.get(p.authorId);
+    if (authorCounts) {
+      next = {
+        ...next,
+        author: {
+          ...next.author,
+          followerCount: authorCounts.followerCount,
+        },
+      };
+    }
+    if (next.sharedPost) {
+      const sharedCounts = countsById.get(next.sharedPost.authorId);
+      if (sharedCounts) {
+        next = {
+          ...next,
+          sharedPost: {
+            ...next.sharedPost,
+            author: {
+              ...next.sharedPost.author,
+              followerCount: sharedCounts.followerCount,
+            },
+          },
+        };
+      }
+    }
+    return next;
+  };
+
+  queryClient.setQueriesData({ queryKey: ['profile'] }, (old: any) => {
+    if (!old || !old.profile) return old;
+    const c = countsById.get(old.profile.id);
+    if (!c) return old;
+    return {
+      ...old,
+      profile: {
+        ...old.profile,
+        followerCount: c.followerCount,
+        followingCount: c.followingCount,
+        friendsCount: c.friendsCount,
+      },
+    };
+  });
+
+  queryClient.setQueriesData({ queryKey: ['profile-follow-status'] }, (old: any) => {
+    if (!old || !old.profile) return old;
+    const c = countsById.get(old.profile.id);
+    if (!c) return old;
+    return {
+      ...old,
+      profile: {
+        ...old.profile,
+        followerCount: c.followerCount,
+        followingCount: c.followingCount,
+        friendsCount: c.friendsCount,
+      },
+    };
+  });
+
+  queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
+    if (!old || !Array.isArray(old.posts)) return old;
+    let changed = false;
+    const posts = old.posts.map((p: PostItem) => {
+      if (countsById.has(p.authorId) || (p.sharedPost && countsById.has(p.sharedPost.authorId))) {
+        changed = true;
+        return applyPostAuthorCounts(p);
+      }
+      return p;
+    });
+    return changed ? { ...old, posts } : old;
+  });
+
+  queryClient.setQueriesData({ queryKey: ['post'] }, (old: any) => {
+    if (!old || !old.post) return old;
+    const p = old.post as PostItem;
+    if (!countsById.has(p.authorId) && !(p.sharedPost && countsById.has(p.sharedPost.authorId))) {
+      return old;
+    }
+    return { ...old, post: applyPostAuthorCounts(p) };
+  });
+
+  queryClient.setQueriesData({ queryKey: ['user-posts'] }, (old: any) => {
+    if (!old || !Array.isArray(old.posts)) return old;
+    let changed = false;
+    const posts = old.posts.map((p: PostItem) => {
+      if (countsById.has(p.authorId) || (p.sharedPost && countsById.has(p.sharedPost.authorId))) {
+        changed = true;
+        return applyPostAuthorCounts(p);
+      }
+      return p;
+    });
+    return changed ? { ...old, posts } : old;
+  });
+
+  queryClient.setQueriesData({ queryKey: ['video-recommendations'] }, (old: any) => {
+    if (!old || !Array.isArray(old.pages)) return old;
+    let anyChanged = false;
+    const pages = old.pages.map((page: any) => {
+      if (!page || !Array.isArray(page.videos)) return page;
+      let pageChanged = false;
+      const videos = page.videos.map((v: PostItem) => {
+        if (countsById.has(v.authorId) || (v.sharedPost && countsById.has(v.sharedPost.authorId))) {
+          pageChanged = true;
+          anyChanged = true;
+          return applyPostAuthorCounts(v);
+        }
+        return v;
+      });
+      return pageChanged ? { ...page, videos } : page;
+    });
+    return anyChanged ? { ...old, pages } : old;
+  });
+
+  for (const keyPrefix of ['creator-suggestions', 'friend-suggestions']) {
+    queryClient.setQueriesData({ queryKey: [keyPrefix] }, (old: any) => {
+      if (!old || !Array.isArray(old.suggestions)) return old;
+      let changed = false;
+      const suggestions = old.suggestions.map((s: any) => {
+        const c = countsById.get(s.id);
+        if (!c) return s;
+        changed = true;
+        return { ...s, followerCount: c.followerCount };
+      });
+      return changed ? { ...old, suggestions } : old;
+    });
+  }
+
+  if (typeof currentUserId === 'number' && countsById.has(currentUserId)) {
+    const meCounts = countsById.get(currentUserId)!;
+    queryClient.setQueriesData({ queryKey: ['creator-insights'] }, (old: any) => {
+      if (!old || typeof old.followerCount !== 'number') return old;
+      return { ...old, followerCount: meCounts.followerCount };
+    });
+  }
 }
 
 export function upsertCommentInCache(

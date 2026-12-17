@@ -130,7 +130,7 @@ export function AdminDataTable<T extends { id: number | string }>({
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-[#E4E6EB] bg-[#F7F8FA] text-[12px] font-semibold uppercase tracking-wide text-[#65676B] dark:border-[#3E4042] dark:bg-[#1C1D1E] dark:text-[#B0B3B8]">
+              <tr className="border-b border-[#E4E6EB] bg-[#F7F8FA] text-[0.75rem] font-semibold uppercase tracking-wide text-[#65676B] dark:border-[#3E4042] dark:bg-[#1C1D1E] dark:text-[#B0B3B8]">
                 {selectable && (
                   <th className="w-10 px-3 py-3">
                     <input

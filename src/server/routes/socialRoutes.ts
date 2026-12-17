@@ -6,8 +6,6 @@ import {
   commentReactions,
   comments,
   friendships,
-  groupMembers,
-  groups,
   hiddenPosts,
   mediaAssets,
   postDrafts,
@@ -31,7 +29,12 @@ import {
   getFriendIds,
   sanitizeUserPublic,
 } from '../privacy.ts';
-import { createNotification, hydratePosts, isSafeMediaOrHttpUrl } from '../helpers.ts';
+import {
+  createNotification,
+  getUserFollowCountsMap,
+  hydratePosts,
+  isSafeMediaOrHttpUrl,
+} from '../helpers.ts';
 import { broadcastAll, broadcastToAdmins, broadcastToUser, getOnlineUserIds } from '../ws.ts';
 import {
   classifyPostTargetType,
@@ -39,12 +42,38 @@ import {
   recordModerationHits,
 } from '../moderation.ts';
 
+async function broadcastFollowChange(params: {
+  actorId: number;
+  targetUserId: number;
+  actorStatus: 'friends' | 'outgoing' | 'incoming' | 'none';
+  targetStatus: 'friends' | 'outgoing' | 'incoming' | 'none';
+}) {
+  const countsMap = await getUserFollowCountsMap([params.actorId, params.targetUserId]);
+  const actorCounts = countsMap.get(params.actorId);
+  const targetCounts = countsMap.get(params.targetUserId);
+  const counts = [actorCounts, targetCounts].filter(
+    (c): c is NonNullable<typeof c> => Boolean(c)
+  );
+  if (counts.length > 0) {
+    broadcastAll('user:follow_counts', { counts });
+  }
+  broadcastToUser(params.actorId, 'user:follow_status', {
+    targetUserId: params.targetUserId,
+    status: params.actorStatus,
+  });
+  broadcastToUser(params.targetUserId, 'user:follow_status', {
+    targetUserId: params.actorId,
+    status: params.targetStatus,
+  });
+  return { actorCounts, targetCounts, counts };
+}
+
 export function registerSocialRoutes(app: Express) {
   // ---------------- USERS & PROFILES ----------------
   app.get('/api/users/suggestions', optionalAuth, async (req: AuthRequest, res: Response) => {
     const me = req.currentUser || null;
     try {
-      const [friendIds, blockedIds, allRelations, candidates, acceptedRows, pendingFollowerRows] =
+      const [friendIds, blockedIds, allRelations, candidates, acceptedRows] =
         await Promise.all([
           me ? getFriendIds(me.id) : Promise.resolve(new Set<number>()),
           me ? getBlockedUserIds(me.id) : Promise.resolve(new Set<number>()),
@@ -67,40 +96,33 @@ export function registerSocialRoutes(app: Express) {
             })
             .from(friendships)
             .where(eq(friendships.status, 'accepted')),
-          db
-            .select({
-              addresseeId: friendships.addresseeId,
-            })
-            .from(friendships)
-            .where(eq(friendships.status, 'pending')),
         ]);
 
       const relatedIds = new Set<number>(me ? [me.id] : []);
+      const incomingSet = new Set<number>();
       for (const rel of allRelations) {
         if (rel.status === 'accepted' || (me && rel.requesterId === me.id && rel.status === 'pending')) {
           relatedIds.add(rel.requesterId);
           relatedIds.add(rel.addresseeId);
+        } else if (me && rel.addresseeId === me.id && rel.status === 'pending') {
+          incomingSet.add(rel.requesterId);
         }
       }
 
-      const followerCountMap = new Map<number, number>();
       const friendsByUser = new Map<number, Set<number>>();
       for (const rel of acceptedRows) {
-        followerCountMap.set(rel.requesterId, (followerCountMap.get(rel.requesterId) || 0) + 1);
-        followerCountMap.set(rel.addresseeId, (followerCountMap.get(rel.addresseeId) || 0) + 1);
         if (!friendsByUser.has(rel.requesterId)) friendsByUser.set(rel.requesterId, new Set());
         if (!friendsByUser.has(rel.addresseeId)) friendsByUser.set(rel.addresseeId, new Set());
         friendsByUser.get(rel.requesterId)!.add(rel.addresseeId);
         friendsByUser.get(rel.addresseeId)!.add(rel.requesterId);
-      }
-      for (const rel of pendingFollowerRows) {
-        followerCountMap.set(rel.addresseeId, (followerCountMap.get(rel.addresseeId) || 0) + 1);
       }
 
       const onlineSet = getOnlineUserIds();
       const filtered = candidates
         .filter((u) => !relatedIds.has(u.id) && !blockedIds.has(u.id))
         .slice(0, 12);
+
+      const followCountsMap = await getUserFollowCountsMap(filtered.map((u) => u.id));
 
       const mutualIdsToLoad = new Set<number>();
       const mutualIdsByCandidate = new Map<number, number[]>();
@@ -142,7 +164,8 @@ export function registerSocialRoutes(app: Express) {
             .slice(0, 2)
             .map((mid) => mutualUserMap.get(mid))
             .filter((item): item is { id: number; fullName: string; avatarUrl: string } => Boolean(item)),
-          followerCount: followerCountMap.get(u.id) ?? 0,
+          followerCount: followCountsMap.get(u.id)?.followerCount ?? 0,
+          friendshipStatus: incomingSet.has(u.id) ? ('incoming' as const) : ('none' as const),
         };
       });
 
@@ -202,11 +225,17 @@ export function registerSocialRoutes(app: Express) {
       const target = found[0];
       if (!target) return res.status(404).json({ error: 'Profile not found' });
 
-      const [viewerBlocked, viewerFriends, targetFriends] = await Promise.all([
-        viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
-        viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
-        getFriendIds(target.id),
-      ]);
+      const [viewerBlocked, viewerFriends, targetFriends, followCountsMap, pendingFollowerRelRows] =
+        await Promise.all([
+          viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+          viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+          getFriendIds(target.id),
+          getUserFollowCountsMap([target.id]),
+          db
+            .select({ requesterId: friendships.requesterId })
+            .from(friendships)
+            .where(and(eq(friendships.addresseeId, target.id), eq(friendships.status, 'pending'))),
+        ]);
 
       if (viewerBlocked.has(target.id)) {
         return res.status(404).json({ error: 'Profile not accessible' });
@@ -253,19 +282,32 @@ export function registerSocialRoutes(app: Express) {
       );
 
       let friendsList: ReturnType<typeof sanitizeUserPublic>[] = [];
-      if (canSeeFriends && targetFriends.size > 0) {
-        const friendRows = await db
-          .select()
-          .from(users)
-          .where(and(inArray(users.id, Array.from(targetFriends)), eq(users.status, 'active')));
-        friendsList = friendRows.map((f) => sanitizeUserPublic(f, onlineSet));
+      let followersList: ReturnType<typeof sanitizeUserPublic>[] = [];
+      if (canSeeFriends) {
+        const friendIdList = Array.from(targetFriends);
+        const pendingFollowerIds = pendingFollowerRelRows.map((r) => r.requesterId);
+        const allFollowerIds = Array.from(new Set([...friendIdList, ...pendingFollowerIds]));
+        if (allFollowerIds.length > 0) {
+          const userRows = await db
+            .select()
+            .from(users)
+            .where(and(inArray(users.id, allFollowerIds), eq(users.status, 'active')));
+          const userMap = new Map(userRows.map((u) => [u.id, sanitizeUserPublic(u, onlineSet)]));
+          friendsList = friendIdList
+            .map((id) => userMap.get(id))
+            .filter((u): u is ReturnType<typeof sanitizeUserPublic> => Boolean(u));
+          followersList = allFollowerIds
+            .map((id) => userMap.get(id))
+            .filter((u): u is ReturnType<typeof sanitizeUserPublic> => Boolean(u));
+        }
       }
 
-      const pendingFollowersRows = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(friendships)
-        .where(and(eq(friendships.addresseeId, target.id), eq(friendships.status, 'pending')));
-      const followerCount = targetFriends.size + (pendingFollowersRows[0]?.count || 0);
+      const counts = followCountsMap.get(target.id) ?? {
+        userId: target.id,
+        followerCount: 0,
+        followingCount: 0,
+        friendsCount: targetFriends.size,
+      };
 
       let adminProfileLabel: string | undefined;
       if (target.role === 'super_admin') {
@@ -286,8 +328,9 @@ export function registerSocialRoutes(app: Express) {
           education: target.education,
           website: target.website,
           joinedAt: target.createdAt.toISOString(),
-          friendsCount: targetFriends.size,
-          followerCount,
+          friendsCount: counts.friendsCount,
+          followerCount: counts.followerCount,
+          followingCount: counts.followingCount,
           mutualCount,
           friendshipStatus,
           canViewFriends: canSeeFriends,
@@ -295,6 +338,7 @@ export function registerSocialRoutes(app: Express) {
             target.privacyFriendRequests === 'everyone' || mutualCount > 0,
         },
         friends: friendsList,
+        followers: followersList,
       });
     } catch (err) {
       console.error('Load profile failed:', err);
@@ -408,7 +452,30 @@ export function registerSocialRoutes(app: Express) {
               .update(friendships)
               .set({ status: 'accepted', updatedAt: new Date() })
               .where(eq(friendships.id, rel.id));
-            return res.json({ status: 'friends' });
+
+            await createNotification({
+              recipientId: targetUserId,
+              actorId: me.id,
+              type: 'friend_accepted',
+              entityType: 'user',
+              entityId: me.id,
+              message: `${me.firstName || me.username} accepted your friend request`,
+              dedupeKey: `friend_acc_${me.id}_${targetUserId}`,
+            });
+
+            const { targetCounts, counts } = await broadcastFollowChange({
+              actorId: me.id,
+              targetUserId,
+              actorStatus: 'friends',
+              targetStatus: 'friends',
+            });
+
+            return res.json({
+              status: 'friends',
+              followerCount: targetCounts?.followerCount,
+              followingCount: targetCounts?.followingCount,
+              counts,
+            });
           }
           return res.status(409).json({ error: 'Friend request already sent' });
         }
@@ -439,7 +506,19 @@ export function registerSocialRoutes(app: Express) {
         dedupeKey: `friend_req_${me.id}_${targetUserId}`,
       });
 
-      return res.status(201).json({ status: 'outgoing' });
+      const { targetCounts, counts } = await broadcastFollowChange({
+        actorId: me.id,
+        targetUserId,
+        actorStatus: 'outgoing',
+        targetStatus: 'incoming',
+      });
+
+      return res.status(201).json({
+        status: 'outgoing',
+        followerCount: targetCounts?.followerCount,
+        followingCount: targetCounts?.followingCount,
+        counts,
+      });
     } catch {
       return res.status(500).json({ error: 'Failed to send friend request' });
     }
@@ -489,7 +568,20 @@ export function registerSocialRoutes(app: Express) {
         });
       }
 
-      return res.json({ status: nextStatus === 'accepted' ? 'friends' : 'none' });
+      const resolvedStatus = nextStatus === 'accepted' ? 'friends' : 'none';
+      const { targetCounts, counts } = await broadcastFollowChange({
+        actorId: me.id,
+        targetUserId: parsed.data.requesterId,
+        actorStatus: resolvedStatus,
+        targetStatus: resolvedStatus,
+      });
+
+      return res.json({
+        status: resolvedStatus,
+        followerCount: targetCounts?.followerCount,
+        followingCount: targetCounts?.followingCount,
+        counts,
+      });
     } catch {
       return res.status(500).json({ error: 'Failed to respond to friend request' });
     }
@@ -509,7 +601,18 @@ export function registerSocialRoutes(app: Express) {
             and(eq(friendships.requesterId, otherId), eq(friendships.addresseeId, me.id))
           )
         );
-      return res.json({ status: 'none' });
+      const { targetCounts, counts } = await broadcastFollowChange({
+        actorId: me.id,
+        targetUserId: otherId,
+        actorStatus: 'none',
+        targetStatus: 'none',
+      });
+      return res.json({
+        status: 'none',
+        followerCount: targetCounts?.followerCount,
+        followingCount: targetCounts?.followingCount,
+        counts,
+      });
     } catch {
       return res.status(500).json({ error: 'Failed to remove friendship' });
     }
@@ -550,6 +653,12 @@ export function registerSocialRoutes(app: Express) {
             and(eq(friendships.requesterId, targetId), eq(friendships.addresseeId, me.id))
           )
         );
+      await broadcastFollowChange({
+        actorId: me.id,
+        targetUserId: targetId,
+        actorStatus: 'none',
+        targetStatus: 'none',
+      });
       return res.json({ success: true });
     } catch {
       return res.status(500).json({ error: 'Failed to block user' });
@@ -579,7 +688,7 @@ export function registerSocialRoutes(app: Express) {
     const offset = Math.max(Number(req.query.offset) || 0, 0);
 
     try {
-      const [friendIds, followingIds, blockedIds, hiddenRows, savedRows, myGroupRows, allGroupRows] =
+      const [friendIds, followingIds, blockedIds, hiddenRows, savedRows] =
         await Promise.all([
           viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
           viewer && filter === 'following'
@@ -592,19 +701,10 @@ export function registerSocialRoutes(app: Express) {
           viewer
             ? db.select().from(savedPosts).where(eq(savedPosts.userId, viewer.id))
             : Promise.resolve([]),
-          viewer
-            ? db
-                .select()
-                .from(groupMembers)
-                .where(and(eq(groupMembers.userId, viewer.id), eq(groupMembers.status, 'active')))
-            : Promise.resolve([]),
-          db.select({ id: groups.id, privacy: groups.privacy }).from(groups),
         ]);
 
       const hiddenSet = new Set(hiddenRows.map((h) => h.postId));
       const savedSet = new Set(savedRows.map((s) => s.postId));
-      const memberGroupSet = new Set(myGroupRows.map((g) => g.groupId));
-      const groupPrivacyMap = new Map(allGroupRows.map((g) => [g.id, g.privacy]));
 
       const baseConditions = [
         eq(posts.isDeleted, false),
@@ -634,8 +734,6 @@ export function registerSocialRoutes(app: Express) {
         if (hiddenSet.has(p.id)) return false;
         const author = authorMap.get(p.authorId);
         if (!author || author.status !== 'active') return false;
-        const groupPrivacy = p.groupId ? groupPrivacyMap.get(p.groupId) : undefined;
-        const isMember = p.groupId ? memberGroupSet.has(p.groupId) : false;
         return canViewPost({
           viewerId: viewer?.id ?? null,
           authorId: p.authorId,
@@ -643,8 +741,6 @@ export function registerSocialRoutes(app: Express) {
           authorPrivacyPosts: author.privacyPosts,
           friendIds,
           blockedIds,
-          isGroupMember: isMember,
-          groupPrivacy,
         });
       });
 
@@ -850,7 +946,7 @@ export function registerSocialRoutes(app: Express) {
         return res.status(404).json({ error: 'Post not found' });
       }
 
-      const [authorRows, friendIds, blockedIds, groupRows, myMembership] = await Promise.all([
+      const [authorRows, friendIds, blockedIds] = await Promise.all([
         db
           .select()
           .from(users)
@@ -858,22 +954,6 @@ export function registerSocialRoutes(app: Express) {
           .limit(1),
         viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
         viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
-        targetPost.groupId
-          ? db.select({ privacy: groups.privacy }).from(groups).where(eq(groups.id, targetPost.groupId)).limit(1)
-          : Promise.resolve([]),
-        viewer && targetPost.groupId
-          ? db
-              .select()
-              .from(groupMembers)
-              .where(
-                and(
-                  eq(groupMembers.groupId, targetPost.groupId),
-                  eq(groupMembers.userId, viewer.id),
-                  eq(groupMembers.status, 'active')
-                )
-              )
-              .limit(1)
-          : Promise.resolve([]),
       ]);
 
       const author = authorRows[0];
@@ -888,8 +968,6 @@ export function registerSocialRoutes(app: Express) {
         authorPrivacyPosts: author.privacyPosts,
         friendIds,
         blockedIds,
-        isGroupMember: myMembership.length > 0,
-        groupPrivacy: groupRows[0]?.privacy,
       });
 
       if (!allowed) {
@@ -912,8 +990,6 @@ export function registerSocialRoutes(app: Express) {
     location: z.string().max(120).optional().default(''),
     linkUrl: z.string().max(500).optional().default(''),
     linkTitle: z.string().max(200).optional().default(''),
-    groupId: z.number().int().positive().nullable().optional(),
-    pageId: z.number().int().positive().nullable().optional(),
     eventId: z.number().int().positive().nullable().optional(),
     sharedPostId: z.number().int().positive().nullable().optional(),
     media: z
@@ -979,23 +1055,6 @@ export function registerSocialRoutes(app: Express) {
     }
 
     try {
-      if (data.groupId) {
-        const membership = await db
-          .select()
-          .from(groupMembers)
-          .where(
-            and(
-              eq(groupMembers.groupId, data.groupId),
-              eq(groupMembers.userId, me.id),
-              eq(groupMembers.status, 'active')
-            )
-          )
-          .limit(1);
-        if (membership.length === 0) {
-          return res.status(403).json({ error: 'Join this group before posting inside it' });
-        }
-      }
-
       let postType = 'text';
       if (data.sharedPostId) postType = 'shared';
       else if (data.media.some((m) => m.mediaType === 'video')) postType = 'video';
@@ -1030,8 +1089,6 @@ export function registerSocialRoutes(app: Express) {
         .insert(posts)
         .values({
           authorId: me.id,
-          groupId: data.groupId ?? null,
-          pageId: data.pageId ?? null,
           eventId: data.eventId ?? null,
           sharedPostId: data.sharedPostId ?? null,
           postType,
@@ -1210,26 +1267,10 @@ export function registerSocialRoutes(app: Express) {
       if (!targetPost) return res.status(404).json({ error: 'Post not found' });
 
       if (targetPost.audience !== 'public') {
-        const [authorRows, friendIds, blockedIds, groupRows, membershipRows] = await Promise.all([
+        const [authorRows, friendIds, blockedIds] = await Promise.all([
           db.select().from(users).where(eq(users.id, targetPost.authorId)).limit(1),
           viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
           viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
-          targetPost.groupId
-            ? db.select({ privacy: groups.privacy }).from(groups).where(eq(groups.id, targetPost.groupId)).limit(1)
-            : Promise.resolve([]),
-          viewer && targetPost.groupId
-            ? db
-                .select()
-                .from(groupMembers)
-                .where(
-                  and(
-                    eq(groupMembers.groupId, targetPost.groupId),
-                    eq(groupMembers.userId, viewer.id),
-                    eq(groupMembers.status, 'active')
-                  )
-                )
-                .limit(1)
-            : Promise.resolve([]),
         ]);
         const allowed = canViewPost({
           viewerId: viewer?.id ?? null,
@@ -1238,8 +1279,6 @@ export function registerSocialRoutes(app: Express) {
           authorPrivacyPosts: authorRows[0]?.privacyPosts || 'friends',
           friendIds,
           blockedIds,
-          isGroupMember: membershipRows.length > 0,
-          groupPrivacy: groupRows[0]?.privacy,
         });
         if (!allowed) return res.status(403).json({ error: 'Not authorized to view this post' });
       }

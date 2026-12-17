@@ -76,7 +76,7 @@ function calcDeltaPct(current: number, previous: number): number {
 function DeltaReadout({ pct, label }: { pct: number; label: string }) {
   if (pct > 0) {
     return (
-      <span className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-[#16A34A] dark:text-[#4ADE80]">
+      <span className="inline-flex items-center gap-0.5 text-[0.75rem] font-semibold text-[#16A34A] dark:text-[#4ADE80]">
         <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="font-mono-tabular">+{pct}%</span>
         <span className="font-normal text-[var(--fb-ink-muted)]">{label}</span>
@@ -85,7 +85,7 @@ function DeltaReadout({ pct, label }: { pct: number; label: string }) {
   }
   if (pct < 0) {
     return (
-      <span className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-[#DC2626] dark:text-[#F87171]">
+      <span className="inline-flex items-center gap-0.5 text-[0.75rem] font-semibold text-[#DC2626] dark:text-[#F87171]">
         <ArrowDownRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="font-mono-tabular">{pct}%</span>
         <span className="font-normal text-[var(--fb-ink-muted)]">{label}</span>
@@ -93,7 +93,7 @@ function DeltaReadout({ pct, label }: { pct: number; label: string }) {
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 text-[12px] text-[var(--fb-ink-muted)]">
+    <span className="inline-flex items-center gap-1 text-[0.75rem] text-[var(--fb-ink-muted)]">
       <Minus className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>No change {label}</span>
     </span>
@@ -134,15 +134,15 @@ function ActivityTrendChart({ series, days }: { series: InsightsSeriesPoint[]; d
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[16px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
+          <h2 className="text-[1rem] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
             Engagement activity
           </h2>
-          <p className="mt-0.5 text-[13px] text-[var(--fb-ink-muted)]">
+          <p className="mt-0.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
             Daily reactions, replies, and story views over the last {days} days
           </p>
         </div>
         {activePoint && (
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] px-3 py-1.5 text-[12px]">
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] px-3 py-1.5 text-[0.75rem]">
             <span className="font-semibold text-[var(--fb-ink)]">
               {formatShortDate(activePoint.date)}
             </span>
@@ -162,10 +162,10 @@ function ActivityTrendChart({ series, days }: { series: InsightsSeriesPoint[]; d
       {totalActivity === 0 ? (
         <div className="mt-4 flex flex-col items-center justify-center rounded-lg border border-dashed border-[var(--fb-border)] py-10 text-center">
           <BarChart3 className="h-7 w-7 text-[var(--fb-ink-muted)]" />
-          <p className="mt-2 text-[14px] font-semibold text-[var(--fb-ink)]">
+          <p className="mt-2 text-[0.875rem] font-semibold text-[var(--fb-ink)]">
             No daily interactions logged in this window
           </p>
-          <p className="mt-0.5 text-[12.5px] text-[var(--fb-ink-muted)]">
+          <p className="mt-0.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
             Publish a post, reel, or story to start building engagement momentum.
           </p>
         </div>
@@ -204,7 +204,7 @@ function ActivityTrendChart({ series, days }: { series: InsightsSeriesPoint[]; d
               );
             })}
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] font-mono-tabular text-[var(--fb-ink-muted)]">
+          <div className="mt-2 flex items-center justify-between text-[0.75rem] font-mono-tabular text-[var(--fb-ink-muted)]">
             <span>{series[0] ? formatShortDate(series[0].date) : ''}</span>
             <span>
               {series.length > 2
@@ -242,16 +242,16 @@ export function CreatorDashboardView() {
       <div className="mx-auto max-w-[760px] px-3 py-8">
         <div className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-8 text-center">
           <BarChart3 className="mx-auto h-9 w-9 text-[var(--fb-blue)]" />
-          <h1 className="mt-3 text-[20px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
+          <h1 className="mt-3 text-[1.25rem] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
             Creator analytics
           </h1>
-          <p className="mt-1 text-[14px] text-[var(--fb-ink-muted)]">
+          <p className="mt-1 text-[0.875rem] text-[var(--fb-ink-muted)]">
             Sign in to view views, reach, and top-performing posts from your account.
           </p>
           <button
             type="button"
             onClick={() => openAuthModal('Sign in to view your content analytics')}
-            className="mt-4 rounded-lg bg-[var(--fb-blue)] px-5 py-2.5 text-[14px] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
+            className="mt-4 rounded-lg bg-[var(--fb-blue)] px-5 py-2.5 text-[0.875rem] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
           >
             Sign in
           </button>
@@ -281,10 +281,10 @@ export function CreatorDashboardView() {
           </button>
           <Avatar src={user.avatarUrl} name={user.fullName} size="md" />
           <div className="min-w-0">
-            <h1 className="truncate text-[19px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
+            <h1 className="truncate text-[1.1875rem] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
               Creator analytics
             </h1>
-            <p className="truncate text-[13px] text-[var(--fb-ink-muted)]">
+            <p className="truncate text-[0.8125rem] text-[var(--fb-ink-muted)]">
               @{user.username} · Content performance &amp; audience reach
             </p>
           </div>
@@ -303,7 +303,7 @@ export function CreatorDashboardView() {
                   key={windowDays}
                   type="button"
                   onClick={() => setDays(windowDays)}
-                  className={`whitespace-nowrap rounded-md px-3 py-1.5 text-[12.5px] font-semibold font-mono-tabular transition-colors ${
+                  className={`whitespace-nowrap rounded-md px-3 py-1.5 text-[0.8125rem] font-semibold font-mono-tabular transition-colors ${
                     active
                       ? 'bg-[var(--fb-surface)] text-[var(--fb-blue)] shadow-xs'
                       : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
@@ -318,7 +318,7 @@ export function CreatorDashboardView() {
           <button
             type="button"
             onClick={() => openCreate({ mode: 'post' })}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--fb-blue)] px-3.5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[var(--fb-blue-hover)] active:scale-[0.98]"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--fb-blue)] px-3.5 py-2 text-[0.8125rem] font-semibold text-white transition-colors hover:bg-[var(--fb-blue-hover)] active:scale-[0.98]"
           >
             <PenLine className="h-4 w-4" />
             <span>Create post</span>
@@ -341,16 +341,16 @@ export function CreatorDashboardView() {
         </div>
       ) : insightsQuery.isError || !d ? (
         <div className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-8 text-center">
-          <p className="text-[15px] font-semibold text-[var(--fb-ink)]">
+          <p className="text-[0.9375rem] font-semibold text-[var(--fb-ink)]">
             Unable to load your analytics right now
           </p>
-          <p className="mt-1 text-[13px] text-[var(--fb-ink-muted)]">
+          <p className="mt-1 text-[0.8125rem] text-[var(--fb-ink-muted)]">
             Please check your connection and try again.
           </p>
           <button
             type="button"
             onClick={() => insightsQuery.refetch()}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[0.875rem] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
           >
             <RefreshCw className="h-4 w-4" />
             <span>Retry</span>
@@ -365,10 +365,10 @@ export function CreatorDashboardView() {
           >
             <div className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3.5">
               <div className="flex items-center justify-between text-[var(--fb-ink-muted)]">
-                <span className="text-[12.5px] font-semibold">Content views</span>
+                <span className="text-[0.8125rem] font-semibold">Content views</span>
                 <Eye className="h-4 w-4 text-[var(--fb-blue)]" />
               </div>
-              <p className="mt-1.5 text-[24px] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
+              <p className="mt-1.5 text-[1.5rem] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
                 {formatCompactCount(d.currentViews)}
               </p>
               <div className="mt-1">
@@ -378,10 +378,10 @@ export function CreatorDashboardView() {
 
             <div className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3.5">
               <div className="flex items-center justify-between text-[var(--fb-ink-muted)]">
-                <span className="text-[12.5px] font-semibold">Engagement</span>
+                <span className="text-[0.8125rem] font-semibold">Engagement</span>
                 <Sparkles className="h-4 w-4 text-[#8B5CF6]" />
               </div>
-              <p className="mt-1.5 text-[24px] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
+              <p className="mt-1.5 text-[1.5rem] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
                 {formatCompactCount(d.currentEngagement)}
               </p>
               <div className="mt-1">
@@ -391,10 +391,10 @@ export function CreatorDashboardView() {
 
             <div className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3.5">
               <div className="flex items-center justify-between text-[var(--fb-ink-muted)]">
-                <span className="text-[12.5px] font-semibold">Reactions</span>
+                <span className="text-[0.8125rem] font-semibold">Reactions</span>
                 <Heart className="h-4 w-4 text-[#F33E58]" />
               </div>
-              <p className="mt-1.5 text-[24px] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
+              <p className="mt-1.5 text-[1.5rem] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
                 {formatCompactCount(d.currentReactions)}
               </p>
               <div className="mt-1">
@@ -404,10 +404,10 @@ export function CreatorDashboardView() {
 
             <div className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3.5">
               <div className="flex items-center justify-between text-[var(--fb-ink-muted)]">
-                <span className="text-[12.5px] font-semibold">Comments</span>
+                <span className="text-[0.8125rem] font-semibold">Comments</span>
                 <MessageCircle className="h-4 w-4 text-[#10B981]" />
               </div>
-              <p className="mt-1.5 text-[24px] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
+              <p className="mt-1.5 text-[1.5rem] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
                 {formatCompactCount(d.currentComments)}
               </p>
               <div className="mt-1">
@@ -417,13 +417,13 @@ export function CreatorDashboardView() {
 
             <div className="col-span-2 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3.5 sm:col-span-1">
               <div className="flex items-center justify-between text-[var(--fb-ink-muted)]">
-                <span className="text-[12.5px] font-semibold">Followers &amp; stories</span>
+                <span className="text-[0.8125rem] font-semibold">Followers &amp; stories</span>
                 <Users className="h-4 w-4 text-[#F59E0B]" />
               </div>
-              <p className="mt-1.5 text-[24px] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
+              <p className="mt-1.5 text-[1.5rem] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
                 {formatCompactCount(d.followerCount)}
               </p>
-              <div className="mt-1 flex items-center justify-between gap-2 text-[12px] text-[var(--fb-ink-muted)]">
+              <div className="mt-1 flex items-center justify-between gap-2 text-[0.75rem] text-[var(--fb-ink-muted)]">
                 <span>
                   <strong className="font-mono-tabular text-[var(--fb-ink)]">
                     {formatCompactCount(d.currentStoryViews)}
@@ -445,15 +445,15 @@ export function CreatorDashboardView() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--fb-border)] px-4 py-3.5">
               <div>
-                <h2 className="text-[16px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
+                <h2 className="text-[1rem] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
                   Top performing posts
                 </h2>
-                <p className="text-[12.5px] text-[var(--fb-ink-muted)]">
+                <p className="text-[0.8125rem] text-[var(--fb-ink-muted)]">
                   <span className="font-mono-tabular">{d.totalPostsAllTime}</span> total published ·{' '}
                   <span className="font-mono-tabular">{d.currentPosts}</span> in the last {d.days} days
                 </p>
               </div>
-              <span className="text-[12px] font-medium text-[var(--fb-ink-muted)]">
+              <span className="text-[0.75rem] font-medium text-[var(--fb-ink-muted)]">
                 Tap any post to inspect
               </span>
             </div>
@@ -461,16 +461,16 @@ export function CreatorDashboardView() {
             {d.recentPosts.length === 0 ? (
               <div className="px-4 py-12 text-center">
                 <ImageIcon className="mx-auto h-8 w-8 text-[var(--fb-ink-muted)]" />
-                <p className="mt-2.5 text-[15px] font-semibold text-[var(--fb-ink)]">
+                <p className="mt-2.5 text-[0.9375rem] font-semibold text-[var(--fb-ink)]">
                   You haven&apos;t published any posts yet
                 </p>
-                <p className="mt-1 text-[13px] text-[var(--fb-ink-muted)]">
+                <p className="mt-1 text-[0.8125rem] text-[var(--fb-ink-muted)]">
                   Share a photo, video, reel, or update to track views and audience engagement.
                 </p>
                 <button
                   type="button"
                   onClick={() => openCreate({ mode: 'post' })}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[13.5px] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--fb-blue)] px-4 py-2 text-[0.875rem] font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
                 >
                   <PenLine className="h-4 w-4" />
                   <span>Create your first post</span>
@@ -488,7 +488,7 @@ export function CreatorDashboardView() {
                       onClick={() => openPostInspector(post.id)}
                       className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--fb-surface-alt)]"
                     >
-                      <span className="w-5 shrink-0 text-center text-[12.5px] font-bold text-[var(--fb-ink-muted)] font-mono-tabular">
+                      <span className="w-5 shrink-0 text-center text-[0.8125rem] font-bold text-[var(--fb-ink-muted)] font-mono-tabular">
                         {index + 1}
                       </span>
 
@@ -513,17 +513,17 @@ export function CreatorDashboardView() {
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[14px] font-semibold text-[var(--fb-ink)]">
+                        <p className="truncate text-[0.875rem] font-semibold text-[var(--fb-ink)]">
                           {post.content?.trim() || `${post.postType} post`}
                         </p>
-                        <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[var(--fb-ink-muted)]">
+                        <p className="mt-0.5 flex items-center gap-1.5 text-[0.75rem] text-[var(--fb-ink-muted)]">
                           <span className="capitalize">{post.postType || 'post'}</span>
                           <span>·</span>
                           <span>{formatRelativeTime(post.createdAt)}</span>
                         </p>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-3.5 text-[12.5px] text-[var(--fb-ink-muted)] font-mono-tabular sm:gap-5">
+                      <div className="flex shrink-0 items-center gap-3.5 text-[0.8125rem] text-[var(--fb-ink-muted)] font-mono-tabular sm:gap-5">
                         <span className="inline-flex items-center gap-1" title="Views">
                           <Eye className="h-3.5 w-3.5" />
                           <span className="font-semibold text-[var(--fb-ink)]">

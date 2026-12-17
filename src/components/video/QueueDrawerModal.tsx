@@ -35,8 +35,8 @@ export function QueueDrawerModal({
         <div className="flex items-center justify-between border-b border-[#E5E5E5] px-4 py-3 dark:border-[#2F3336]">
           <div className="flex items-center gap-2">
             <ListVideo className="h-4 w-4 text-[#0866FF]" />
-            <h3 className="text-[15.5px] font-bold">Up next queue</h3>
-            <span className="font-mono-tabular text-[12px] text-[#606060] dark:text-[#AAAAAA]">
+            <h3 className="text-[1rem] font-bold">Up next queue</h3>
+            <span className="font-mono-tabular text-[0.75rem] text-[#606060] dark:text-[#AAAAAA]">
               ({videoQueue.length})
             </span>
           </div>
@@ -45,7 +45,7 @@ export function QueueDrawerModal({
               <button
                 type="button"
                 onClick={clearQueue}
-                className="rounded-lg px-2 py-1 text-[12px] font-semibold text-[#E41E3F] hover:bg-[#FFF0F2] dark:hover:bg-red-950/30"
+                className="rounded-lg px-2 py-1 text-[0.75rem] font-semibold text-[#E41E3F] hover:bg-[#FFF0F2] dark:hover:bg-red-950/30"
               >
                 Clear
               </button>
@@ -63,7 +63,7 @@ export function QueueDrawerModal({
 
         <div className="flex-1 space-y-1.5 overflow-y-auto p-3 no-scrollbar">
           {videoQueue.length === 0 ? (
-            <p className="py-10 text-center text-[13px] text-[#606060] dark:text-[#AAAAAA]">
+            <p className="py-10 text-center text-[0.8125rem] text-[#606060] dark:text-[#AAAAAA]">
               Your playback queue is empty. Tap + Queue on any recommended video.
             </p>
           ) : (
@@ -109,10 +109,10 @@ export function QueueDrawerModal({
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-[13px] font-bold leading-snug">
+                      <p className="line-clamp-2 text-[0.8125rem] font-bold leading-snug">
                         {item.title}
                       </p>
-                      <p className="mt-0.5 truncate text-[11.5px] text-[#606060] dark:text-[#AAAAAA]">
+                      <p className="mt-0.5 truncate text-[0.75rem] text-[#606060] dark:text-[#AAAAAA]">
                         {item.authorName}
                       </p>
                     </div>

@@ -90,7 +90,7 @@ export function SaveToPlaylistModal({
         className="flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white text-[#0F0F0F] shadow-2xl dark:bg-[#1C1D1E] dark:text-[#F1F1F1] sm:rounded-2xl"
       >
         <div className="flex items-center justify-between border-b border-[#E5E5E5] px-4 py-3 dark:border-[#2F3336]">
-          <h3 className="text-[16px] font-bold">Save video to...</h3>
+          <h3 className="text-[1rem] font-bold">Save video to...</h3>
           <button
             type="button"
             onClick={onClose}
@@ -120,8 +120,8 @@ export function SaveToPlaylistModal({
               </span>
               <Bookmark className="h-4 w-4 text-[#0866FF]" />
               <div>
-                <p className="text-[14px] font-semibold">Saved videos</p>
-                <p className="text-[11.5px] text-[#606060] dark:text-[#AAAAAA]">
+                <p className="text-[0.875rem] font-semibold">Saved videos</p>
+                <p className="text-[0.75rem] text-[#606060] dark:text-[#AAAAAA]">
                   Quick personal collection
                 </p>
               </div>
@@ -155,8 +155,8 @@ export function SaveToPlaylistModal({
                       {checked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-[14px] font-semibold">{pl.name}</p>
-                      <p className="text-[11.5px] text-[#606060] dark:text-[#AAAAAA]">
+                      <p className="truncate text-[0.875rem] font-semibold">{pl.name}</p>
+                      <p className="text-[0.75rem] text-[#606060] dark:text-[#AAAAAA]">
                         {pl.itemCount} {pl.itemCount === 1 ? 'video' : 'videos'}
                       </p>
                     </div>
@@ -178,7 +178,7 @@ export function SaveToPlaylistModal({
             <button
               type="button"
               onClick={() => setCreating(true)}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#F2F2F2] py-2.5 text-[13.5px] font-bold text-[#0F0F0F] transition-colors hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1] dark:hover:bg-[#3A3B3C]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#F2F2F2] py-2.5 text-[0.875rem] font-bold text-[#0F0F0F] transition-colors hover:bg-[#E5E5E5] dark:bg-[#272727] dark:text-[#F1F1F1] dark:hover:bg-[#3A3B3C]"
             >
               <FolderPlus className="h-4 w-4 text-[#0866FF]" />
               <span>New playlist</span>
@@ -193,7 +193,7 @@ export function SaveToPlaylistModal({
               className="space-y-2.5"
             >
               {errorMsg && (
-                <p className="text-[12px] font-medium text-[#E41E3F]">{errorMsg}</p>
+                <p className="text-[0.75rem] font-medium text-[#E41E3F]">{errorMsg}</p>
               )}
               <input
                 type="text"
@@ -202,13 +202,13 @@ export function SaveToPlaylistModal({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Playlist name..."
-                className="w-full rounded-xl border border-[#CED0D4] bg-white px-3 py-2 text-[14px] text-[#050505] focus:border-[#0866FF] focus:outline-none dark:border-[#3E4042] dark:bg-[#242526] dark:text-[#E4E6EB]"
+                className="w-full rounded-xl border border-[#CED0D4] bg-white px-3 py-2 text-[0.875rem] text-[#050505] focus:border-[#0866FF] focus:outline-none dark:border-[#3E4042] dark:bg-[#242526] dark:text-[#E4E6EB]"
               />
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => setIsPrivate((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#F2F2F2] px-2.5 py-1.5 text-[12px] font-semibold dark:bg-[#2F3336]"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#F2F2F2] px-2.5 py-1.5 text-[0.75rem] font-semibold dark:bg-[#2F3336]"
                 >
                   {isPrivate ? <Lock className="h-3.5 w-3.5" /> : <Globe className="h-3.5 w-3.5" />}
                   <span>{isPrivate ? 'Private' : 'Public'}</span>
@@ -220,14 +220,14 @@ export function SaveToPlaylistModal({
                       setCreating(false);
                       setErrorMsg(null);
                     }}
-                    className="rounded-lg px-3 py-1.5 text-[12.5px] font-semibold text-[#606060] hover:bg-[#F2F2F2] dark:text-[#AAAAAA] dark:hover:bg-[#2F3336]"
+                    className="rounded-lg px-3 py-1.5 text-[0.8125rem] font-semibold text-[#606060] hover:bg-[#F2F2F2] dark:text-[#AAAAAA] dark:hover:bg-[#2F3336]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={!name.trim() || createPlaylistMutation.isPending}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#0866FF] px-3.5 py-1.5 text-[12.5px] font-bold text-white hover:bg-[#075CE6] disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#0866FF] px-3.5 py-1.5 text-[0.8125rem] font-bold text-white hover:bg-[#075CE6] disabled:opacity-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>{createPlaylistMutation.isPending ? 'Creating...' : 'Create'}</span>

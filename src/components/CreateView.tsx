@@ -192,7 +192,7 @@ export function CreateView() {
   const pushToast = useAppStore((s) => s.pushToast);
   const queryClient = useQueryClient();
 
-  const isScopedSpace = Boolean(ctx.groupId || ctx.pageId || ctx.eventId);
+  const isScopedSpace = Boolean(ctx.eventId);
 
   const [mode, setMode] = useState<CreateMode>(isScopedSpace ? 'post' : ctx.mode || 'post');
   const [title, setTitle] = useState('');
@@ -849,8 +849,6 @@ export function CreateView() {
           location: location.trim(),
           linkUrl: linkUrl.trim(),
           linkTitle: linkTitle.trim(),
-          groupId: ctx.groupId ?? null,
-          pageId: ctx.pageId ?? null,
           eventId: ctx.eventId ?? null,
           media: readyMedia.map((m) => ({
             mediaId: m.mediaId,
@@ -879,8 +877,6 @@ export function CreateView() {
       }
       queryClient.invalidateQueries({ queryKey: ['feed'] });
       queryClient.invalidateQueries({ queryKey: ['trending-hashtags'] });
-      if (ctx.groupId) queryClient.invalidateQueries({ queryKey: ['group', ctx.groupId] });
-      if (ctx.pageId) queryClient.invalidateQueries({ queryKey: ['page', ctx.pageId] });
       if (ctx.eventId) queryClient.invalidateQueries({ queryKey: ['event', ctx.eventId] });
       if (user) queryClient.invalidateQueries({ queryKey: ['user-posts', user.id] });
 
@@ -1067,11 +1063,11 @@ export function CreateView() {
               <ArrowLeft className="h-5 w-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="truncate text-[17px] font-bold tracking-[-0.015em] whitespace-nowrap">
+              <h1 className="truncate text-[1.0625rem] font-bold tracking-[-0.015em] whitespace-nowrap">
                 {pageTitle}
               </h1>
               {ctx.contextLabel && (
-                <p className="truncate text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                   In {ctx.contextLabel}
                 </p>
               )}
@@ -1085,7 +1081,7 @@ export function CreateView() {
                   type="button"
                   onClick={() => setPreviewMode((v) => !v)}
                   aria-pressed={previewMode}
-                  className={`inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold whitespace-nowrap transition-colors ${
+                  className={`inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors ${
                     previewMode
                       ? 'bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]'
                       : 'text-[#65676B] hover:bg-black/[0.05] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-white/[0.08] dark:hover:text-[#E4E6EB]'
@@ -1098,7 +1094,7 @@ export function CreateView() {
                   type="button"
                   onClick={saveDraftToStorage}
                   disabled={hasUploading}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-[#65676B] whitespace-nowrap transition-colors hover:bg-black/[0.05] hover:text-[#050505] disabled:opacity-45 dark:text-[#B0B3B8] dark:hover:bg-white/[0.08] dark:hover:text-[#E4E6EB]"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.8125rem] font-semibold text-[#65676B] whitespace-nowrap transition-colors hover:bg-black/[0.05] hover:text-[#050505] disabled:opacity-45 dark:text-[#B0B3B8] dark:hover:bg-white/[0.08] dark:hover:text-[#E4E6EB]"
                 >
                   {draftSavedNotice ? (
                     <>
@@ -1119,7 +1115,7 @@ export function CreateView() {
               type="button"
               disabled={!canPublish || publishMutation.isPending}
               onClick={() => publishMutation.mutate()}
-              className={`hidden h-10 items-center justify-center gap-1.5 rounded-full px-5 text-[14px] font-semibold whitespace-nowrap transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-[#E4E6EB] disabled:text-[#8A8D91] dark:disabled:bg-[#3A3B3C] dark:disabled:text-[#7A7D81] md:inline-flex ${primaryBtnClass}`}
+              className={`hidden h-10 items-center justify-center gap-1.5 rounded-full px-5 text-[0.875rem] font-semibold whitespace-nowrap transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-[#E4E6EB] disabled:text-[#8A8D91] dark:disabled:bg-[#3A3B3C] dark:disabled:text-[#7A7D81] md:inline-flex ${primaryBtnClass}`}
             >
               {publishMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{primaryLabel}</span>
@@ -1132,14 +1128,14 @@ export function CreateView() {
       {confirmLeave && (
         <div className="border-b border-black/[0.08] bg-[#F7F8FA] dark:border-white/[0.08] dark:bg-[#242526]">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
-            <p className="text-[13.5px] font-medium text-[#050505] dark:text-[#E4E6EB]">
+            <p className="text-[0.875rem] font-medium text-[#050505] dark:text-[#E4E6EB]">
               Leave without publishing?
             </p>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmLeave(false)}
-                className="rounded-lg px-3 py-1.5 text-[13px] font-semibold text-[#65676B] hover:bg-black/[0.05] dark:text-[#B0B3B8] dark:hover:bg-white/[0.08]"
+                className="rounded-lg px-3 py-1.5 text-[0.8125rem] font-semibold text-[#65676B] hover:bg-black/[0.05] dark:text-[#B0B3B8] dark:hover:bg-white/[0.08]"
               >
                 Keep editing
               </button>
@@ -1150,14 +1146,14 @@ export function CreateView() {
                   saveDraftToStorage();
                   closeCreate();
                 }}
-                className="rounded-lg bg-[#E4E6EB] px-3 py-1.5 text-[13px] font-semibold text-[#050505] hover:bg-[#D8DADF] disabled:opacity-45 dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                className="rounded-lg bg-[#E4E6EB] px-3 py-1.5 text-[0.8125rem] font-semibold text-[#050505] hover:bg-[#D8DADF] disabled:opacity-45 dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
               >
                 Save draft
               </button>
               <button
                 type="button"
                 onClick={() => closeCreate()}
-                className="rounded-lg bg-[#E41E3F] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#CC1937]"
+                className="rounded-lg bg-[#E41E3F] px-3 py-1.5 text-[0.8125rem] font-semibold text-white hover:bg-[#CC1937]"
               >
                 Discard
               </button>
@@ -1171,7 +1167,7 @@ export function CreateView() {
         {/* Saved draft restore prompt */}
         {savedDraft && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#F0F2F5] px-4 py-3 dark:bg-[#242526]">
-            <div className="min-w-0 text-[13.5px]">
+            <div className="min-w-0 text-[0.875rem]">
               <span className="font-semibold text-[#050505] dark:text-[#E4E6EB]">
                 Unfinished {savedDraft.mode} draft
               </span>
@@ -1186,14 +1182,14 @@ export function CreateView() {
               <button
                 type="button"
                 onClick={clearSavedDraft}
-                className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-[#65676B] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:text-white"
+                className="rounded-lg px-3 py-1.5 text-[0.8125rem] font-medium text-[#65676B] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:text-white"
               >
                 Dismiss
               </button>
               <button
                 type="button"
                 onClick={() => restoreDraft(savedDraft)}
-                className="rounded-lg bg-[#050505] px-3.5 py-1.5 text-[13px] font-semibold text-white hover:opacity-90 dark:bg-[#E4E6EB] dark:text-[#050505]"
+                className="rounded-lg bg-[#050505] px-3.5 py-1.5 text-[0.8125rem] font-semibold text-white hover:opacity-90 dark:bg-[#E4E6EB] dark:text-[#050505]"
               >
                 Restore
               </button>
@@ -1225,7 +1221,7 @@ export function CreateView() {
                     role="tab"
                     aria-selected={active}
                     onClick={() => handleModeSwitch(tab.id)}
-                    className={`flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-4 text-[13.5px] font-semibold whitespace-nowrap transition-all ${
+                    className={`flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-4 text-[0.875rem] font-semibold whitespace-nowrap transition-all ${
                       active
                         ? tab.id === 'reel'
                           ? 'bg-[#FE2C55] text-white shadow-xs'
@@ -1246,7 +1242,7 @@ export function CreateView() {
         {errorMsg && (
           <div
             role="alert"
-            className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-[#FFF0F2] px-4 py-3 text-[13.5px] font-medium text-[#C41230] dark:bg-red-950/40 dark:text-red-300"
+            className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-[#FFF0F2] px-4 py-3 text-[0.875rem] font-medium text-[#C41230] dark:bg-red-950/40 dark:text-red-300"
           >
             <span>{errorMsg}</span>
             <button
@@ -1262,7 +1258,7 @@ export function CreateView() {
 
         {/* Live drag-over hint */}
         {isDragging && (
-          <div className="mb-4 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#0866FF] bg-[#EBF5FF] py-6 text-[14px] font-semibold text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
+          <div className="mb-4 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#0866FF] bg-[#EBF5FF] py-6 text-[0.875rem] font-semibold text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
             <Upload className="h-5 w-5" />
             <span>
               Drop {mode === 'post' ? 'photos or videos' : `your ${mode}`} anywhere to upload
@@ -1273,7 +1269,7 @@ export function CreateView() {
         {/* ==================== LIVE FEED PREVIEW MODE ==================== */}
         {previewMode ? (
           <div className="mx-auto w-full max-w-lg py-2">
-            <div className="mb-3 flex items-center justify-between text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
+            <div className="mb-3 flex items-center justify-between text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
               <span>Preview as {audienceMeta[audience].label}</span>
               <button
                 type="button"
@@ -1303,13 +1299,13 @@ export function CreateView() {
                 )}
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
                 <div className="absolute bottom-5 left-4 right-12 space-y-1.5">
-                  <p className="text-[15px] font-bold">@{user.username}</p>
+                  <p className="text-[0.9375rem] font-bold">@{user.username}</p>
                   {content.trim() && (
-                    <p className="line-clamp-3 text-[13.5px] leading-snug text-white/95">
+                    <p className="line-clamp-3 text-[0.875rem] leading-snug text-white/95">
                       <RichText text={content} hashtagClassName="font-semibold text-[#60A5FA]" />
                     </p>
                   )}
-                  <p className="flex items-center gap-1.5 pt-1 text-[12.5px] text-white/90">
+                  <p className="flex items-center gap-1.5 pt-1 text-[0.8125rem] text-white/90">
                     <Music className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">
                       {soundName.trim() || `Original sound - ${user.fullName}`}
@@ -1337,7 +1333,7 @@ export function CreateView() {
                     />
                   ) : null}
                   {primaryVideo?.durationSec ? (
-                    <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 font-mono-tabular text-[11px] font-semibold text-white">
+                    <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 font-mono-tabular text-[0.75rem] font-semibold text-white">
                       {formatClock(primaryVideo.durationSec)}
                     </span>
                   ) : null}
@@ -1345,14 +1341,14 @@ export function CreateView() {
                 <div className="flex items-start gap-3 p-3.5">
                   <Avatar src={user.avatarUrl} name={user.fullName} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <h2 className="line-clamp-2 text-[15px] font-bold leading-snug">
+                    <h2 className="line-clamp-2 text-[0.9375rem] font-bold leading-snug">
                       {title.trim() || `Video by ${user.fullName}`}
                     </h2>
-                    <p className="mt-0.5 text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="mt-0.5 text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                       {user.fullName} · 0 views · Just now
                     </p>
                     {content.trim() && (
-                      <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-[13.5px] text-[#050505]/90 dark:text-[#E4E6EB]/90">
+                      <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-[0.875rem] text-[#050505]/90 dark:text-[#E4E6EB]/90">
                         <RichText text={content} />
                       </p>
                     )}
@@ -1364,7 +1360,7 @@ export function CreateView() {
                 <div className="flex items-center gap-3 p-4 pb-3">
                   <Avatar src={user.avatarUrl} name={user.fullName} size="md" />
                   <div className="min-w-0">
-                    <p className="text-[14.5px] leading-snug">
+                    <p className="text-[0.9375rem] leading-snug">
                       <span className="font-bold">{user.fullName}</span>
                       {feeling ? (
                         <span className="text-[#65676B] dark:text-[#B0B3B8]">
@@ -1379,13 +1375,13 @@ export function CreateView() {
                         </span>
                       ) : null}
                     </p>
-                    <p className="text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                       Just now · {audienceMeta[audience].label}
                     </p>
                   </div>
                 </div>
                 {content.trim() && (
-                  <p className="whitespace-pre-wrap px-4 pb-3 text-[15px] leading-[1.5]">
+                  <p className="whitespace-pre-wrap px-4 pb-3 text-[0.9375rem] leading-[1.5]">
                     <RichText text={content} />
                   </p>
                 )}
@@ -1419,11 +1415,11 @@ export function CreateView() {
                 )}
                 {linkUrl.trim() && (
                   <div className="border-t border-black/[0.06] bg-[#F5F6F8] px-4 py-3 dark:border-white/[0.08] dark:bg-[#2F3031]">
-                    <p className="truncate text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                       {linkUrl.trim()}
                     </p>
                     {linkTitle.trim() && (
-                      <p className="mt-0.5 truncate text-[14px] font-semibold">
+                      <p className="mt-0.5 truncate text-[0.875rem] font-semibold">
                         {linkTitle.trim()}
                       </p>
                     )}
@@ -1444,11 +1440,11 @@ export function CreateView() {
                     <div className="flex min-w-0 items-center gap-3">
                       <Avatar src={user.avatarUrl} name={user.fullName} size="md" />
                       <div className="min-w-0">
-                        <p className="truncate text-[15px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                        <p className="truncate text-[0.9375rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                           {user.fullName}
                         </p>
                         {(feeling || location.trim()) && (
-                          <p className="truncate text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
+                          <p className="truncate text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                             {[feeling ? `Feeling ${feeling}` : '', location.trim()]
                               .filter(Boolean)
                               .join(' · ')}
@@ -1457,7 +1453,7 @@ export function CreateView() {
                       </div>
                     </div>
 
-                    <label className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#F0F2F5] px-2.5 text-[12.5px] font-semibold text-[#050505] transition-colors hover:bg-[#E4E6EB] dark:bg-[#2F3031] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]">
+                    <label className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#F0F2F5] px-2.5 text-[0.8125rem] font-semibold text-[#050505] transition-colors hover:bg-[#E4E6EB] dark:bg-[#2F3031] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]">
                       <AudienceIcon className="h-3.5 w-3.5 shrink-0" />
                       <select
                         aria-label="Audience"
@@ -1486,8 +1482,8 @@ export function CreateView() {
                       }
                       textStyleClass={
                         media.length === 0 && content.length < 140
-                          ? 'text-[19px] leading-[1.45]'
-                          : 'text-[15.5px] leading-[1.52]'
+                          ? 'text-[1.1875rem] leading-[1.45]'
+                          : 'text-[1rem] leading-[1.52]'
                       }
                     />
 
@@ -1499,7 +1495,7 @@ export function CreateView() {
                             key={tag}
                             type="button"
                             onClick={() => completeInlineHashtag(tag)}
-                            className="shrink-0 rounded-lg bg-[#EBF5FF] px-2.5 py-1 text-[13px] font-semibold text-[#0866FF] hover:bg-[#DCEBFF] dark:bg-[#263951] dark:text-[#5AA7FF]"
+                            className="shrink-0 rounded-lg bg-[#EBF5FF] px-2.5 py-1 text-[0.8125rem] font-semibold text-[#0866FF] hover:bg-[#DCEBFF] dark:bg-[#263951] dark:text-[#5AA7FF]"
                           >
                             #{tag}
                           </button>
@@ -1507,7 +1503,7 @@ export function CreateView() {
                       </div>
                     )}
 
-                    <div className="mt-2 flex items-center justify-between text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                    <div className="mt-2 flex items-center justify-between text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                       <span>Tip: type # to highlight hashtags or paste an image</span>
                       {content.length > 0 && (
                         <span className="font-mono-tabular">{content.length}</span>
@@ -1518,7 +1514,7 @@ export function CreateView() {
                   {/* Attached media carousel editor */}
                   {media.length > 0 ? (
                     <div className="space-y-3">
-                      <div className="flex items-center justify-between text-[13px]">
+                      <div className="flex items-center justify-between text-[0.8125rem]">
                         <span className="font-semibold text-[#050505] dark:text-[#E4E6EB] font-mono-tabular">
                           {media.length} / {MAX_MEDIA_ITEMS} attached
                         </span>
@@ -1594,7 +1590,7 @@ export function CreateView() {
                                 {/* Upload progress overlay with Cancel */}
                                 {item.status === 'uploading' && (
                                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/55 px-6 text-white">
-                                    <span className="font-mono-tabular text-[13px] font-semibold">
+                                    <span className="font-mono-tabular text-[0.8125rem] font-semibold">
                                       Uploading {item.progress}%
                                     </span>
                                     <div className="h-1.5 w-full max-w-[200px] overflow-hidden rounded-full bg-white/25">
@@ -1606,7 +1602,7 @@ export function CreateView() {
                                     <button
                                       type="button"
                                       onClick={() => removeMediaItem(item.id)}
-                                      className="rounded-full bg-white/15 px-3 py-1 text-[12px] font-semibold text-white hover:bg-white/25"
+                                      className="rounded-full bg-white/15 px-3 py-1 text-[0.75rem] font-semibold text-white hover:bg-white/25"
                                     >
                                       Cancel
                                     </button>
@@ -1616,14 +1612,14 @@ export function CreateView() {
                                 {/* Upload failure overlay with Retry */}
                                 {item.status === 'error' && (
                                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 px-4 text-center text-white">
-                                    <p className="text-[12.5px] font-medium">
+                                    <p className="text-[0.8125rem] font-medium">
                                       {item.error || 'Upload failed'}
                                     </p>
                                     {item.rawFile && (
                                       <button
                                         type="button"
                                         onClick={() => void uploadSingleItem(item.id, item.rawFile!)}
-                                        className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[12.5px] font-semibold text-[#050505]"
+                                        className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[0.8125rem] font-semibold text-[#050505]"
                                       >
                                         <RotateCcw className="h-3.5 w-3.5" />
                                         <span>Retry</span>
@@ -1633,7 +1629,7 @@ export function CreateView() {
                                 )}
 
                                 {item.processing && (
-                                  <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/60 text-[13px] font-semibold text-white">
+                                  <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/60 text-[0.8125rem] font-semibold text-white">
                                     <Loader2 className="h-4 w-4 animate-spin" />
                                     <span>Saving edit...</span>
                                   </div>
@@ -1695,7 +1691,7 @@ export function CreateView() {
                                             )
                                           )
                                         }
-                                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition-colors ${
+                                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.75rem] font-semibold transition-colors ${
                                           item.editingOpen
                                             ? 'bg-[#0866FF] text-white'
                                             : 'bg-white text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]'
@@ -1718,7 +1714,7 @@ export function CreateView() {
                                             )
                                           )
                                         }
-                                        className="rounded-lg bg-white px-2.5 py-1.5 text-[12px] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                                        className="rounded-lg bg-white px-2.5 py-1.5 text-[0.75rem] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                                       >
                                         {item.caption ? 'Edit note' : 'Add note'}
                                       </button>
@@ -1741,7 +1737,7 @@ export function CreateView() {
                                               )
                                             )
                                           }
-                                          className="rounded-lg bg-white px-2.5 py-1.5 text-[12px] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                                          className="rounded-lg bg-white px-2.5 py-1.5 text-[0.75rem] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                                         >
                                           Format: {item.caption === 'reel' ? 'Reel' : 'Video'}
                                         </button>
@@ -1756,7 +1752,7 @@ export function CreateView() {
                                               ) as HTMLVideoElement | null
                                             )
                                           }
-                                          className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[12px] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                                          className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[0.75rem] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                                         >
                                           <Camera className="h-3.5 w-3.5" />
                                           <span>{item.thumbnailUrl ? 'Cover set' : 'Set cover'}</span>
@@ -1766,7 +1762,7 @@ export function CreateView() {
                                   </div>
 
                                   {item.sizeBytes ? (
-                                    <span className="font-mono-tabular text-[11.5px] text-[#65676B] dark:text-[#B0B3B8]">
+                                    <span className="font-mono-tabular text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                                       {[
                                         item.ratioLabel,
                                         item.durationSec ? formatClock(item.durationSec) : '',
@@ -1799,7 +1795,7 @@ export function CreateView() {
                                             )
                                           )
                                         }
-                                        className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[12px] font-medium hover:bg-[#E4E6EB] dark:bg-[#3A3B3C]"
+                                        className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[0.75rem] font-medium hover:bg-[#E4E6EB] dark:bg-[#3A3B3C]"
                                       >
                                         <RotateCw className="h-3.5 w-3.5" />
                                         <span>Rotate</span>
@@ -1818,7 +1814,7 @@ export function CreateView() {
                                             )
                                           )
                                         }
-                                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-medium ${
+                                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[0.75rem] font-medium ${
                                           previewFlip
                                             ? 'bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]'
                                             : 'bg-white hover:bg-[#E4E6EB] dark:bg-[#3A3B3C]'
@@ -1842,7 +1838,7 @@ export function CreateView() {
                                               )
                                             )
                                           }
-                                          className={`rounded-lg px-2 py-1 text-[11.5px] font-semibold ${
+                                          className={`rounded-lg px-2 py-1 text-[0.75rem] font-semibold ${
                                             previewCrop === cp.id
                                               ? 'bg-[#050505] text-white dark:bg-[#E4E6EB] dark:text-[#050505]'
                                               : 'bg-white text-[#65676B] hover:text-[#050505] dark:bg-[#3A3B3C] dark:text-[#B0B3B8]'
@@ -1887,7 +1883,7 @@ export function CreateView() {
                                               />
                                             </span>
                                             <span
-                                              className={`text-[11px] font-medium ${
+                                              className={`text-[0.75rem] font-medium ${
                                                 selected
                                                   ? 'text-[#0866FF] dark:text-[#5AA7FF]'
                                                   : 'text-[#65676B] dark:text-[#B0B3B8]'
@@ -1910,7 +1906,7 @@ export function CreateView() {
                                             )
                                           )
                                         }
-                                        className="rounded-lg px-3 py-1.5 text-[12px] font-semibold text-[#65676B] hover:bg-black/[0.05] dark:text-[#B0B3B8]"
+                                        className="rounded-lg px-3 py-1.5 text-[0.75rem] font-semibold text-[#65676B] hover:bg-black/[0.05] dark:text-[#B0B3B8]"
                                       >
                                         Cancel
                                       </button>
@@ -1918,7 +1914,7 @@ export function CreateView() {
                                         type="button"
                                         disabled={item.processing}
                                         onClick={() => void applyPhotoEdits(item.id)}
-                                        className="rounded-lg bg-[#0866FF] px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#075CE6] disabled:opacity-50"
+                                        className="rounded-lg bg-[#0866FF] px-3.5 py-1.5 text-[0.75rem] font-semibold text-white hover:bg-[#075CE6] disabled:opacity-50"
                                       >
                                         Apply changes
                                       </button>
@@ -1938,7 +1934,7 @@ export function CreateView() {
                                       )
                                     }
                                     placeholder="Add a caption or description for this photo..."
-                                    className="w-full rounded-lg border border-black/[0.1] bg-white px-3 py-2 text-[13px] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.12] dark:bg-[#18191A]"
+                                    className="w-full rounded-lg border border-black/[0.1] bg-white px-3 py-2 text-[0.8125rem] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.12] dark:bg-[#18191A]"
                                   />
                                 )}
                               </div>
@@ -1953,7 +1949,7 @@ export function CreateView() {
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-white px-4 text-[14px] font-semibold text-[#050505] shadow-xs transition-colors hover:bg-[#F0F2F5] dark:bg-[#3A3B3C] dark:text-white dark:hover:bg-[#4A4B4D]"
+                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-white px-4 text-[0.875rem] font-semibold text-[#050505] shadow-xs transition-colors hover:bg-[#F0F2F5] dark:bg-[#3A3B3C] dark:text-white dark:hover:bg-[#4A4B4D]"
                       >
                         <ImageIcon className="h-4.5 w-4.5 text-[#31A24C]" />
                         <span>Add photos or video</span>
@@ -1962,7 +1958,7 @@ export function CreateView() {
                         type="button"
                         onClick={() => cameraInputRef.current?.click()}
                         aria-label="Open camera"
-                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-white px-4 text-[14px] font-semibold text-[#050505] shadow-xs transition-colors hover:bg-[#F0F2F5] dark:bg-[#3A3B3C] dark:text-white dark:hover:bg-[#4A4B4D]"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-white px-4 text-[0.875rem] font-semibold text-[#050505] shadow-xs transition-colors hover:bg-[#F0F2F5] dark:bg-[#3A3B3C] dark:text-white dark:hover:bg-[#4A4B4D]"
                       >
                         <Camera className="h-4.5 w-4.5 text-[#0866FF]" />
                         <span>Camera</span>
@@ -1989,10 +1985,10 @@ export function CreateView() {
                         )}
                       </div>
                       <div className="max-w-xs space-y-1.5">
-                        <h2 className="text-[18px] font-bold tracking-[-0.015em]">
+                        <h2 className="text-[1.125rem] font-bold tracking-[-0.015em]">
                           {mode === 'reel' ? 'Choose a vertical clip' : 'Choose a video to upload'}
                         </h2>
-                        <p className="text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
+                        <p className="text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                           MP4, MOV, or WebM up to 150 MB · Drag and drop supported
                         </p>
                       </div>
@@ -2000,7 +1996,7 @@ export function CreateView() {
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          className={`inline-flex min-h-[44px] items-center gap-2 rounded-full px-6 text-[14px] font-semibold transition-all active:scale-[0.98] ${primaryBtnClass}`}
+                          className={`inline-flex min-h-[44px] items-center gap-2 rounded-full px-6 text-[0.875rem] font-semibold transition-all active:scale-[0.98] ${primaryBtnClass}`}
                         >
                           <Upload className="h-4 w-4" />
                           <span>Select file</span>
@@ -2008,7 +2004,7 @@ export function CreateView() {
                         <button
                           type="button"
                           onClick={() => cameraInputRef.current?.click()}
-                          className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-white px-5 text-[14px] font-semibold text-[#050505] shadow-xs hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-white dark:hover:bg-[#4A4B4D]"
+                          className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-white px-5 text-[0.875rem] font-semibold text-[#050505] shadow-xs hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-white dark:hover:bg-[#4A4B4D]"
                         >
                           <Camera className="h-4 w-4" />
                           <span>Record</span>
@@ -2033,7 +2029,7 @@ export function CreateView() {
                       {/* Real upload progress / retry bar */}
                       {primaryVideo.status === 'uploading' && (
                         <div className="space-y-1.5">
-                          <div className="flex items-center justify-between text-[13px]">
+                          <div className="flex items-center justify-between text-[0.8125rem]">
                             <span className="font-medium text-[#050505] dark:text-[#E4E6EB]">
                               Uploading {mode}...
                             </span>
@@ -2044,7 +2040,7 @@ export function CreateView() {
                               <button
                                 type="button"
                                 onClick={() => removeMediaItem(primaryVideo.id)}
-                                className="text-[12.5px] font-semibold text-[#E41E3F] hover:underline"
+                                className="text-[0.8125rem] font-semibold text-[#E41E3F] hover:underline"
                               >
                                 Cancel
                               </button>
@@ -2062,7 +2058,7 @@ export function CreateView() {
                       )}
 
                       {primaryVideo.status === 'error' && (
-                        <div className="flex items-center justify-between gap-3 rounded-xl bg-[#FFF0F2] px-3.5 py-2.5 text-[13px] text-[#C41230] dark:bg-red-950/40 dark:text-red-300">
+                        <div className="flex items-center justify-between gap-3 rounded-xl bg-[#FFF0F2] px-3.5 py-2.5 text-[0.8125rem] text-[#C41230] dark:bg-red-950/40 dark:text-red-300">
                           <span>{primaryVideo.error || 'Upload interrupted'}</span>
                           {primaryVideo.rawFile && (
                             <button
@@ -2080,7 +2076,7 @@ export function CreateView() {
                       )}
 
                       {/* Unboxed metadata row + replace/remove */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                         <span className="font-mono-tabular">
                           {[
                             primaryVideo.status === 'ready' ? 'Ready' : '',
@@ -2115,7 +2111,7 @@ export function CreateView() {
                       {/* One-tap Cover Frame Picker Strip */}
                       <div className="space-y-2.5 border-t border-black/[0.07] pt-4 dark:border-white/[0.08]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[13.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                          <span className="text-[0.875rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                             Cover thumbnail
                             {thumbUploading && (
                               <span className="ml-2 font-normal text-[#65676B] dark:text-[#B0B3B8]">
@@ -2136,7 +2132,7 @@ export function CreateView() {
                                   videoPreviewRef.current
                                 )
                               }
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#F0F2F5] px-2.5 py-1.5 text-[12px] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#2F3031] dark:text-[#E4E6EB]"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#F0F2F5] px-2.5 py-1.5 text-[0.75rem] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#2F3031] dark:text-[#E4E6EB]"
                             >
                               <Camera className="h-3.5 w-3.5" />
                               <span>Current frame</span>
@@ -2145,7 +2141,7 @@ export function CreateView() {
                               type="button"
                               disabled={thumbUploading}
                               onClick={() => thumbInputRef.current?.click()}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#F0F2F5] px-2.5 py-1.5 text-[12px] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#2F3031] dark:text-[#E4E6EB]"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#F0F2F5] px-2.5 py-1.5 text-[0.75rem] font-semibold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#2F3031] dark:text-[#E4E6EB]"
                             >
                               <ImageIcon className="h-3.5 w-3.5" />
                               <span>Upload image</span>
@@ -2222,7 +2218,7 @@ export function CreateView() {
                     <div>
                       <label
                         htmlFor="create-video-title"
-                        className="mb-1.5 block text-[13px] font-semibold text-[#050505] dark:text-[#E4E6EB]"
+                        className="mb-1.5 block text-[0.8125rem] font-semibold text-[#050505] dark:text-[#E4E6EB]"
                       >
                         Title
                       </label>
@@ -2233,7 +2229,7 @@ export function CreateView() {
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
                         placeholder="Give your video a clear title"
-                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2.5 text-[14.5px] text-[#050505] placeholder:text-[#65676B] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526] dark:text-[#E4E6EB] dark:placeholder:text-[#9A9DA2]"
+                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2.5 text-[0.9375rem] text-[#050505] placeholder:text-[#65676B] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526] dark:text-[#E4E6EB] dark:placeholder:text-[#9A9DA2]"
                       />
                     </div>
                   ) : (
@@ -2241,7 +2237,7 @@ export function CreateView() {
                       <div className="mb-1.5 flex items-center justify-between">
                         <label
                           htmlFor="create-reel-sound"
-                          className="text-[13px] font-semibold text-[#050505] dark:text-[#E4E6EB]"
+                          className="text-[0.8125rem] font-semibold text-[#050505] dark:text-[#E4E6EB]"
                         >
                           Audio credit
                         </label>
@@ -2249,7 +2245,7 @@ export function CreateView() {
                           <button
                             type="button"
                             onClick={() => togglePanel('sounds')}
-                            className="text-[12px] font-semibold text-[#FE2C55] hover:underline"
+                            className="text-[0.75rem] font-semibold text-[#FE2C55] hover:underline"
                           >
                             {activePanel === 'sounds' ? 'Hide library' : 'Browse sounds'}
                           </button>
@@ -2263,7 +2259,7 @@ export function CreateView() {
                           value={soundName}
                           onChange={(e) => setSoundName(e.target.value)}
                           placeholder={`Original sound - ${user.fullName}`}
-                          className="min-w-0 flex-1 bg-transparent text-[14px] focus:outline-none"
+                          className="min-w-0 flex-1 bg-transparent text-[0.875rem] focus:outline-none"
                         />
                         {soundName && (
                           <button
@@ -2286,7 +2282,7 @@ export function CreateView() {
                                 setSoundName(s.title);
                                 setActivePanel(null);
                               }}
-                              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[0.8125rem] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
                             >
                               <span className="truncate font-medium">{s.title}</span>
                               {soundName === s.title && (
@@ -2300,7 +2296,7 @@ export function CreateView() {
                   )}
 
                   <div>
-                    <label className="mb-1.5 block text-[13px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                    <label className="mb-1.5 block text-[0.8125rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                       {mode === 'reel' ? 'Caption' : 'Description'}
                     </label>
                     <div className="rounded-xl border border-black/[0.12] bg-white px-3.5 py-2.5 focus-within:border-[#0866FF] dark:border-white/[0.14] dark:bg-[#242526]">
@@ -2313,7 +2309,7 @@ export function CreateView() {
                             ? 'Write a short caption and add #hashtags...'
                             : 'Tell viewers what this video is about... Use #hashtags'
                         }
-                        textStyleClass="text-[14.5px] leading-[1.48]"
+                        textStyleClass="text-[0.9375rem] leading-[1.48]"
                       />
                     </div>
                     {inlineAutocompleteTags.length > 0 && (
@@ -2323,7 +2319,7 @@ export function CreateView() {
                             key={tag}
                             type="button"
                             onClick={() => completeInlineHashtag(tag)}
-                            className="shrink-0 rounded-lg bg-[#EBF5FF] px-2.5 py-1 text-[12.5px] font-semibold text-[#0866FF] hover:bg-[#DCEBFF] dark:bg-[#263951] dark:text-[#5AA7FF]"
+                            className="shrink-0 rounded-lg bg-[#EBF5FF] px-2.5 py-1 text-[0.8125rem] font-semibold text-[#0866FF] hover:bg-[#DCEBFF] dark:bg-[#263951] dark:text-[#5AA7FF]"
                           >
                             #{tag}
                           </button>
@@ -2339,7 +2335,7 @@ export function CreateView() {
                 {/* Audience row (Video & Reel mode — Post has it inline next to avatar) */}
                 {(mode === 'video' || mode === 'reel') && (
                   <div className="flex min-h-[52px] items-center justify-between gap-3 py-2">
-                    <span className="flex items-center gap-3 text-[14px] font-medium">
+                    <span className="flex items-center gap-3 text-[0.875rem] font-medium">
                       <AudienceIcon className="h-4.5 w-4.5 text-[#65676B] dark:text-[#B0B3B8]" />
                       <span>Visibility</span>
                     </span>
@@ -2347,7 +2343,7 @@ export function CreateView() {
                       aria-label="Visibility"
                       value={audience}
                       onChange={(e) => setAudience(e.target.value as Audience)}
-                      className="cursor-pointer rounded-lg bg-[#F0F2F5] px-3 py-1.5 text-[13px] font-semibold focus:outline-none dark:bg-[#2F3031]"
+                      className="cursor-pointer rounded-lg bg-[#F0F2F5] px-3 py-1.5 text-[0.8125rem] font-semibold focus:outline-none dark:bg-[#2F3031]"
                     >
                       <option value="public">Public</option>
                       <option value="friends">Friends</option>
@@ -2361,7 +2357,7 @@ export function CreateView() {
                   <button
                     type="button"
                     onClick={() => togglePanel('hashtags')}
-                    className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[14px] font-medium"
+                    className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[0.875rem] font-medium"
                   >
                     <span className="flex items-center gap-3">
                       <Hash className="h-4.5 w-4.5 text-[#0866FF] dark:text-[#5AA7FF]" />
@@ -2388,11 +2384,11 @@ export function CreateView() {
                           value={customTag}
                           onChange={(e) => setCustomTag(e.target.value)}
                           placeholder="Add a hashtag (e.g. weekend)"
-                          className="min-w-0 flex-1 rounded-lg border border-black/[0.12] bg-white px-3 py-2 text-[13.5px] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526]"
+                          className="min-w-0 flex-1 rounded-lg border border-black/[0.12] bg-white px-3 py-2 text-[0.875rem] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526]"
                         />
                         <button
                           type="submit"
-                          className="rounded-lg bg-[#0866FF] px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-[#075CE6]"
+                          className="rounded-lg bg-[#0866FF] px-3.5 py-2 text-[0.8125rem] font-semibold text-white hover:bg-[#075CE6]"
                         >
                           Add
                         </button>
@@ -2403,7 +2399,7 @@ export function CreateView() {
                             key={tag}
                             type="button"
                             onClick={() => insertHashtag(tag)}
-                            className="rounded-lg bg-[#EBF5FF] px-2.5 py-1 text-[12.5px] font-semibold text-[#0866FF] transition-colors hover:bg-[#DCEBFF] dark:bg-[#263951] dark:text-[#5AA7FF]"
+                            className="rounded-lg bg-[#EBF5FF] px-2.5 py-1 text-[0.8125rem] font-semibold text-[#0866FF] transition-colors hover:bg-[#DCEBFF] dark:bg-[#263951] dark:text-[#5AA7FF]"
                           >
                             #{tag}
                           </button>
@@ -2418,7 +2414,7 @@ export function CreateView() {
                   <button
                     type="button"
                     onClick={() => togglePanel('location')}
-                    className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[14px] font-medium"
+                    className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[0.875rem] font-medium"
                   >
                     <span className="flex min-w-0 items-center gap-3">
                       <MapPin className="h-4.5 w-4.5 shrink-0 text-[#F5533D]" />
@@ -2437,13 +2433,13 @@ export function CreateView() {
                         value={location}
                         onChange={(e) => setLocation(e.target.value)}
                         placeholder="City, neighborhood, or venue"
-                        className="min-w-0 flex-1 rounded-lg border border-black/[0.12] bg-white px-3 py-2 text-[13.5px] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526]"
+                        className="min-w-0 flex-1 rounded-lg border border-black/[0.12] bg-white px-3 py-2 text-[0.875rem] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526]"
                       />
                       {location && (
                         <button
                           type="button"
                           onClick={() => setLocation('')}
-                          className="text-[12.5px] font-medium text-[#65676B] hover:text-[#050505] dark:text-[#B0B3B8]"
+                          className="text-[0.8125rem] font-medium text-[#65676B] hover:text-[#050505] dark:text-[#B0B3B8]"
                         >
                           Clear
                         </button>
@@ -2458,7 +2454,7 @@ export function CreateView() {
                     <button
                       type="button"
                       onClick={() => togglePanel('feeling')}
-                      className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[14px] font-medium"
+                      className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[0.875rem] font-medium"
                     >
                       <span className="flex min-w-0 items-center gap-3">
                         <Smile className="h-4.5 w-4.5 shrink-0 text-[#E59A00]" />
@@ -2484,7 +2480,7 @@ export function CreateView() {
                                 setFeeling(active ? '' : item);
                                 setActivePanel(null);
                               }}
-                              className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium capitalize transition-colors ${
+                              className={`rounded-lg px-3 py-1.5 text-[0.8125rem] font-medium capitalize transition-colors ${
                                 active
                                   ? 'bg-[#0866FF] text-white'
                                   : 'bg-[#F0F2F5] text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#2F3031] dark:text-[#E4E6EB]'
@@ -2505,7 +2501,7 @@ export function CreateView() {
                     <button
                       type="button"
                       onClick={() => togglePanel('link')}
-                      className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[14px] font-medium"
+                      className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[0.875rem] font-medium"
                     >
                       <span className="flex min-w-0 items-center gap-3">
                         <Link2 className="h-4.5 w-4.5 shrink-0 text-[#0866FF] dark:text-[#5AA7FF]" />
@@ -2524,14 +2520,14 @@ export function CreateView() {
                           value={linkUrl}
                           onChange={(e) => setLinkUrl(e.target.value)}
                           placeholder="https://example.com"
-                          className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-2 text-[13.5px] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526]"
+                          className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-2 text-[0.875rem] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526]"
                         />
                         <input
                           type="text"
                           value={linkTitle}
                           onChange={(e) => setLinkTitle(e.target.value)}
                           placeholder="Optional link label"
-                          className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-2 text-[13.5px] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526]"
+                          className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-2 text-[0.875rem] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526]"
                         />
                         {(linkUrl || linkTitle) && (
                           <button
@@ -2540,7 +2536,7 @@ export function CreateView() {
                               setLinkUrl('');
                               setLinkTitle('');
                             }}
-                            className="text-[12.5px] font-medium text-[#65676B] hover:text-[#E41E3F]"
+                            className="text-[0.8125rem] font-medium text-[#65676B] hover:text-[#E41E3F]"
                           >
                             Remove link
                           </button>
@@ -2556,7 +2552,7 @@ export function CreateView() {
                     <button
                       type="button"
                       onClick={() => setMoreOpen((v) => !v)}
-                      className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[14px] font-medium text-[#65676B] dark:text-[#B0B3B8]"
+                      className="flex min-h-[48px] w-full items-center justify-between gap-3 text-left text-[0.875rem] font-medium text-[#65676B] dark:text-[#B0B3B8]"
                     >
                       <span>More options</span>
                       <ChevronDown
@@ -2567,7 +2563,7 @@ export function CreateView() {
                     {moreOpen && (
                       <div className="space-y-4 pb-3 pt-1">
                         <label className="flex cursor-pointer items-center justify-between gap-3">
-                          <span className="flex items-center gap-3 text-[13.5px] font-medium text-[#050505] dark:text-[#E4E6EB]">
+                          <span className="flex items-center gap-3 text-[0.875rem] font-medium text-[#050505] dark:text-[#E4E6EB]">
                             <Download className="h-4 w-4 text-[#65676B] dark:text-[#B0B3B8]" />
                             <span>Allow offline downloads</span>
                           </span>
@@ -2582,7 +2578,7 @@ export function CreateView() {
                         {(mode === 'video' || mode === 'reel') && (
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="flex items-center gap-3 text-[13.5px] font-medium text-[#050505] dark:text-[#E4E6EB]">
+                              <span className="flex items-center gap-3 text-[0.875rem] font-medium text-[#050505] dark:text-[#E4E6EB]">
                                 <Captions className="h-4 w-4 text-[#65676B] dark:text-[#B0B3B8]" />
                                 <span>Subtitles (.vtt)</span>
                               </span>
@@ -2590,7 +2586,7 @@ export function CreateView() {
                                 type="button"
                                 disabled={subtitleUploading}
                                 onClick={() => subtitleInputRef.current?.click()}
-                                className="rounded-lg bg-[#F0F2F5] px-2.5 py-1 text-[12px] font-semibold text-[#050505] hover:bg-[#E4E6EB] disabled:opacity-50 dark:bg-[#2F3031] dark:text-[#E4E6EB]"
+                                className="rounded-lg bg-[#F0F2F5] px-2.5 py-1 text-[0.75rem] font-semibold text-[#050505] hover:bg-[#E4E6EB] disabled:opacity-50 dark:bg-[#2F3031] dark:text-[#E4E6EB]"
                               >
                                 {subtitleUploading ? 'Uploading...' : 'Add track'}
                               </button>
@@ -2601,7 +2597,7 @@ export function CreateView() {
                                 {subtitles.map((track, idx) => (
                                   <li
                                     key={`${track.url}-${idx}`}
-                                    className="flex items-center justify-between gap-2 text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]"
+                                    className="flex items-center justify-between gap-2 text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]"
                                   >
                                     <span className="truncate">{track.label}</span>
                                     <button
@@ -2636,7 +2632,7 @@ export function CreateView() {
           type="button"
           disabled={!canPublish || publishMutation.isPending}
           onClick={() => publishMutation.mutate()}
-          className={`flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold transition-transform active:scale-[0.985] disabled:cursor-not-allowed disabled:bg-[#E4E6EB] disabled:text-[#8A8D91] dark:disabled:bg-[#3A3B3C] dark:disabled:text-[#7A7D81] ${primaryBtnClass}`}
+          className={`flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[0.9375rem] font-semibold transition-transform active:scale-[0.985] disabled:cursor-not-allowed disabled:bg-[#E4E6EB] disabled:text-[#8A8D91] dark:disabled:bg-[#3A3B3C] dark:disabled:text-[#7A7D81] ${primaryBtnClass}`}
         >
           {publishMutation.isPending && <Loader2 className="h-4.5 w-4.5 animate-spin" />}
           <span>{primaryLabel}</span>

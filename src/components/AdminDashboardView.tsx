@@ -155,7 +155,7 @@ export function AdminDashboardView() {
         { id: 'users' as const, label: 'Users', icon: Users, perm: 'users.view' },
         { id: 'reports' as const, label: 'Reports', icon: Flag, perm: 'reports.manage' },
         { id: 'team' as const, label: 'Admin Team & Controls', icon: Crown, perm: 'team.manage' },
-        { id: 'communities' as const, label: 'Groups, Pages & Market', icon: FolderKanban, perm: 'communities.manage' },
+        { id: 'communities' as const, label: 'Marketplace', icon: FolderKanban, perm: 'communities.manage' },
         { id: 'settings' as const, label: 'Settings & Sponsored', icon: Settings, perm: 'settings.manage' },
         { id: 'audit' as const, label: 'Audit Logs', icon: Activity, perm: 'audit.view' },
       ].filter((item) => hasPerm(item.perm)),
@@ -246,18 +246,6 @@ export function AdminDashboardView() {
     queryKey: ['admin', 'reports'],
     queryFn: () => apiFetch<{ reports: AdminReportRow[] }>('/api/admin/reports'),
     enabled: isAdminPanelUser && section === 'reports' && hasPerm('reports.manage'),
-  });
-
-  const groupsQuery = useQuery({
-    queryKey: ['admin', 'groups'],
-    queryFn: () => apiFetch<{ groups: Array<{ id: number; name: string; privacy: string; createdAt: string }> }>('/api/admin/groups'),
-    enabled: isAdminPanelUser && section === 'communities' && hasPerm('communities.manage'),
-  });
-
-  const pagesQuery = useQuery({
-    queryKey: ['admin', 'pages'],
-    queryFn: () => apiFetch<{ pages: Array<{ id: number; name: string; category: string; createdAt: string }> }>('/api/admin/pages'),
-    enabled: isAdminPanelUser && section === 'communities' && hasPerm('communities.manage'),
   });
 
   const listingsQuery = useQuery({
@@ -440,16 +428,6 @@ export function AdminDashboardView() {
     },
   });
 
-  const deleteGroupMutation = useMutation({
-    mutationFn: (id: number) => apiFetch(`/api/admin/groups/${id}`, { method: 'DELETE' }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'groups'] }),
-  });
-
-  const deletePageMutation = useMutation({
-    mutationFn: (id: number) => apiFetch(`/api/admin/pages/${id}`, { method: 'DELETE' }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'pages'] }),
-  });
-
   const deleteListingMutation = useMutation({
     mutationFn: (id: number) => apiFetch(`/api/admin/marketplace/${id}`, { method: 'DELETE' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'marketplace'] }),
@@ -540,7 +518,7 @@ export function AdminDashboardView() {
       sortValue: (p) => p.contentKind,
       render: (p) => (
         <span
-          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold uppercase ${
+          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.75rem] font-bold uppercase ${
             p.contentKind === 'reel'
               ? 'bg-pink-100 text-pink-700 dark:bg-pink-950/40 dark:text-pink-300'
               : p.contentKind === 'video'
@@ -587,7 +565,7 @@ export function AdminDashboardView() {
       label: 'Moderation',
       render: (p) => (
         <span
-          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold capitalize ${
+          className={`inline-flex rounded-full px-2 py-0.5 text-[0.75rem] font-bold capitalize ${
             p.moderationStatus === 'approved'
               ? 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300'
               : p.moderationStatus === 'hidden'
@@ -669,7 +647,7 @@ export function AdminDashboardView() {
       key: 'moderationStatus',
       label: 'Status',
       render: (c) => (
-        <span className="rounded-full bg-[#F0F2F5] px-2 py-0.5 text-[11px] font-semibold capitalize dark:bg-[#3A3B3C]">
+        <span className="rounded-full bg-[#F0F2F5] px-2 py-0.5 text-[0.75rem] font-semibold capitalize dark:bg-[#3A3B3C]">
           {c.moderationStatus}
         </span>
       ),
@@ -731,7 +709,7 @@ export function AdminDashboardView() {
       sortValue: (u) => u.role,
       render: (u) => (
         <span
-          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${
+          className={`inline-flex rounded-full px-2 py-0.5 text-[0.75rem] font-bold ${
             u.role === 'super_admin'
               ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
               : u.role === 'admin' || u.role === 'moderator'
@@ -750,7 +728,7 @@ export function AdminDashboardView() {
       sortValue: (u) => u.status,
       render: (u) => (
         <span
-          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold capitalize ${
+          className={`inline-flex rounded-full px-2 py-0.5 text-[0.75rem] font-bold capitalize ${
             u.status === 'active'
               ? 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300'
               : u.status === 'suspended'
@@ -948,7 +926,7 @@ export function AdminDashboardView() {
       label: 'Status',
       render: (r) => (
         <span
-          className={`rounded-full px-2 py-0.5 text-[11px] font-bold uppercase ${
+          className={`rounded-full px-2 py-0.5 text-[0.75rem] font-bold uppercase ${
             r.status === 'open'
               ? 'bg-red-100 text-[#E41E3F]'
               : 'bg-[#F0F2F5] text-[#65676B] dark:bg-[#3A3B3C]'
@@ -1018,7 +996,7 @@ export function AdminDashboardView() {
             </div>
             <div>
               <p className="text-sm font-bold leading-tight">Jabutefy Admin</p>
-              <p className="text-[11px] text-[#65676B] dark:text-[#B0B3B8]">
+              <p className="text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                 {isMainAdmin ? 'Main Admin' : user?.roleLabel || user?.role}
               </p>
             </div>
@@ -1433,79 +1411,29 @@ export function AdminDashboardView() {
           {section === 'team' && hasPerm('team.manage') && <AdminTeamManager />}
 
           {section === 'communities' && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-              <div className="space-y-2">
-                <h3 className="text-sm font-bold uppercase text-[#65676B]">Groups</h3>
-                <AdminDataTable
-                  rows={groupsQuery.data?.groups || []}
-                  columns={[
-                    { key: 'name', label: 'Name', render: (g) => <span className="font-semibold">{g.name}</span> },
-                    { key: 'privacy', label: 'Privacy', render: (g) => <span className="text-xs">{g.privacy}</span> },
-                    {
-                      key: 'del',
-                      label: '',
-                      align: 'right',
-                      render: (g) => (
-                        <button
-                          type="button"
-                          onClick={() => deleteGroupMutation.mutate(g.id)}
-                          className="text-xs font-semibold text-[#E41E3F]"
-                        >
-                          Delete
-                        </button>
-                      ),
-                    },
-                  ]}
-                />
-              </div>
-              <div className="space-y-2">
-                <h3 className="text-sm font-bold uppercase text-[#65676B]">Pages</h3>
-                <AdminDataTable
-                  rows={pagesQuery.data?.pages || []}
-                  columns={[
-                    { key: 'name', label: 'Name', render: (p) => <span className="font-semibold">{p.name}</span> },
-                    { key: 'cat', label: 'Category', render: (p) => <span className="text-xs">{p.category}</span> },
-                    {
-                      key: 'del',
-                      label: '',
-                      align: 'right',
-                      render: (p) => (
-                        <button
-                          type="button"
-                          onClick={() => deletePageMutation.mutate(p.id)}
-                          className="text-xs font-semibold text-[#E41E3F]"
-                        >
-                          Delete
-                        </button>
-                      ),
-                    },
-                  ]}
-                />
-              </div>
-              <div className="space-y-2">
-                <h3 className="text-sm font-bold uppercase text-[#65676B]">Marketplace</h3>
-                <AdminDataTable
-                  rows={listingsQuery.data?.listings || []}
-                  columns={[
-                    { key: 'title', label: 'Title', render: (l) => <span className="font-semibold">{l.title}</span> },
-                    { key: 'price', label: 'Price', render: (l) => <span className="text-xs">{l.price}</span> },
-                    {
-                      key: 'del',
-                      label: '',
-                      align: 'right',
-                      render: (l) => (
-                        <button
-                          type="button"
-                          onClick={() => deleteListingMutation.mutate(l.id)}
-                          className="text-xs font-semibold text-[#E41E3F]"
-                        >
-                          Delete
-                        </button>
-                      ),
-                    },
-                  ]}
-                />
-              </div>
+            <div className="space-y-2">
+              <h3 className="text-sm font-bold uppercase text-[#65676B]">Marketplace</h3>
+              <AdminDataTable
+                rows={listingsQuery.data?.listings || []}
+                columns={[
+                  { key: 'title', label: 'Title', render: (l) => <span className="font-semibold">{l.title}</span> },
+                  { key: 'price', label: 'Price', render: (l) => <span className="text-xs">{l.price}</span> },
+                  {
+                    key: 'del',
+                    label: '',
+                    align: 'right',
+                    render: (l) => (
+                      <button
+                        type="button"
+                        onClick={() => deleteListingMutation.mutate(l.id)}
+                        className="text-xs font-semibold text-[#E41E3F]"
+                      >
+                        Delete
+                      </button>
+                    ),
+                  },
+                ]}
+              />
             </div>
           )}
 
@@ -1527,11 +1455,11 @@ export function AdminDashboardView() {
                     <label className="text-xs font-bold text-[#050505] dark:text-[#E4E6EB]">
                       Main Admin Profile Label
                     </label>
-                    <span className="inline-flex items-center rounded-md border border-[#0866FF]/25 bg-[#EBF5FF] px-2 py-0.5 text-[11px] font-bold tracking-wide text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#1D9BF0]/15 dark:text-[#60A5FA]">
+                    <span className="inline-flex items-center rounded-md border border-[#0866FF]/25 bg-[#EBF5FF] px-2 py-0.5 text-[0.75rem] font-bold tracking-wide text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#1D9BF0]/15 dark:text-[#60A5FA]">
                       {mainAdminLabel.trim() || 'Founder'}
                     </span>
                   </div>
-                  <p className="text-[11.5px] text-[#65676B] dark:text-[#B0B3B8]">
+                  <p className="text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                     Shown directly next to the Main Admin&apos;s name on their profile page.
                   </p>
                   <div className="flex gap-2 pt-1">

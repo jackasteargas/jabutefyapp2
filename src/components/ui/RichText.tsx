@@ -84,7 +84,7 @@ export function HashtagTextarea({
   rows = 4,
   className = '',
   containerClassName = '',
-  textStyleClass = 'text-[16px] leading-[1.48]',
+  textStyleClass = 'text-[1rem] leading-[1.48]',
   autoFocus,
 }: {
   value: string;

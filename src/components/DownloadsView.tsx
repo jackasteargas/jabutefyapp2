@@ -193,7 +193,7 @@ export function DownloadsView() {
     <div className="mx-auto w-full max-w-3xl pb-10 sm:px-2">
       {/* Offline banner */}
       {!isOnline && (
-        <div className="mb-3 flex items-center gap-2.5 bg-[#0F172A] px-4 py-2.5 text-[13px] font-medium text-white sm:rounded-xl">
+        <div className="mb-3 flex items-center gap-2.5 bg-[#0F172A] px-4 py-2.5 text-[0.8125rem] font-medium text-white sm:rounded-xl">
           <WifiOff className="h-4 w-4 shrink-0 text-[#FBBF24]" />
           <span>You&apos;re offline. Downloaded videos below play directly from your device.</span>
         </div>
@@ -236,25 +236,25 @@ export function DownloadsView() {
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#31A24C]/15 px-2 py-0.5 text-[11px] font-bold text-[#31A24C]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#31A24C]/15 px-2 py-0.5 text-[0.75rem] font-bold text-[#31A24C]">
                   <CheckCircle2 className="h-3 w-3" />
                   <span>Offline</span>
                 </span>
-                <span className="text-[11.5px] font-mono-tabular text-[#606060] dark:text-[#AAAAAA]">
+                <span className="text-[0.75rem] font-mono-tabular text-[#606060] dark:text-[#AAAAAA]">
                   {formatBytes(playingAsset.record.sizeBytes)}
                 </span>
               </div>
-              <h2 className="mt-1 line-clamp-2 text-[15.5px] font-bold text-[#0F0F0F] dark:text-[#F1F1F1]">
+              <h2 className="mt-1 line-clamp-2 text-[1rem] font-bold text-[#0F0F0F] dark:text-[#F1F1F1]">
                 {playingAsset.record.title}
               </h2>
-              <p className="text-[12.5px] text-[#606060] dark:text-[#AAAAAA]">
+              <p className="text-[0.8125rem] text-[#606060] dark:text-[#AAAAAA]">
                 {playingAsset.record.creatorName}
               </p>
             </div>
             <button
               type="button"
               onClick={closeOfflinePlayer}
-              className="shrink-0 rounded-full bg-[#F2F2F2] px-3.5 py-1.5 text-[12.5px] font-semibold text-[#0F0F0F] hover:bg-[#E5E5E5] dark:bg-[#2F3336] dark:text-[#F1F1F1]"
+              className="shrink-0 rounded-full bg-[#F2F2F2] px-3.5 py-1.5 text-[0.8125rem] font-semibold text-[#0F0F0F] hover:bg-[#E5E5E5] dark:bg-[#2F3336] dark:text-[#F1F1F1]"
             >
               Close
             </button>
@@ -265,7 +265,7 @@ export function DownloadsView() {
       {playerError && (
         <div
           role="alert"
-          className="mx-3 mb-3 flex items-center gap-2 rounded-xl border border-[#E41E3F]/30 bg-[#FFF0F2] px-3.5 py-2.5 text-[13px] font-medium text-[#C41230] dark:bg-red-950/40 dark:text-red-300 sm:mx-0"
+          className="mx-3 mb-3 flex items-center gap-2 rounded-xl border border-[#E41E3F]/30 bg-[#FFF0F2] px-3.5 py-2.5 text-[0.8125rem] font-medium text-[#C41230] dark:bg-red-950/40 dark:text-red-300 sm:mx-0"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{playerError}</span>
@@ -285,10 +285,10 @@ export function DownloadsView() {
               <ArrowLeft className="h-4 w-4" />
             </button>
             <div>
-              <h1 className="text-[19px] font-bold tracking-[-0.015em] text-[#050505] dark:text-[#E4E6EB]">
+              <h1 className="text-[1.1875rem] font-bold tracking-[-0.015em] text-[#050505] dark:text-[#E4E6EB]">
                 Offline Downloads
               </h1>
-              <p className="text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+              <p className="text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                 Saved privately inside jabutefy for offline playback
               </p>
             </div>
@@ -298,7 +298,7 @@ export function DownloadsView() {
             <button
               type="button"
               onClick={() => setClearModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF0F2] px-3 py-1.5 text-[12.5px] font-bold text-[#E41E3F] transition-colors hover:bg-[#FFE0E5] dark:bg-red-950/40"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF0F2] px-3 py-1.5 text-[0.8125rem] font-bold text-[#E41E3F] transition-colors hover:bg-[#FFE0E5] dark:bg-red-950/40"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Clear all</span>
@@ -308,7 +308,7 @@ export function DownloadsView() {
 
         {/* Storage Usage Meter */}
         <div className="mt-4 rounded-xl bg-[#F7F8FA] p-3 dark:bg-[#1C1D1E]">
-          <div className="flex items-center justify-between text-[12.5px]">
+          <div className="flex items-center justify-between text-[0.8125rem]">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#050505] dark:text-[#E4E6EB]">
               <HardDrive className="h-4 w-4 text-[#0866FF]" />
               <span>Offline storage used</span>
@@ -346,14 +346,14 @@ export function DownloadsView() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-[13px] font-bold transition-colors ${
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-[0.8125rem] font-bold transition-colors ${
                   active
                     ? 'bg-white text-[#0866FF] shadow-xs dark:bg-[#2F3336] dark:text-[#5AA7FF]'
                     : 'text-[#65676B] hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:text-[#E4E6EB]'
                 }`}
               >
                 <span>{tab.label}</span>
-                <span className="font-mono-tabular text-[11.5px] opacity-80">({tab.count})</span>
+                <span className="font-mono-tabular text-[0.75rem] opacity-80">({tab.count})</span>
               </button>
             );
           })}
@@ -368,14 +368,14 @@ export function DownloadsView() {
               <Download className="h-7 w-7" />
             </div>
             <div>
-              <h2 className="text-[16px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+              <h2 className="text-[1rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
                 {activeTab === 'completed'
                   ? 'No offline videos yet'
                   : activeTab === 'downloading'
                     ? 'Nothing downloading right now'
                     : 'No failed downloads'}
               </h2>
-              <p className="mt-1 max-w-sm text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
+              <p className="mt-1 max-w-sm text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                 {activeTab === 'completed'
                   ? 'Tap Download on any video to save it privately inside jabutefy for offline watching.'
                   : activeTab === 'downloading'
@@ -387,7 +387,7 @@ export function DownloadsView() {
               <button
                 type="button"
                 onClick={() => navigate('video')}
-                className="rounded-full bg-[#0866FF] px-5 py-2 text-[13.5px] font-bold text-white hover:bg-[#075CE6]"
+                className="rounded-full bg-[#0866FF] px-5 py-2 text-[0.875rem] font-bold text-white hover:bg-[#075CE6]"
               >
                 Browse videos
               </button>
@@ -428,7 +428,7 @@ export function DownloadsView() {
                   )}
 
                   {rec.durationSec > 0 && (
-                    <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[10.5px] font-bold font-mono-tabular text-white">
+                    <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[0.6875rem] font-bold font-mono-tabular text-white">
                       {formatClock(rec.durationSec)}
                     </span>
                   )}
@@ -445,7 +445,7 @@ export function DownloadsView() {
                       }}
                       className="min-w-0 flex-1 text-left"
                     >
-                      <h3 className="line-clamp-2 text-[14px] font-bold leading-snug text-[#050505] dark:text-[#E4E6EB]">
+                      <h3 className="line-clamp-2 text-[0.875rem] font-bold leading-snug text-[#050505] dark:text-[#E4E6EB]">
                         {rec.title}
                       </h3>
                     </button>
@@ -463,17 +463,17 @@ export function DownloadsView() {
                     </button>
                   </div>
 
-                  <div className="mt-1 flex items-center gap-1.5 text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                  <div className="mt-1 flex items-center gap-1.5 text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                     <Avatar
                       src={isOnline ? rec.creatorAvatar : undefined}
                       name={rec.creatorName}
                       size="xs"
-                      className="h-4 w-4 text-[8px]"
+                      className="h-4 w-4 text-[0.6875rem]"
                     />
                     <span className="truncate font-medium">{rec.creatorName}</span>
                   </div>
 
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#65676B] dark:text-[#B0B3B8]">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                     <span className="font-mono-tabular">
                       {rec.status === 'completed'
                         ? formatBytes(rec.sizeBytes)
@@ -488,7 +488,7 @@ export function DownloadsView() {
                       </>
                     )}
                     {rec.status === 'completed' && rec.lastPositionSec > 3 && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EBF5FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EBF5FF] px-2 py-0.5 text-[0.6875rem] font-semibold text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
                         <Clock className="h-3 w-3" />
                         Resume {formatClock(rec.lastPositionSec)}
                       </span>
@@ -506,7 +506,7 @@ export function DownloadsView() {
                         />
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-[11.5px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+                        <span className="text-[0.75rem] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
                           {rec.paused ? `Paused · ${pct}%` : `Downloading · ${pct}%`}
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -514,7 +514,7 @@ export function DownloadsView() {
                             <button
                               type="button"
                               onClick={() => void resumeOfflineDownload(rec.postId)}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#0866FF] px-2.5 py-1 text-[11.5px] font-bold text-white"
+                              className="inline-flex items-center gap-1 rounded-full bg-[#0866FF] px-2.5 py-1 text-[0.75rem] font-bold text-white"
                             >
                               <Play className="h-3 w-3 fill-white" />
                               <span>Resume</span>
@@ -523,7 +523,7 @@ export function DownloadsView() {
                             <button
                               type="button"
                               onClick={() => void pauseOfflineDownload(rec.postId)}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#F0F2F5] px-2.5 py-1 text-[11.5px] font-bold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                              className="inline-flex items-center gap-1 rounded-full bg-[#F0F2F5] px-2.5 py-1 text-[0.75rem] font-bold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                             >
                               <Pause className="h-3 w-3" />
                               <span>Pause</span>
@@ -536,13 +536,13 @@ export function DownloadsView() {
 
                   {rec.status === 'failed' && (
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[11.5px] font-medium text-[#E41E3F]">
+                      <p className="text-[0.75rem] font-medium text-[#E41E3F]">
                         {rec.errorMessage || 'Download interrupted'}
                       </p>
                       <button
                         type="button"
                         onClick={() => void resumeOfflineDownload(rec.postId)}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#0866FF] px-3 py-1 text-[11.5px] font-bold text-white"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#0866FF] px-3 py-1 text-[0.75rem] font-bold text-white"
                       >
                         <RefreshCw className="h-3 w-3" />
                         <span>Retry</span>
@@ -555,7 +555,7 @@ export function DownloadsView() {
                       <button
                         type="button"
                         onClick={() => void openOfflinePlayer(rec.postId)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#0866FF] px-3.5 py-1 text-[12px] font-bold text-white transition-colors hover:bg-[#075CE6]"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#0866FF] px-3.5 py-1 text-[0.75rem] font-bold text-white transition-colors hover:bg-[#075CE6]"
                       >
                         <Play className="h-3 w-3 fill-white" />
                         <span>Play offline</span>
@@ -576,7 +576,7 @@ export function DownloadsView() {
         title="Clear all offline downloads?"
       >
         <div className="space-y-4">
-          <p className="text-[14px] leading-relaxed text-[#65676B] dark:text-[#B0B3B8]">
+          <p className="text-[0.875rem] leading-relaxed text-[#65676B] dark:text-[#B0B3B8]">
             This will remove all {records.length} saved offline videos and free{' '}
             <strong className="text-[#050505] dark:text-[#E4E6EB]">
               {formatBytes(storageInfo.usedByDownloadsBytes)}
@@ -587,7 +587,7 @@ export function DownloadsView() {
             <button
               type="button"
               onClick={() => setClearModalOpen(false)}
-              className="rounded-lg bg-[#E4E6EB] px-4 py-2 text-[14px] font-semibold text-[#050505] hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+              className="rounded-lg bg-[#E4E6EB] px-4 py-2 text-[0.875rem] font-semibold text-[#050505] hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
             >
               Cancel
             </button>
@@ -595,7 +595,7 @@ export function DownloadsView() {
               type="button"
               disabled={clearingAll}
               onClick={() => void handleConfirmClearAll()}
-              className="rounded-lg bg-[#E41E3F] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[#C81835] disabled:opacity-60"
+              className="rounded-lg bg-[#E41E3F] px-4 py-2 text-[0.875rem] font-semibold text-white hover:bg-[#C81835] disabled:opacity-60"
             >
               {clearingAll ? 'Clearing...' : 'Clear all'}
             </button>

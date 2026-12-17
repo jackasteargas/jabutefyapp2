@@ -196,7 +196,7 @@ export function AdminTeamManager() {
             <div className="flex items-center gap-1.5 font-semibold text-[#050505] dark:text-[#E4E6EB]">
               <span>{`${m.firstName} ${m.lastName}`.trim() || m.username}</span>
               {m.isMainAdmin && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[0.6875rem] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
                   <Crown className="h-3 w-3" /> Main Admin
                 </span>
               )}
@@ -218,7 +218,7 @@ export function AdminTeamManager() {
           <span className="inline-flex items-center gap-1 rounded-md bg-[#E7F3FF] px-2 py-0.5 text-xs font-semibold text-[#0866FF] dark:bg-[#0866FF]/20 dark:text-[#66A3FF]">
             <Shield className="h-3 w-3" /> {m.roleLabel}
           </span>
-          {m.notes && <p className="mt-0.5 text-[11px] text-[#65676B]">{m.notes}</p>}
+          {m.notes && <p className="mt-0.5 text-[0.75rem] text-[#65676B]">{m.notes}</p>}
         </div>
       ),
     },
@@ -238,7 +238,7 @@ export function AdminTeamManager() {
               m.permissions.map((p) => (
                 <span
                   key={p}
-                  className="rounded bg-[#F0F2F5] px-1.5 py-0.5 font-mono text-[11px] text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                  className="rounded bg-[#F0F2F5] px-1.5 py-0.5 font-mono text-[0.75rem] text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                 >
                   {p}
                 </span>
@@ -360,7 +360,7 @@ export function AdminTeamManager() {
                       }`}
                     >
                       <p className="font-bold">{preset.label}</p>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] opacity-80">{preset.description}</p>
+                      <p className="mt-0.5 line-clamp-2 text-[0.75rem] opacity-80">{preset.description}</p>
                     </button>
                   ))}
                 </div>
@@ -421,7 +421,7 @@ export function AdminTeamManager() {
                                 <p className="font-semibold text-[#050505] dark:text-[#E4E6EB]">
                                   {perm.label}
                                 </p>
-                                <p className="text-[11px] text-[#65676B]">{perm.description}</p>
+                                <p className="text-[0.75rem] text-[#65676B]">{perm.description}</p>
                               </div>
                             </label>
                           );

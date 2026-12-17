@@ -107,92 +107,6 @@ export const mediaAssets = pgTable(
   (table) => [index('media_assets_owner_idx').on(table.ownerId)]
 );
 
-export const groups = pgTable(
-  'groups',
-  {
-    id: serial('id').primaryKey(),
-    name: text('name').notNull(),
-    slug: text('slug').notNull().unique(),
-    description: text('description').notNull().default(''),
-    privacy: text('privacy').notNull().default('public'), // public | private
-    coverUrl: text('cover_url').notNull().default(''),
-    rules: text('rules').notNull().default(''),
-    creatorId: integer('creator_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
-  },
-  (table) => [index('groups_privacy_idx').on(table.privacy)]
-);
-
-export const groupMembers = pgTable(
-  'group_members',
-  {
-    id: serial('id').primaryKey(),
-    groupId: integer('group_id')
-      .references(() => groups.id, { onDelete: 'cascade' })
-      .notNull(),
-    userId: integer('user_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
-    role: text('role').notNull().default('member'), // admin | moderator | member
-    status: text('status').notNull().default('active'), // pending | active | banned
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-  },
-  (table) => [uniqueIndex('group_members_unique').on(table.groupId, table.userId)]
-);
-
-export const pages = pgTable(
-  'pages',
-  {
-    id: serial('id').primaryKey(),
-    name: text('name').notNull(),
-    slug: text('slug').notNull().unique(),
-    category: text('category').notNull().default('community'), // business | creator | community | organization
-    description: text('description').notNull().default(''),
-    avatarUrl: text('avatar_url').notNull().default(''),
-    coverUrl: text('cover_url').notNull().default(''),
-    ownerId: integer('owner_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
-  },
-  (table) => [index('pages_category_idx').on(table.category)]
-);
-
-export const pageFollowers = pgTable(
-  'page_followers',
-  {
-    id: serial('id').primaryKey(),
-    pageId: integer('page_id')
-      .references(() => pages.id, { onDelete: 'cascade' })
-      .notNull(),
-    userId: integer('user_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-  },
-  (table) => [uniqueIndex('page_followers_unique').on(table.pageId, table.userId)]
-);
-
-export const pageAdmins = pgTable(
-  'page_admins',
-  {
-    id: serial('id').primaryKey(),
-    pageId: integer('page_id')
-      .references(() => pages.id, { onDelete: 'cascade' })
-      .notNull(),
-    userId: integer('user_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
-    role: text('role').notNull().default('admin'), // admin | editor | moderator
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-  },
-  (table) => [uniqueIndex('page_admins_unique').on(table.pageId, table.userId)]
-);
-
 export const events = pgTable(
   'events',
   {
@@ -238,8 +152,6 @@ export const posts = pgTable(
     authorId: integer('author_id')
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
-    pageId: integer('page_id').references(() => pages.id, { onDelete: 'cascade' }),
     eventId: integer('event_id').references(() => events.id, { onDelete: 'cascade' }),
     sharedPostId: integer('shared_post_id'),
     postType: text('post_type').notNull().default('text'), // text | image | multi_image | video | link | shared
@@ -257,8 +169,6 @@ export const posts = pgTable(
   },
   (table) => [
     index('posts_author_created_idx').on(table.authorId, table.createdAt),
-    index('posts_group_idx').on(table.groupId),
-    index('posts_page_idx').on(table.pageId),
     index('posts_event_idx').on(table.eventId),
   ]
 );
@@ -534,7 +444,7 @@ export const reports = pgTable(
     reporterId: integer('reporter_id')
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    targetType: text('target_type').notNull(), // post | comment | user | group | page | listing
+    targetType: text('target_type').notNull(), // post | comment | user | listing
     targetId: integer('target_id').notNull(),
     reason: text('reason').notNull(),
     details: text('details').notNull().default(''),

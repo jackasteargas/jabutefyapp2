@@ -130,16 +130,10 @@ export function canViewPost(params: {
   authorPrivacyPosts: string;
   friendIds: Set<number>;
   blockedIds: Set<number>;
-  isGroupMember?: boolean;
-  groupPrivacy?: string;
 }): boolean {
-  const { viewerId, authorId, audience, friendIds, blockedIds, isGroupMember, groupPrivacy } = params;
+  const { viewerId, authorId, audience, friendIds, blockedIds } = params;
   if (blockedIds.has(authorId)) return false;
   if (viewerId !== null && viewerId === authorId) return true;
-
-  if (groupPrivacy === 'private') {
-    return Boolean(isGroupMember);
-  }
 
   if (audience === 'only_me') return false;
   if (audience === 'friends') {

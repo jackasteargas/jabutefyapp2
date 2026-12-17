@@ -62,10 +62,10 @@ export const UI_SCALE_OPTIONS: ReadonlyArray<{
   shortLabel: string;
   hint: string;
 }> = [
-  { value: 'small', label: 'Small', shortLabel: 'S', hint: 'Compact density' },
+  { value: 'small', label: 'Small', shortLabel: 'S', hint: 'Compact (85%)' },
   { value: 'medium', label: 'Medium', shortLabel: 'M', hint: 'Default balanced size' },
-  { value: 'large', label: 'Large', shortLabel: 'L', hint: 'Easier reading' },
-  { value: 'xlarge', label: 'Extra Large', shortLabel: 'XL', hint: 'Maximum text size' },
+  { value: 'large', label: 'Large', shortLabel: 'L', hint: 'Larger reading (120%)' },
+  { value: 'xlarge', label: 'Extra Large', shortLabel: 'XL', hint: 'Maximum size (140%)' },
 ];
 
 export function isValidUiScalePreset(value: string | null | undefined): value is UiScalePreset {

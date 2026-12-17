@@ -30,9 +30,11 @@ import {
   patchAuthorFollowInCaches,
   patchCommentReactionInCache,
   patchPostInCaches,
+  patchUserCountsInCaches,
   removeCommentFromCache,
   updateCommentInCache,
   upsertCommentInCache,
+  type UserFollowCountsPatch,
 } from '../lib/realtimeCache';
 import {
   VIDEOS_FEED_QUERY_KEY,
@@ -176,7 +178,7 @@ function YouTubeVideoCard({
           videoClassName="h-full w-full object-cover"
         />
         {entry.durationSec && entry.durationSec > 0 ? (
-          <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-bold font-mono-tabular text-white">
+          <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/80 px-1.5 py-0.5 text-[0.75rem] font-bold font-mono-tabular text-white">
             {formatDurationClock(entry.durationSec)}
           </span>
         ) : null}
@@ -197,10 +199,10 @@ function YouTubeVideoCard({
           onClick={() => onOpenWatch(entry)}
           className="min-w-0 flex-1 overflow-hidden text-left focus:outline-none"
         >
-          <h2 className="truncate text-[14.5px] font-bold leading-[1.28] text-[var(--fb-ink)]">
+          <h2 className="truncate text-[0.9375rem] font-bold leading-[1.28] text-[var(--fb-ink)]">
             {titleText}
           </h2>
-          <p className="mt-0.5 flex items-center truncate text-[12px] text-[var(--fb-ink-muted)]">
+          <p className="mt-0.5 flex items-center truncate text-[0.75rem] text-[var(--fb-ink-muted)]">
             <span className="inline-flex max-w-[140px] items-center gap-1 truncate">
               <span className="truncate">{post.author.fullName}</span>
               {post.author.isVerified && <VerifiedBadge size="xs" />}
@@ -494,37 +496,78 @@ function YouTubeWatchView({
     queryKey: ['profile-follow-status', post.author.username],
     queryFn: () =>
       apiFetch<{
-        profile?: { followerCount?: number };
-        friendshipStatus: 'self' | 'friends' | 'outgoing' | 'incoming' | 'none';
+        profile?: {
+          id?: number;
+          followerCount?: number;
+          followingCount?: number;
+          friendsCount?: number;
+          friendshipStatus?: 'self' | 'friends' | 'outgoing' | 'incoming' | 'none';
+        };
       }>(`/api/users/${encodeURIComponent(post.author.username)}`),
     enabled: Boolean(isOnline),
   });
 
-  const friendshipStatus = authorProfileQuery.data?.friendshipStatus ?? 'none';
+  const friendshipStatus =
+    authorProfileQuery.data?.profile?.friendshipStatus ?? post.author.friendshipStatus ?? 'none';
+  const followerCount =
+    authorProfileQuery.data?.profile?.followerCount ?? post.author.followerCount ?? 0;
   const isFollowing = friendshipStatus === 'friends' || friendshipStatus === 'outgoing';
 
   const followMutation = useMutation({
     mutationFn: async () => {
       if (isFollowing) {
-        return apiFetch(`/api/friends/${post.authorId}`, { method: 'DELETE' });
+        return apiFetch<{ status: 'none'; counts?: UserFollowCountsPatch[] }>(
+          `/api/friends/${post.authorId}`,
+          { method: 'DELETE' }
+        );
       }
       if (friendshipStatus === 'incoming') {
-        return apiFetch('/api/friends/respond', {
-          method: 'POST',
-          body: JSON.stringify({ requesterId: post.authorId, action: 'accept' }),
-        });
+        return apiFetch<{ status: 'friends' | 'none'; counts?: UserFollowCountsPatch[] }>(
+          '/api/friends/respond',
+          {
+            method: 'POST',
+            body: JSON.stringify({ requesterId: post.authorId, action: 'accept' }),
+          }
+        );
       }
-      return apiFetch('/api/friends/request', {
-        method: 'POST',
-        body: JSON.stringify({ targetUserId: post.authorId }),
-      });
+      return apiFetch<{ status: 'friends' | 'outgoing'; counts?: UserFollowCountsPatch[] }>(
+        '/api/friends/request',
+        {
+          method: 'POST',
+          body: JSON.stringify({ targetUserId: post.authorId }),
+        }
+      );
     },
-    onSuccess: () => {
+    onMutate: () => {
+      const prev = friendshipStatus;
+      const next =
+        prev === 'friends' || prev === 'outgoing'
+          ? 'none'
+          : prev === 'incoming'
+            ? 'friends'
+            : 'outgoing';
+      patchAuthorFollowInCaches(queryClient, post.authorId, next);
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) {
+        patchAuthorFollowInCaches(queryClient, post.authorId, ctx.prev);
+      }
+    },
+    onSuccess: (res) => {
+      if (res?.status) {
+        patchAuthorFollowInCaches(queryClient, post.authorId, res.status);
+      }
+      if (Array.isArray(res?.counts)) {
+        patchUserCountsInCaches(queryClient, res.counts, user?.id);
+      }
       queryClient.invalidateQueries({
         queryKey: ['profile-follow-status', post.author.username],
       });
       queryClient.invalidateQueries({ queryKey: ['profile', post.author.username] });
       queryClient.invalidateQueries({ queryKey: ['friends'] });
+      queryClient.invalidateQueries({ queryKey: ['creator-suggestions'] });
+      queryClient.invalidateQueries({ queryKey: ['creator-insights'] });
     },
   });
 
@@ -785,7 +828,7 @@ function YouTubeWatchView({
     return (
       <div className="space-y-2.5 px-3 pb-4 pt-2 lg:px-0 lg:py-0">
         {recommendedEntries.length === 0 ? (
-          <p className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3.5 text-[12.5px] text-[var(--fb-ink-muted)]">
+          <p className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
             {recsQuery.isLoading ? 'Finding related videos...' : 'No other videos uploaded yet.'}
           </p>
         ) : (
@@ -861,7 +904,7 @@ function YouTubeWatchView({
                             ? sug.durationSec
                             : probedDurations[sug.post.id];
                         return dur && dur > 0 ? (
-                          <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 text-[10px] font-bold font-mono-tabular text-white">
+                          <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 text-[0.6875rem] font-bold font-mono-tabular text-white">
                             {formatDurationClock(dur)}
                           </span>
                         ) : null;
@@ -870,14 +913,14 @@ function YouTubeWatchView({
 
                     {/* Title, creator name, views, upload date */}
                     <div className="min-w-0 flex-1 overflow-hidden py-0.5">
-                      <h3 className="truncate text-[13px] font-bold leading-[1.3] text-[var(--fb-ink)]">
+                      <h3 className="truncate text-[0.8125rem] font-bold leading-[1.3] text-[var(--fb-ink)]">
                         {sugTitle}
                       </h3>
-                      <p className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-[11.5px] font-medium text-[var(--fb-ink-muted)]">
+                      <p className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-[0.75rem] font-medium text-[var(--fb-ink-muted)]">
                         <span className="truncate">{sug.post.author.fullName}</span>
                         {sug.post.author.isVerified && <VerifiedBadge size="xs" />}
                       </p>
-                      <p className="mt-0.5 truncate text-[11px] text-[var(--fb-ink-muted)]">
+                      <p className="mt-0.5 truncate text-[0.75rem] text-[var(--fb-ink-muted)]">
                         <span className="font-mono-tabular">
                           {formatCompactCount(sugViews)} {sugViews === 1 ? 'view' : 'views'}
                         </span>
@@ -920,7 +963,7 @@ function YouTubeWatchView({
                   type="button"
                   disabled={recsQuery.isFetchingNextPage}
                   onClick={() => void recsQuery.fetchNextPage()}
-                  className="rounded-full bg-[var(--fb-button)] px-4 py-1.5 text-[12px] font-bold text-[var(--fb-ink)] hover:bg-[var(--fb-button-hover)]"
+                  className="rounded-full bg-[var(--fb-button)] px-4 py-1.5 text-[0.75rem] font-bold text-[var(--fb-ink)] hover:bg-[var(--fb-button-hover)]"
                 >
                   {recsQuery.isFetchingNextPage ? 'Loading more...' : 'Show more videos'}
                 </button>
@@ -982,7 +1025,7 @@ function YouTubeWatchView({
           <div className="bg-[var(--fb-surface)] pb-3 lg:bg-transparent lg:pb-6">
             {/* Title */}
             <div className="px-3 pt-2.5 sm:px-4 lg:px-0 lg:pt-0">
-              <h1 className="text-[16.5px] font-bold leading-snug tracking-[-0.015em] text-[var(--fb-ink)] sm:text-[18.5px] lg:text-[20px]">
+              <h1 className="text-[1.0625rem] font-bold leading-snug tracking-[-0.015em] text-[var(--fb-ink)] sm:text-[1.1875rem] lg:text-[1.25rem]">
                 <RichText text={titleText} />
               </h1>
             </div>
@@ -1002,12 +1045,17 @@ function YouTubeWatchView({
                     className="h-9 w-9 shrink-0 lg:h-10 lg:w-10"
                   />
                   <div className="min-w-0">
-                    <p className="inline-flex max-w-full items-center gap-1 truncate text-[14px] font-bold text-[var(--fb-ink)] group-hover:underline lg:text-[15px]">
+                    <p className="inline-flex max-w-full items-center gap-1 truncate text-[0.875rem] font-bold text-[var(--fb-ink)] group-hover:underline lg:text-[0.9375rem]">
                       <span className="truncate">{post.author.fullName}</span>
                       {post.author.isVerified && <VerifiedBadge size="sm" />}
                     </p>
-                    <p className="font-display-script truncate text-[12.5px] text-[var(--fb-ink-muted)] lg:text-[13px]">
-                      @{post.author.username}
+                    <p className="truncate text-[0.8125rem] text-[var(--fb-ink-muted)] lg:text-[0.8125rem]">
+                      <span className="font-display-script">@{post.author.username}</span>
+                      <span className="mx-1.5" aria-hidden="true">·</span>
+                      <span className="font-mono-tabular">
+                        {formatCompactCount(followerCount)}{' '}
+                        {followerCount === 1 ? 'follower' : 'followers'}
+                      </span>
                     </p>
                   </div>
                 </button>
@@ -1025,7 +1073,7 @@ function YouTubeWatchView({
                     }
                   }}
                   title={isOwnVideo ? 'Your own channel' : undefined}
-                  className={`shrink-0 rounded-full px-4 py-1.5 text-[12.5px] font-bold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 lg:ml-1 lg:px-4.5 lg:py-2 lg:text-[13px] ${
+                  className={`shrink-0 rounded-full px-4 py-1.5 text-[0.8125rem] font-bold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 lg:ml-1 lg:px-4.5 lg:py-2 lg:text-[0.8125rem] ${
                     isFollowing && !isOwnVideo
                       ? 'bg-[var(--fb-button)] text-[var(--fb-ink)] hover:bg-[var(--fb-button-hover)]'
                       : 'bg-[var(--fb-ink)] text-[var(--fb-canvas)] hover:opacity-90'
@@ -1058,7 +1106,7 @@ function YouTubeWatchView({
                     burstKey={loveBurstKey}
                     className="h-[18px] w-[18px]"
                   />
-                  <span className="font-mono-tabular text-[12.5px] font-semibold">
+                  <span className="font-mono-tabular text-[0.8125rem] font-semibold">
                     {formatCompactCount(localTotal)}
                   </span>
                 </button>
@@ -1076,7 +1124,7 @@ function YouTubeWatchView({
                   ) : (
                     <SocialShareIcon className="h-[18px] w-[18px]" />
                   )}
-                  <span className="hidden text-[12.5px] font-semibold lg:inline">
+                  <span className="hidden text-[0.8125rem] font-semibold lg:inline">
                     {copied ? 'Copied' : 'Share'}
                   </span>
                 </button>
@@ -1128,7 +1176,7 @@ function YouTubeWatchView({
                     ) : (
                       <Download className="h-[18px] w-[18px]" />
                     )}
-                    <span className="hidden text-[12.5px] font-semibold lg:inline">
+                    <span className="hidden text-[0.8125rem] font-semibold lg:inline">
                       {downloadRec?.status === 'completed'
                         ? 'Saved'
                         : downloadRec?.status === 'downloading'
@@ -1168,7 +1216,7 @@ function YouTubeWatchView({
                     filled={localSaved || inAnyPlaylist}
                     className="h-[18px] w-[18px]"
                   />
-                  <span className="hidden text-[12.5px] font-semibold lg:inline">
+                  <span className="hidden text-[0.8125rem] font-semibold lg:inline">
                     {localSaved || inAnyPlaylist ? 'Saved' : 'Save'}
                   </span>
                 </button>
@@ -1187,7 +1235,7 @@ function YouTubeWatchView({
             </div>
 
             {downloadNotice && (
-              <p className="mt-1.5 px-3 text-[12px] font-medium text-[#E41E3F] sm:px-4 lg:px-0">
+              <p className="mt-1.5 px-3 text-[0.75rem] font-medium text-[#E41E3F] sm:px-4 lg:px-0">
                 {downloadNotice}
               </p>
             )}
@@ -1198,7 +1246,7 @@ function YouTubeWatchView({
                 <button
                   type="button"
                   onClick={() => setDescOpen((v) => !v)}
-                  className="flex w-full flex-wrap items-center gap-1.5 text-left text-[12.5px] font-semibold text-[var(--fb-ink)]"
+                  className="flex w-full flex-wrap items-center gap-1.5 text-left text-[0.8125rem] font-semibold text-[var(--fb-ink)]"
                 >
                   <span className="font-mono-tabular">
                     {formatCompactCount(views)} {views === 1 ? 'view' : 'views'}
@@ -1206,7 +1254,7 @@ function YouTubeWatchView({
                   <span className="text-[var(--fb-ink-muted)]">·</span>
                   <span className="text-[var(--fb-ink-muted)]">{formatRelativeTime(post.createdAt)}</span>
                   {description && (
-                    <span className="ml-auto text-[12px] font-bold text-[var(--fb-blue)]">
+                    <span className="ml-auto text-[0.75rem] font-bold text-[var(--fb-blue)]">
                       {descOpen ? 'Show less' : 'Show description'}
                     </span>
                   )}
@@ -1215,7 +1263,7 @@ function YouTubeWatchView({
                 {descOpen && description && (
                   <div
                     data-desc-scroll="true"
-                    className="mt-2 max-h-36 overflow-y-auto border-t border-[var(--fb-border)]/50 pt-2 text-[13px] leading-relaxed whitespace-pre-wrap text-[var(--fb-ink)]"
+                    className="mt-2 max-h-36 overflow-y-auto border-t border-[var(--fb-border)]/50 pt-2 text-[0.8125rem] leading-relaxed whitespace-pre-wrap text-[var(--fb-ink)]"
                   >
                     <RichText text={description} />
                   </div>
@@ -1231,8 +1279,8 @@ function YouTubeWatchView({
                 className="w-full rounded-xl border border-[var(--fb-border)]/65 bg-[var(--fb-surface-alt)] px-3 py-2 text-left transition-colors hover:bg-[var(--fb-button-hover)]"
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-bold text-[var(--fb-ink)]">Comments</span>
-                  <span className="font-mono-tabular text-[12px] font-semibold text-[var(--fb-ink-muted)]">
+                  <span className="text-[0.8125rem] font-bold text-[var(--fb-ink)]">Comments</span>
+                  <span className="font-mono-tabular text-[0.75rem] font-semibold text-[var(--fb-ink-muted)]">
                     {formatCompactCount(commentsList.length)}
                   </span>
                 </div>
@@ -1243,9 +1291,9 @@ function YouTubeWatchView({
                       src={topPreviewComment.author.avatarUrl}
                       name={topPreviewComment.author.fullName}
                       size="xs"
-                      className="h-6 w-6 shrink-0 text-[9px]"
+                      className="h-6 w-6 shrink-0 text-[0.6875rem]"
                     />
-                    <p className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--fb-ink)]">
+                    <p className="min-w-0 flex-1 truncate text-[0.8125rem] text-[var(--fb-ink)]">
                       <span className="mr-1.5 font-semibold">
                         @{topPreviewComment.author.username}
                       </span>
@@ -1255,7 +1303,7 @@ function YouTubeWatchView({
                     </p>
                   </div>
                 ) : (
-                  <p className="mt-1 text-[12px] text-[var(--fb-ink-muted)]">
+                  <p className="mt-1 text-[0.75rem] text-[var(--fb-ink-muted)]">
                     Be the first to share a comment on this video.
                   </p>
                 )}
@@ -1265,8 +1313,8 @@ function YouTubeWatchView({
             {/* Desktop Inline Comments Section */}
             <div className="mt-4 hidden rounded-2xl border border-[var(--fb-border)]/70 bg-[var(--fb-surface)] p-4 lg:block">
               <div className="mb-3 flex items-center gap-2">
-                <h2 className="text-[15px] font-bold text-[var(--fb-ink)]">Comments</h2>
-                <span className="font-mono-tabular text-[13px] font-semibold text-[var(--fb-ink-muted)]">
+                <h2 className="text-[0.9375rem] font-bold text-[var(--fb-ink)]">Comments</h2>
+                <span className="font-mono-tabular text-[0.8125rem] font-semibold text-[var(--fb-ink-muted)]">
                   {formatCompactCount(commentsList.length)}
                 </span>
               </div>
@@ -1299,7 +1347,7 @@ function YouTubeWatchView({
 
       {/* SECTION 8 (Desktop Right Sidebar): Up Next Recommended Videos */}
       <aside className="hidden h-full overflow-y-auto border-l border-[var(--fb-border)]/75 bg-[var(--fb-surface)]/45 p-4 no-scrollbar lg:block">
-        <h2 className="mb-3 px-1 text-[14px] font-bold tracking-tight text-[var(--fb-ink)]">
+        <h2 className="mb-3 px-1 text-[0.875rem] font-bold tracking-tight text-[var(--fb-ink)]">
           Up next
         </h2>
         {renderSuggestionsList()}
@@ -1355,7 +1403,7 @@ function YouTubeWatchView({
                 setMoreMenuOpen(false);
                 setQueueOpen(true);
               }}
-              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[14px] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
+              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[0.875rem] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
             >
               <ListVideo className="h-4.5 w-4.5 text-[#0866FF]" />
               <span>Watch queue ({effectiveQueue.length})</span>
@@ -1375,7 +1423,7 @@ function YouTubeWatchView({
                 });
                 setMoreMenuOpen(false);
               }}
-              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[14px] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
+              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[0.875rem] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
             >
               <ListPlus className="h-4.5 w-4.5" />
               <span>Add to watch queue</span>
@@ -1387,7 +1435,7 @@ function YouTubeWatchView({
                 setMoreMenuOpen(false);
                 navigate('downloads');
               }}
-              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[14px] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
+              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[0.875rem] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
             >
               <HardDriveDownload className="h-4.5 w-4.5" />
               <span>Offline downloads</span>
@@ -1399,7 +1447,7 @@ function YouTubeWatchView({
                 setMoreMenuOpen(false);
                 void handleShare();
               }}
-              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[14px] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
+              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[0.875rem] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
             >
               <Share2 className="h-4.5 w-4.5" />
               <span>Share or copy link</span>
@@ -1411,7 +1459,7 @@ function YouTubeWatchView({
                 setMoreMenuOpen(false);
                 navigate('profile', { username: post.author.username });
               }}
-              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[14px] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
+              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-[0.875rem] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
             >
               <User className="h-4.5 w-4.5" />
               <span>View @{post.author.username}</span>
@@ -1420,7 +1468,7 @@ function YouTubeWatchView({
             <button
               type="button"
               onClick={() => setMoreMenuOpen(false)}
-              className="mt-1 flex w-full items-center justify-center rounded-xl bg-[#F2F2F2] px-4 py-2.5 text-[13.5px] font-bold hover:bg-[#E5E5E5] dark:bg-[#2A2D31] dark:hover:bg-[#363A3F]"
+              className="mt-1 flex w-full items-center justify-center rounded-xl bg-[#F2F2F2] px-4 py-2.5 text-[0.875rem] font-bold hover:bg-[#E5E5E5] dark:bg-[#2A2D31] dark:hover:bg-[#363A3F]"
             >
               Cancel
             </button>
@@ -1584,18 +1632,27 @@ function ReelSlide({
   const followMutation = useMutation({
     mutationFn: async () => {
       if (isFollowing) {
-        return apiFetch<{ status: 'none' }>(`/api/friends/${post.authorId}`, { method: 'DELETE' });
+        return apiFetch<{ status: 'none'; counts?: UserFollowCountsPatch[] }>(
+          `/api/friends/${post.authorId}`,
+          { method: 'DELETE' }
+        );
       }
       if (localFollowStatus === 'incoming') {
-        return apiFetch<{ status: 'friends' | 'none' }>('/api/friends/respond', {
-          method: 'POST',
-          body: JSON.stringify({ requesterId: post.authorId, action: 'accept' }),
-        });
+        return apiFetch<{ status: 'friends' | 'none'; counts?: UserFollowCountsPatch[] }>(
+          '/api/friends/respond',
+          {
+            method: 'POST',
+            body: JSON.stringify({ requesterId: post.authorId, action: 'accept' }),
+          }
+        );
       }
-      return apiFetch<{ status: 'friends' | 'outgoing' }>('/api/friends/request', {
-        method: 'POST',
-        body: JSON.stringify({ targetUserId: post.authorId }),
-      });
+      return apiFetch<{ status: 'friends' | 'outgoing'; counts?: UserFollowCountsPatch[] }>(
+        '/api/friends/request',
+        {
+          method: 'POST',
+          body: JSON.stringify({ targetUserId: post.authorId }),
+        }
+      );
     },
     onMutate: () => {
       const prev = localFollowStatus;
@@ -1620,7 +1677,16 @@ function ReelSlide({
         setLocalFollowStatus(res.status);
         patchAuthorFollowInCaches(queryClient, post.authorId, res.status);
       }
+      if (Array.isArray(res?.counts)) {
+        patchUserCountsInCaches(queryClient, res.counts, user?.id);
+      }
       queryClient.invalidateQueries({ queryKey: ['friends'] });
+      queryClient.invalidateQueries({ queryKey: ['profile', post.author.username] });
+      queryClient.invalidateQueries({
+        queryKey: ['profile-follow-status', post.author.username],
+      });
+      queryClient.invalidateQueries({ queryKey: ['creator-suggestions'] });
+      queryClient.invalidateQueries({ queryKey: ['creator-insights'] });
     },
   });
 
@@ -1892,7 +1958,7 @@ function ReelSlide({
 
         {/* Hold-for-2x Speed indicator */}
         {speed2x && (
-          <div className="pointer-events-none absolute bottom-24 left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/65 px-3 py-1 text-[12px] font-bold tracking-wide text-white backdrop-blur-sm">
+          <div className="pointer-events-none absolute bottom-24 left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/65 px-3 py-1 text-[0.75rem] font-bold tracking-wide text-white backdrop-blur-sm">
             2x speed »
           </div>
         )}
@@ -1918,7 +1984,7 @@ function ReelSlide({
 
         {/* Scrubbing timestamp pill */}
         {scrubbing && duration > 0 && (
-          <div className="pointer-events-none absolute bottom-10 left-1/2 z-30 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 font-mono-tabular text-[13px] font-bold text-white backdrop-blur-sm">
+          <div className="pointer-events-none absolute bottom-10 left-1/2 z-30 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 font-mono-tabular text-[0.8125rem] font-bold text-white backdrop-blur-sm">
             {formatDurationClock(currentTimeSec)} / {formatDurationClock(duration)}
           </div>
         )}
@@ -1936,12 +2002,12 @@ function ReelSlide({
             <button
               type="button"
               onClick={() => navigate('profile', { username: post.author.username })}
-              className="inline-flex max-w-full items-center gap-1 truncate text-[16px] text-white drop-shadow hover:underline"
+              className="inline-flex max-w-full items-center gap-1 truncate text-[1rem] text-white drop-shadow hover:underline"
             >
               <span className="font-display-script truncate">@{post.author.username}</span>
               {post.author.isVerified && <VerifiedBadge size="sm" />}
             </button>
-            <span className="text-[12px] text-white/75 drop-shadow">
+            <span className="text-[0.75rem] text-white/75 drop-shadow">
               · {formatRelativeTime(post.createdAt)}
             </span>
           </div>
@@ -1950,7 +2016,7 @@ function ReelSlide({
           {post.content && (
             <div className="mt-1.5">
               <p
-                className={`whitespace-pre-wrap text-[13.5px] leading-[1.38] text-white/95 drop-shadow ${
+                className={`whitespace-pre-wrap text-[0.875rem] leading-[1.38] text-white/95 drop-shadow ${
                   captionExpanded ? 'max-h-36 overflow-y-auto no-scrollbar' : 'line-clamp-2'
                 }`}
               >
@@ -1963,7 +2029,7 @@ function ReelSlide({
                 <button
                   type="button"
                   onClick={() => setCaptionExpanded((v) => !v)}
-                  className="mt-0.5 text-[12px] font-bold text-white/80 hover:text-white"
+                  className="mt-0.5 text-[0.75rem] font-bold text-white/80 hover:text-white"
                 >
                   {captionExpanded ? 'less' : 'more'}
                 </button>
@@ -1981,7 +2047,7 @@ function ReelSlide({
             <Music className="h-3.5 w-3.5 shrink-0 text-white drop-shadow" />
             <div className="min-w-0 flex-1 overflow-hidden">
               <div
-                className="animate-sound-marquee whitespace-nowrap text-[13px] font-medium drop-shadow"
+                className="animate-sound-marquee whitespace-nowrap text-[0.8125rem] font-medium drop-shadow"
                 style={{ animationPlayState: vinylPlaying ? 'running' : 'paused' }}
               >
                 <span className="pr-8">{soundMeta.title}</span>
@@ -2064,7 +2130,7 @@ function ReelSlide({
                 className="h-[30px] w-[30px]"
               />
             </span>
-            <span className="text-[11.5px] font-semibold font-mono-tabular drop-shadow">
+            <span className="text-[0.75rem] font-semibold font-mono-tabular drop-shadow">
               {formatCompactCount(localTotal)}
             </span>
           </button>
@@ -2077,7 +2143,7 @@ function ReelSlide({
             className="flex flex-col items-center gap-0.5 transition-transform active:scale-90"
           >
             <SocialCommentIcon filled className="h-[29px] w-[29px] drop-shadow" />
-            <span className="text-[11.5px] font-semibold font-mono-tabular drop-shadow">
+            <span className="text-[0.75rem] font-semibold font-mono-tabular drop-shadow">
               {formatCompactCount(post.commentCount)}
             </span>
           </button>
@@ -2128,13 +2194,13 @@ function ReelSlide({
               <>
                 <span
                   aria-hidden="true"
-                  className="animate-music-note-1 pointer-events-none absolute -top-1 left-0 text-[13px] font-bold text-white/90 drop-shadow"
+                  className="animate-music-note-1 pointer-events-none absolute -top-1 left-0 text-[0.8125rem] font-bold text-white/90 drop-shadow"
                 >
                   ♪
                 </span>
                 <span
                   aria-hidden="true"
-                  className="animate-music-note-2 pointer-events-none absolute top-1 -left-1.5 text-[11px] font-bold text-white/80 drop-shadow"
+                  className="animate-music-note-2 pointer-events-none absolute top-1 -left-1.5 text-[0.75rem] font-bold text-white/80 drop-shadow"
                 >
                   ♫
                 </span>
@@ -2762,7 +2828,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                   setActiveReelIdx(0);
                   reelContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="relative py-1 text-[16px] font-bold text-white drop-shadow"
+                className="relative py-1 text-[1rem] font-bold text-white drop-shadow"
               >
                 Reels
               </button>
@@ -2796,7 +2862,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
           <>
             <div className="flex items-center gap-2">
               <WatchVideoIcon className="h-[22px] w-[22px] text-[var(--fb-ink)]" />
-              <h1 className="text-[17px] font-bold tracking-[-0.015em]">Videos</h1>
+              <h1 className="text-[1.0625rem] font-bold tracking-[-0.015em]">Videos</h1>
             </div>
 
             <div className="flex items-center gap-2">
@@ -2823,7 +2889,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                 <button
                   type="button"
                   onClick={() => openUploadFor('video')}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--fb-blue)] px-3.5 py-1.5 text-[13px] font-bold text-white transition-colors active:scale-95 hover:bg-[var(--fb-blue-hover)]"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--fb-blue)] px-3.5 py-1.5 text-[0.8125rem] font-bold text-white transition-colors active:scale-95 hover:bg-[var(--fb-blue-hover)]"
                 >
                   <Plus className="h-4 w-4 stroke-[2.6]" />
                   <span>Upload</span>
@@ -2870,8 +2936,8 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                 <WatchVideoIcon className="h-8 w-8" />
               </div>
               <div>
-                <h2 className="text-[19px] font-bold">No videos yet</h2>
-                <p className="mt-1 max-w-sm text-[14px] text-[#606060] dark:text-[#AAAAAA]">
+                <h2 className="text-[1.1875rem] font-bold">No videos yet</h2>
+                <p className="mt-1 max-w-sm text-[0.875rem] text-[#606060] dark:text-[#AAAAAA]">
                   Upload a video (MP4, MOV, WebM up to 150MB) to watch it autoplay as you scroll.
                 </p>
               </div>
@@ -2879,7 +2945,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                 <button
                   type="button"
                   onClick={() => openUploadFor('video')}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#0866FF] px-5 py-2.5 text-[14px] font-bold text-white hover:bg-[#075CE6]"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#0866FF] px-5 py-2.5 text-[0.875rem] font-bold text-white hover:bg-[#075CE6]"
                 >
                   <Upload className="h-4 w-4" />
                   <span>Upload Video</span>
@@ -2911,8 +2977,8 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
             <Film className="h-8 w-8 text-white" />
           </div>
           <div>
-            <h2 className="text-[20px] font-bold">No reels yet</h2>
-            <p className="mt-1 max-w-xs text-[14px] text-white/75">
+            <h2 className="text-[1.25rem] font-bold">No reels yet</h2>
+            <p className="mt-1 max-w-xs text-[0.875rem] text-white/75">
               Upload your first vertical reel (MP4, MOV, WebM up to 150MB) and swipe smoothly.
             </p>
           </div>
@@ -2920,7 +2986,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
             <button
               type="button"
               onClick={() => openUploadFor('reel')}
-              className="inline-flex items-center gap-2 rounded-full bg-[#FF0033] px-6 py-2.5 text-[15px] font-bold text-white transition-colors hover:bg-[#E0002D]"
+              className="inline-flex items-center gap-2 rounded-full bg-[#FF0033] px-6 py-2.5 text-[0.9375rem] font-bold text-white transition-colors hover:bg-[#E0002D]"
             >
               <Upload className="h-4 w-4" />
               <span>Upload Reel</span>
@@ -3055,7 +3121,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                 className="relative flex shrink-0 cursor-grab touch-none flex-col items-center border-b border-[#EFF3F4] pb-2.5 pt-2 active:cursor-grabbing dark:border-[#2F3336]"
               >
                 <span className="mb-1.5 h-1 w-10 rounded-full bg-[#CED0D4] dark:bg-[#3E4042]" />
-                <h3 className="text-[14.5px] font-bold text-[#0F1419] dark:text-[#E7E9EA]">
+                <h3 className="text-[0.9375rem] font-bold text-[#0F1419] dark:text-[#E7E9EA]">
                   {formatCompactCount(commentPost.commentCount)}{' '}
                   {commentPost.commentCount === 1 ? 'comment' : 'comments'}
                 </h3>
@@ -3112,7 +3178,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
           >
             <div className="flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white text-[#050505] shadow-2xl dark:bg-[#18191A] dark:text-[#E4E6EB] sm:rounded-2xl">
               <div className="flex items-center justify-between border-b border-[#E4E6EB] px-4 py-3 dark:border-[#3E4042]">
-                <div className="flex items-center gap-2 text-[14px] font-bold">
+                <div className="flex items-center gap-2 text-[0.875rem] font-bold">
                   <Music className="h-4 w-4 text-[#FE2C55]" />
                   <span>Sound</span>
                 </div>
@@ -3140,7 +3206,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                     </span>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="line-clamp-2 text-[16px] font-bold leading-snug">
+                    <h3 className="line-clamp-2 text-[1rem] font-bold leading-snug">
                       {meta.title}
                     </h3>
                     <button
@@ -3149,11 +3215,11 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                         setSoundDrawerEntry(null);
                         navigate('profile', { username: meta.creatorUsername });
                       }}
-                      className="mt-0.5 text-[13px] font-medium text-[#65676B] hover:underline dark:text-[#B0B3B8]"
+                      className="mt-0.5 text-[0.8125rem] font-medium text-[#65676B] hover:underline dark:text-[#B0B3B8]"
                     >
                       {meta.creatorName} · @{meta.creatorUsername}
                     </button>
-                    <p className="mt-0.5 text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="mt-0.5 text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                       Original audio · {matchingReels.length}{' '}
                       {matchingReels.length === 1 ? 'reel' : 'reels'}
                     </p>
@@ -3162,7 +3228,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
 
                 {matchingReels.length > 0 && (
                   <div>
-                    <p className="mb-2 text-[12.5px] font-bold text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="mb-2 text-[0.8125rem] font-bold text-[#65676B] dark:text-[#B0B3B8]">
                       Reels using this sound
                     </p>
                     <div className="grid grid-cols-3 gap-1.5">
@@ -3196,7 +3262,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                                 className="h-full w-full object-cover"
                               />
                             )}
-                            <span className="absolute bottom-1 left-1.5 text-[10.5px] font-bold text-white drop-shadow">
+                            <span className="absolute bottom-1 left-1.5 text-[0.6875rem] font-bold text-white drop-shadow">
                               {formatCompactCount(getRealViewsCount(item.post))} views
                             </span>
                           </button>
@@ -3213,7 +3279,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                       setSoundDrawerEntry(null);
                       navigate('profile', { username: meta.creatorUsername });
                     }}
-                    className="flex-1 rounded-xl bg-[#F0F2F5] py-2.5 text-[13.5px] font-bold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                    className="flex-1 rounded-xl bg-[#F0F2F5] py-2.5 text-[0.875rem] font-bold text-[#050505] hover:bg-[#E4E6EB] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                   >
                     View creator
                   </button>
@@ -3225,7 +3291,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                         setSoundDrawerEntry(null);
                         openUploadFor('reel', soundLabel);
                       }}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#FE2C55] py-2.5 text-[13.5px] font-bold text-white hover:bg-[#E8254B]"
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#FE2C55] py-2.5 text-[0.875rem] font-bold text-white hover:bg-[#E8254B]"
                     >
                       <Music className="h-4 w-4" />
                       <span>Use this sound</span>

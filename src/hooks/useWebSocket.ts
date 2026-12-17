@@ -10,8 +10,10 @@ import {
   resolveWsUrl,
 } from '../lib/mobileRuntime';
 import {
+  patchAuthorFollowInCaches,
   patchCommentReactionInCache,
   patchPostInCaches,
+  patchUserCountsInCaches,
   prependPublicPostToFeeds,
   removeCommentFromCache,
   removePostFromCaches,
@@ -231,6 +233,18 @@ export function useWebSocket(
             queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
             queryClient.invalidateQueries({ queryKey: ['public-settings'] });
             queryClient.invalidateQueries({ queryKey: ['profile'] });
+          } else if (msg.event === 'user:follow_counts' && Array.isArray(msg.data?.counts)) {
+            patchUserCountsInCaches(queryClient, msg.data.counts, me?.id);
+          } else if (msg.event === 'user:follow_status' && isAuthed && msg.data?.targetUserId) {
+            patchAuthorFollowInCaches(
+              queryClient,
+              Number(msg.data.targetUserId),
+              msg.data.status
+            );
+            queryClient.invalidateQueries({ queryKey: ['friends'] });
+            queryClient.invalidateQueries({ queryKey: ['friend-suggestions'] });
+            queryClient.invalidateQueries({ queryKey: ['creator-suggestions'] });
+            queryClient.invalidateQueries({ queryKey: ['profile'] });
           } else if (msg.event === 'user:verified') {
             queryClient.invalidateQueries({ queryKey: ['profile'] });
             queryClient.invalidateQueries({ queryKey: ['feed'] });
@@ -243,8 +257,6 @@ export function useWebSocket(
               useAppStore.getState().setUser({ ...me, isVerified: msg.data.isVerified });
             }
           } else if (msg.event === 'community:deleted') {
-            queryClient.invalidateQueries({ queryKey: ['groups'] });
-            queryClient.invalidateQueries({ queryKey: ['pages'] });
             queryClient.invalidateQueries({ queryKey: ['marketplace'] });
           } else if (msg.event === 'account:status_changed' && isAuthed) {
             const nextStatus = msg.data?.status;
@@ -342,8 +354,6 @@ export function useWebSocket(
                 summary: `Admin team permissions ${msg.data?.action || 'updated'} for user #${msg.data?.userId}`,
               });
             } else if (msg.event === 'admin:community_updated') {
-              queryClient.invalidateQueries({ queryKey: ['admin', 'groups'] });
-              queryClient.invalidateQueries({ queryKey: ['admin', 'pages'] });
               queryClient.invalidateQueries({ queryKey: ['admin', 'marketplace'] });
             }
           }

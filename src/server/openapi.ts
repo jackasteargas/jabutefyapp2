@@ -49,14 +49,6 @@ export const openApiSpec = {
       get: { summary: 'List conversation messages' },
       post: { summary: 'Persist message to PostgreSQL and broadcast over WebSocket' },
     },
-    '/groups': {
-      get: { summary: 'List groups' },
-      post: { summary: 'Create group' },
-    },
-    '/pages': {
-      get: { summary: 'List public pages' },
-      post: { summary: 'Create public page' },
-    },
     '/marketplace': {
       get: { summary: 'Search & filter marketplace listings' },
       post: { summary: 'Create product listing' },

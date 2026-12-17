@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock, Hash, Search, TrendingUp, Users } from 'lucide-react';
+import { Clock, Hash, Search, TrendingUp } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { normalizeHashtag, prefetchRoute } from '../../lib/routePrefetch';
 import { useDebouncedValue } from '../../hooks/useMediaQuery';
@@ -26,12 +26,6 @@ type SearchActionItem =
       kind: 'hashtag';
       tag: string;
       count: number;
-    }
-  | {
-      key: string;
-      kind: 'group';
-      id: number;
-      name: string;
     }
   | {
       key: string;
@@ -86,7 +80,6 @@ export const QuickSearchPanel = forwardRef<
     variant?: 'popover' | 'sheet' | 'page';
     onSubmitQuery: (query: string) => void;
     onSelectUser: (username: string) => void;
-    onSelectGroup: (groupId: number) => void;
     useMouseDown?: boolean;
   }
 >(function QuickSearchPanel(
@@ -96,7 +89,6 @@ export const QuickSearchPanel = forwardRef<
     variant = 'sheet',
     onSubmitQuery,
     onSelectUser,
-    onSelectGroup,
     useMouseDown = false,
   },
   ref
@@ -148,7 +140,6 @@ export const QuickSearchPanel = forwardRef<
     queryFn: () =>
       apiFetch<{
         users: Array<{ id: number; username: string; fullName: string; avatarUrl: string }>;
-        groups: Array<{ id: number; name: string }>;
         hashtags?: Array<{ tag: string; count: number }>;
       }>(`/api/search?q=${encodeURIComponent(debounced)}`),
     enabled: Boolean(active && debounced.length >= 2),
@@ -186,7 +177,6 @@ export const QuickSearchPanel = forwardRef<
     0,
     variant === 'popover' ? 4 : 6
   );
-  const liveGroups = (liveSearchQuery.data?.groups || []).slice(0, variant === 'popover' ? 3 : 5);
 
   const items = useMemo<SearchActionItem[]>(() => {
     if (isLiveMode) {
@@ -209,14 +199,6 @@ export const QuickSearchPanel = forwardRef<
           kind: 'hashtag',
           tag: normalized,
           count: h.count,
-        });
-      }
-      for (const g of liveGroups) {
-        list.push({
-          key: `g-${g.id}`,
-          kind: 'group',
-          id: g.id,
-          name: g.name,
         });
       }
       list.push({
@@ -250,13 +232,11 @@ export const QuickSearchPanel = forwardRef<
       });
     }
     return list;
-  }, [isLiveMode, liveUsers, liveHashtags, liveGroups, trimmed, recentQueries, trendingTags, peopleSuggestions]);
+  }, [isLiveMode, liveUsers, liveHashtags, trimmed, recentQueries, trendingTags, peopleSuggestions]);
 
   const executeItem = (item: SearchActionItem) => {
     if (item.kind === 'user') {
       onSelectUser(item.username);
-    } else if (item.kind === 'group') {
-      onSelectGroup(item.id);
     } else if (item.kind === 'hashtag') {
       onSubmitQuery(item.tag);
     } else {
@@ -289,8 +269,6 @@ export const QuickSearchPanel = forwardRef<
     const handleHover = () => {
       if (item.kind === 'user') {
         prefetchRoute('profile', queryClient, { username: item.username, isAuthenticated: Boolean(user) });
-      } else if (item.kind === 'group') {
-        prefetchRoute('groups', queryClient, { isAuthenticated: Boolean(user) });
       } else {
         prefetchRoute('search', queryClient, { isAuthenticated: Boolean(user) });
       }
@@ -326,7 +304,7 @@ export const QuickSearchPanel = forwardRef<
       return <SuggestionRowsSkeleton />;
     }
 
-    const hasDirectMatches = liveUsers.length > 0 || liveHashtags.length > 0 || liveGroups.length > 0;
+    const hasDirectMatches = liveUsers.length > 0 || liveHashtags.length > 0;
 
     return (
       <div
@@ -355,10 +333,10 @@ export const QuickSearchPanel = forwardRef<
             >
               <Avatar src={u.avatarUrl} name={u.fullName} size="sm" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14.5px] font-medium text-[#050505] dark:text-[#E4E6EB]">
+                <p className="truncate text-[0.9375rem] font-medium text-[#050505] dark:text-[#E4E6EB]">
                   <HighlightMatch text={u.fullName} query={trimmed} />
                 </p>
-                <p className="truncate text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                   @<HighlightMatch text={u.username} query={trimmed} />
                 </p>
               </div>
@@ -389,49 +367,19 @@ export const QuickSearchPanel = forwardRef<
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
                   <Hash className="h-4 w-4" />
                 </span>
-                <span className="truncate text-[14.5px] font-semibold text-[#0866FF] dark:text-[#5AA7FF]">
+                <span className="truncate text-[0.9375rem] font-semibold text-[#0866FF] dark:text-[#5AA7FF]">
                   <HighlightMatch text={normalized} query={trimmed} />
                 </span>
               </span>
-              <span className="shrink-0 text-[12px] text-[#65676B] font-mono-tabular dark:text-[#B0B3B8]">
+              <span className="shrink-0 text-[0.75rem] text-[#65676B] font-mono-tabular dark:text-[#B0B3B8]">
                 {h.count} {h.count === 1 ? 'post' : 'posts'}
               </span>
             </button>
           );
         })}
 
-        {liveGroups.map((g) => {
-          const idx = nextIndex();
-          const item = items[idx];
-          if (!item) return null;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              role="option"
-              aria-selected={activeIdx === idx}
-              {...rowTriggerProps(item)}
-              className={`flex w-full items-center gap-3 rounded-xl text-left transition-colors active:scale-[0.99] ${rowPad} ${
-                activeIdx === idx
-                  ? 'bg-[#EBF5FF] dark:bg-[#263951]'
-                  : 'hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]'
-              }`}
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] text-[#0866FF] dark:bg-[#3A3B3C] dark:text-[#5AA7FF]">
-                <Users className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[14.5px] font-medium text-[#050505] dark:text-[#E4E6EB]">
-                  <HighlightMatch text={g.name} query={trimmed} />
-                </p>
-                <p className="text-[12px] text-[#65676B] dark:text-[#B0B3B8]">Group</p>
-              </div>
-            </button>
-          );
-        })}
-
         {!hasDirectMatches && !isStaleTyping && (
-          <p className="px-3 py-3 text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
+          <p className="px-3 py-3 text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
             No quick matches for &ldquo;{trimmed}&rdquo;
           </p>
         )}
@@ -447,7 +395,7 @@ export const QuickSearchPanel = forwardRef<
               role="option"
               aria-selected={activeIdx === idx}
               {...rowTriggerProps(submitItem)}
-              className={`flex w-full items-center gap-3 rounded-xl text-left text-[14px] font-semibold text-[#0866FF] transition-colors active:scale-[0.99] dark:text-[#5AA7FF] ${rowPad} ${
+              className={`flex w-full items-center gap-3 rounded-xl text-left text-[0.875rem] font-semibold text-[#0866FF] transition-colors active:scale-[0.99] dark:text-[#5AA7FF] ${rowPad} ${
                 activeIdx === idx
                   ? 'bg-[#EBF5FF] dark:bg-[#263951]'
                   : 'hover:bg-[#EBF5FF]/70 dark:hover:bg-[#263951]/60'
@@ -487,7 +435,7 @@ export const QuickSearchPanel = forwardRef<
       {recentQueries.length > 0 && (
         <section>
           <div className="mb-1 flex items-center justify-between px-2.5">
-            <h2 className="text-[13px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+            <h2 className="text-[0.8125rem] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
               Recent
             </h2>
             <button
@@ -502,7 +450,7 @@ export const QuickSearchPanel = forwardRef<
                   : undefined
               }
               onClick={useMouseDown ? undefined : () => clearRecentMutation.mutate()}
-              className="rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-[#0866FF] transition-colors hover:bg-[#EBF5FF] disabled:opacity-50 dark:text-[#5AA7FF] dark:hover:bg-[#263951]"
+              className="rounded-md px-1.5 py-0.5 text-[0.8125rem] font-semibold text-[#0866FF] transition-colors hover:bg-[#EBF5FF] disabled:opacity-50 dark:text-[#5AA7FF] dark:hover:bg-[#263951]"
             >
               Clear all
             </button>
@@ -528,7 +476,7 @@ export const QuickSearchPanel = forwardRef<
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F0F2F5] text-[#65676B] dark:bg-[#3A3B3C] dark:text-[#B0B3B8]">
                     <Clock className="h-4 w-4" />
                   </span>
-                  <span className="truncate text-[14.5px] text-[#050505] dark:text-[#E4E6EB]">
+                  <span className="truncate text-[0.9375rem] text-[#050505] dark:text-[#E4E6EB]">
                     {q}
                   </span>
                 </button>
@@ -540,7 +488,7 @@ export const QuickSearchPanel = forwardRef<
 
       {trendingTags.length > 0 && (
         <section>
-          <h2 className="mb-1 px-2.5 text-[13px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+          <h2 className="mb-1 px-2.5 text-[0.8125rem] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
             Trending topics
           </h2>
           <div className="space-y-0.5">
@@ -567,11 +515,11 @@ export const QuickSearchPanel = forwardRef<
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
                       <TrendingUp className="h-4 w-4" />
                     </span>
-                    <span className="truncate text-[14.5px] font-semibold text-[#0866FF] dark:text-[#5AA7FF]">
+                    <span className="truncate text-[0.9375rem] font-semibold text-[#0866FF] dark:text-[#5AA7FF]">
                       {normalized}
                     </span>
                   </span>
-                  <span className="shrink-0 text-[12px] text-[#65676B] font-mono-tabular dark:text-[#B0B3B8]">
+                  <span className="shrink-0 text-[0.75rem] text-[#65676B] font-mono-tabular dark:text-[#B0B3B8]">
                     {h.count} {h.count === 1 ? 'post' : 'posts'}
                   </span>
                 </button>
@@ -583,7 +531,7 @@ export const QuickSearchPanel = forwardRef<
 
       {peopleSuggestions.length > 0 && (
         <section>
-          <h2 className="mb-1 px-2.5 text-[13px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+          <h2 className="mb-1 px-2.5 text-[0.8125rem] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
             People to discover
           </h2>
           <div className="space-y-0.5">
@@ -606,10 +554,10 @@ export const QuickSearchPanel = forwardRef<
                 >
                   <Avatar src={u.avatarUrl} name={u.fullName} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                    <p className="truncate text-[0.9375rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                       {u.fullName}
                     </p>
-                    <p className="truncate text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                       {item.subtitle}
                     </p>
                   </div>
@@ -621,8 +569,8 @@ export const QuickSearchPanel = forwardRef<
       )}
 
       {isEmptyEverywhere && (
-        <p className="px-4 py-8 text-center text-[13.5px] text-[#65676B] dark:text-[#B0B3B8]">
-          Search for people, groups, posts, or #hashtags.
+        <p className="px-4 py-8 text-center text-[0.875rem] text-[#65676B] dark:text-[#B0B3B8]">
+          Search for people, posts, or #hashtags.
         </p>
       )}
     </div>

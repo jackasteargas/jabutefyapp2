@@ -275,14 +275,14 @@ export function HomeMediaShelf({
   if (isHidden) {
     return (
       <Card flushMobile className="flex items-center justify-between gap-3 px-3.5 py-2.5 sm:rounded-xl sm:px-4">
-        <p className="min-w-0 truncate text-[13.5px] font-medium text-[#65676B] dark:text-[#B0B3B8]">
+        <p className="min-w-0 truncate text-[0.875rem] font-medium text-[#65676B] dark:text-[#B0B3B8]">
           {titleLabel} hidden for now
         </p>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => onUndoHideShelf(shelfId)}
-            className="min-h-[36px] rounded-lg px-2.5 text-[13.5px] font-semibold text-[#0866FF] transition-colors hover:bg-[#EBF5FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:text-[#5AA7FF] dark:hover:bg-[#263951]"
+            className="min-h-[36px] rounded-lg px-2.5 text-[0.875rem] font-semibold text-[#0866FF] transition-colors hover:bg-[#EBF5FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] dark:text-[#5AA7FF] dark:hover:bg-[#263951]"
           >
             Undo
           </button>
@@ -343,7 +343,7 @@ export function HomeMediaShelf({
                   setHeaderMenuOpen(false);
                   onSeeAll(kind);
                 }}
-                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[0.875rem] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
               >
                 <Play className="h-4 w-4 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
                 <span>{seeAllLabel}</span>
@@ -355,7 +355,7 @@ export function HomeMediaShelf({
                   setHeaderMenuOpen(false);
                   onHideShelf(shelfId);
                 }}
-                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[0.875rem] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
               >
                 <EyeOff className="h-4 w-4 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
                 <span>Hide for now</span>
@@ -382,7 +382,7 @@ export function HomeMediaShelf({
               return (
                 <article
                   key={post.id}
-                  className="group relative w-[140px] shrink-0 snap-start sm:w-[166px]"
+                  className="group relative w-[9.5rem] shrink-0 snap-start sm:w-[10.5rem]"
                 >
                   <button
                     type="button"
@@ -404,11 +404,11 @@ export function HomeMediaShelf({
                       aria-hidden="true"
                     />
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 px-2.5 pb-2.5 pt-2 text-left text-white">
-                      <p className="inline-flex max-w-full items-center gap-1 truncate text-[12.5px] font-semibold leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
+                      <p className="inline-flex max-w-full items-center gap-1 truncate text-[0.8125rem] font-semibold leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
                         <span className="truncate">{post.author.fullName}</span>
                         {post.author.isVerified && <VerifiedBadge size="xs" />}
                       </p>
-                      <p className="mt-0.5 flex items-center gap-1 text-[11.5px] font-medium text-white/90 font-mono-tabular drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
+                      <p className="mt-0.5 flex items-center gap-1 text-[0.75rem] font-medium text-white/90 font-mono-tabular drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
                         <Play className="h-3 w-3 shrink-0 fill-white stroke-white" aria-hidden="true" />
                         <span>{formatCompactCount(views)}</span>
                       </p>
@@ -433,7 +433,7 @@ export function HomeMediaShelf({
             return (
               <article
                 key={post.id}
-                className="group w-[252px] shrink-0 snap-start sm:w-[278px]"
+                className="group w-[16.5rem] shrink-0 snap-start sm:w-[18rem]"
               >
                 <button
                   type="button"
@@ -447,7 +447,7 @@ export function HomeMediaShelf({
                     alt={title}
                   />
                   {video.durationSec && video.durationSec > 0 ? (
-                    <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-semibold leading-none tracking-tight text-white font-mono-tabular">
+                    <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[0.75rem] font-semibold leading-none tracking-tight text-white font-mono-tabular">
                       {formatDurationClock(video.durationSec)}
                     </span>
                   ) : null}
@@ -468,11 +468,11 @@ export function HomeMediaShelf({
                     onClick={() => onOpenItem(post, 'video')}
                     className="min-w-0 flex-1 overflow-hidden text-left focus-visible:outline-none"
                   >
-                    <h3 className="truncate text-[length:calc(var(--apk-post-author-size)-1px)] font-bold leading-[1.3] text-[var(--fb-ink)]">
+                    <h3 className="truncate text-[length:var(--apk-post-author-sm-size)] font-bold leading-[1.3] text-[var(--fb-ink)]">
                       {title}
                     </h3>
-                    <p className="mt-0.5 flex items-center truncate text-[length:calc(var(--apk-post-meta-size)-1px)] leading-snug text-[var(--fb-ink-muted)]">
-                      <span className="inline-flex max-w-[125px] items-center gap-1 truncate">
+                    <p className="mt-0.5 flex items-center truncate text-[length:var(--apk-post-meta-sm-size)] leading-snug text-[var(--fb-ink-muted)]">
+                      <span className="inline-flex max-w-[8.5rem] items-center gap-1 truncate">
                         <span className="truncate">{post.author.fullName}</span>
                         {post.author.isVerified && <VerifiedBadge size="xs" />}
                       </span>
@@ -594,10 +594,10 @@ export function HomeMediaActionSheet({
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[14px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+            <p className="truncate text-[0.875rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
               {title}
             </p>
-            <p className="inline-flex max-w-full items-center gap-1 truncate text-[12.5px] text-[#65676B] dark:text-[#B0B3B8]">
+            <p className="inline-flex max-w-full items-center gap-1 truncate text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
               <span className="truncate">{post.author.fullName}</span>
               {post.author.isVerified && <VerifiedBadge size="xs" />}
             </p>
@@ -619,7 +619,7 @@ export function HomeMediaActionSheet({
               onClose();
               onWatch(post, kind);
             }}
-            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-[14.5px] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-[0.9375rem] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
           >
             <Play className="h-5 w-5 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
             <span>Watch now</span>
@@ -629,7 +629,7 @@ export function HomeMediaActionSheet({
             type="button"
             disabled={saving}
             onClick={() => onToggleSave(post)}
-            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-[14.5px] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] disabled:opacity-60 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-[0.9375rem] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] disabled:opacity-60 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
           >
             <Bookmark
               className={`h-5 w-5 shrink-0 ${
@@ -647,7 +647,7 @@ export function HomeMediaActionSheet({
               onClose();
               onOpenAuthor(post.author.username);
             }}
-            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-[14.5px] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-[0.9375rem] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
           >
             <User className="h-5 w-5 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
             <span>View creator profile</span>
@@ -659,7 +659,7 @@ export function HomeMediaActionSheet({
               onClose();
               onNotInterested(post.id);
             }}
-            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-[14.5px] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-[0.9375rem] font-semibold text-[#050505] transition-colors hover:bg-[#F0F2F5] dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
           >
             <EyeOff className="h-5 w-5 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
             <span>Not interested</span>

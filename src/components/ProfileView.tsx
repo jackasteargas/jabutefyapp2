@@ -25,6 +25,12 @@ import {
 import { apiFetch, uploadMediaWithProgress } from '../lib/api';
 import { PERSON_NAME_RULE_MESSAGE, validatePersonName } from '../lib/nameValidation';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
+import {
+  patchAuthorFollowInCaches,
+  patchUserCountsInCaches,
+  type FollowStatusValue,
+  type UserFollowCountsPatch,
+} from '../lib/realtimeCache';
 import { Avatar, Card, Modal, VerifiedBadge, formatCompactCount } from './ui/Primitives';
 import { PostCard, type PostItem } from './PostCard';
 import { PostComposer } from './PostComposer';
@@ -50,12 +56,22 @@ interface ProfileResponse {
     website: string;
     joinedAt: string;
     friendsCount: number;
+    followerCount: number;
+    followingCount: number;
     mutualCount: number;
     friendshipStatus: 'self' | 'friends' | 'outgoing' | 'incoming' | 'none';
     canViewFriends: boolean;
     canSendFriendRequest: boolean;
   };
   friends: Array<{
+    id: number;
+    username: string;
+    fullName: string;
+    avatarUrl: string;
+    isVerified?: boolean;
+    isOnline: boolean;
+  }>;
+  followers?: Array<{
     id: number;
     username: string;
     fullName: string;
@@ -95,6 +111,9 @@ export function ProfileView({ username }: { username: string }) {
 
   const profile = profileQuery.data?.profile;
   const friends = profileQuery.data?.friends || [];
+  const followersList = profileQuery.data?.followers || friends;
+  const displayFollowerCount = profile?.followerCount ?? followersList.length;
+  const displayFollowingCount = profile?.followingCount ?? 0;
 
   const postsQuery = useQuery({
     queryKey: ['user-posts', profile?.id],
@@ -198,32 +217,137 @@ export function ProfileView({ username }: { username: string }) {
     },
   });
 
+  const syncFollowCaches = (
+    targetId: number,
+    nextStatus: FollowStatusValue,
+    counts?: UserFollowCountsPatch[]
+  ) => {
+    patchAuthorFollowInCaches(queryClient, targetId, nextStatus);
+    if (counts && counts.length > 0) {
+      patchUserCountsInCaches(queryClient, counts, me?.id);
+    }
+    queryClient.invalidateQueries({ queryKey: ['profile', username] });
+    queryClient.invalidateQueries({ queryKey: ['profile-follow-status', username] });
+    queryClient.invalidateQueries({ queryKey: ['friends'] });
+    queryClient.invalidateQueries({ queryKey: ['creator-suggestions'] });
+    queryClient.invalidateQueries({ queryKey: ['friend-suggestions'] });
+    queryClient.invalidateQueries({ queryKey: ['creator-insights'] });
+  };
+
   const friendReqMutation = useMutation({
     mutationFn: () =>
-      apiFetch('/api/friends/request', {
+      apiFetch<{ status?: string; counts?: UserFollowCountsPatch[] }>('/api/friends/request', {
         method: 'POST',
         body: JSON.stringify({ targetUserId: profile!.id }),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['profile', username] }),
+    onMutate: async () => {
+      if (!profile) return {};
+      const targetId = profile.id;
+      const prevStatus = profile.friendshipStatus;
+      const prevCount = profile.followerCount;
+      patchAuthorFollowInCaches(queryClient, targetId, 'outgoing');
+      queryClient.setQueryData<ProfileResponse>(['profile', username], (old) =>
+        old
+          ? {
+              ...old,
+              profile: {
+                ...old.profile,
+                friendshipStatus: 'outgoing',
+                followerCount: old.profile.followerCount + 1,
+              },
+            }
+          : old
+      );
+      return { targetId, prevStatus, prevCount };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.targetId) {
+        patchAuthorFollowInCaches(queryClient, ctx.targetId, (ctx.prevStatus as FollowStatusValue) || 'none');
+        queryClient.setQueryData<ProfileResponse>(['profile', username], (old) =>
+          old
+            ? {
+                ...old,
+                profile: {
+                  ...old.profile,
+                  friendshipStatus: (ctx.prevStatus as FollowStatusValue) || 'none',
+                  followerCount: ctx.prevCount ?? old.profile.followerCount,
+                },
+              }
+            : old
+        );
+      }
+    },
+    onSuccess: (res, _vars, ctx) => {
+      const targetId = ctx?.targetId || profile?.id;
+      if (!targetId) return;
+      const nextStatus: FollowStatusValue =
+        res.status === 'accepted' ? 'friends' : res.status === 'pending' ? 'outgoing' : 'outgoing';
+      syncFollowCaches(targetId, nextStatus, res.counts);
+    },
   });
 
   const respondReqMutation = useMutation({
     mutationFn: (action: 'accept' | 'reject') =>
-      apiFetch('/api/friends/respond', {
+      apiFetch<{ status?: string; counts?: UserFollowCountsPatch[] }>('/api/friends/respond', {
         method: 'POST',
         body: JSON.stringify({ requesterId: profile!.id, action }),
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['profile', username] });
-      queryClient.invalidateQueries({ queryKey: ['friends'] });
+    onSuccess: (res, action) => {
+      if (!profile) return;
+      const nextStatus: FollowStatusValue = action === 'accept' ? 'friends' : 'none';
+      syncFollowCaches(profile.id, nextStatus, res.counts);
     },
   });
 
   const unfriendMutation = useMutation({
-    mutationFn: () => apiFetch(`/api/friends/${profile!.id}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['profile', username] });
-      queryClient.invalidateQueries({ queryKey: ['friends'] });
+    mutationFn: () =>
+      apiFetch<{ status?: string; counts?: UserFollowCountsPatch[] }>(`/api/friends/${profile!.id}`, {
+        method: 'DELETE',
+      }),
+    onMutate: async () => {
+      if (!profile) return {};
+      const targetId = profile.id;
+      const prevStatus = profile.friendshipStatus;
+      const prevCount = profile.followerCount;
+      const optimisticStatus: FollowStatusValue = prevStatus === 'friends' ? 'incoming' : 'none';
+      patchAuthorFollowInCaches(queryClient, targetId, optimisticStatus);
+      queryClient.setQueryData<ProfileResponse>(['profile', username], (old) =>
+        old
+          ? {
+              ...old,
+              profile: {
+                ...old.profile,
+                friendshipStatus: optimisticStatus,
+                followerCount: Math.max(0, old.profile.followerCount - 1),
+              },
+            }
+          : old
+      );
+      return { targetId, prevStatus, prevCount };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.targetId) {
+        patchAuthorFollowInCaches(queryClient, ctx.targetId, (ctx.prevStatus as FollowStatusValue) || 'none');
+        queryClient.setQueryData<ProfileResponse>(['profile', username], (old) =>
+          old
+            ? {
+                ...old,
+                profile: {
+                  ...old.profile,
+                  friendshipStatus: (ctx.prevStatus as FollowStatusValue) || 'none',
+                  followerCount: ctx.prevCount ?? old.profile.followerCount,
+                },
+              }
+            : old
+        );
+      }
+    },
+    onSuccess: (res, _vars, ctx) => {
+      const targetId = ctx?.targetId || profile?.id;
+      if (!targetId) return;
+      const nextStatus: FollowStatusValue =
+        res.status === 'incoming' ? 'incoming' : 'none';
+      syncFollowCaches(targetId, nextStatus, res.counts);
     },
   });
 
@@ -347,7 +471,7 @@ export function ProfileView({ username }: { username: string }) {
           {isOwner && (
             <label
               title="Edit cover photo"
-              className="absolute bottom-3 right-3 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/95 p-2.5 text-[#050505] shadow-md hover:bg-white sm:rounded-lg sm:px-3.5 sm:py-2 sm:text-[13px] sm:font-semibold dark:bg-[#242526]/95 dark:text-[#E4E6EB]"
+              className="absolute bottom-3 right-3 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/95 p-2.5 text-[#050505] shadow-md hover:bg-white sm:rounded-lg sm:px-3.5 sm:py-2 sm:text-[0.8125rem] sm:font-semibold dark:bg-[#242526]/95 dark:text-[#E4E6EB]"
             >
               <Camera className="h-4 w-4" />
               <span className="hidden sm:inline">Edit cover photo</span>
@@ -373,7 +497,7 @@ export function ProfileView({ username }: { username: string }) {
                 <button
                   type="button"
                   onClick={() => document.getElementById('profile-open-composer')?.click()}
-                  className="absolute -top-9 left-8 z-10 whitespace-nowrap rounded-2xl bg-white/95 px-3 py-1 text-[12px] font-medium text-[#65676B] shadow-md backdrop-blur-sm transition-transform hover:scale-[1.02] dark:bg-[#3A3B3C]/95 dark:text-[#E4E6EB]"
+                  className="absolute -top-9 left-8 z-10 whitespace-nowrap rounded-2xl bg-white/95 px-3 py-1 text-[0.75rem] font-medium text-[#65676B] shadow-md backdrop-blur-sm transition-transform hover:scale-[1.02] dark:bg-[#3A3B3C]/95 dark:text-[#E4E6EB]"
                 >
                   What&apos;s on your mind?
                 </button>
@@ -424,12 +548,12 @@ export function ProfileView({ username }: { username: string }) {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h1 className="truncate text-[20px] font-bold tracking-[-0.02em] text-[#050505] dark:text-[#E4E6EB] sm:text-[24px]">
+                    <h1 className="truncate text-[1.25rem] font-bold tracking-[-0.02em] text-[#050505] dark:text-[#E4E6EB] sm:text-[1.5rem]">
                       {profile.fullName}
                     </h1>
                     {profile.isVerified && <VerifiedBadge size="lg" />}
                     {profile.role === 'super_admin' && (
-                      <span className="inline-flex shrink-0 items-center rounded-md border border-[#0866FF]/25 bg-[#EBF5FF] px-2 py-0.5 text-[11px] font-bold tracking-wide text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#1D9BF0]/15 dark:text-[#60A5FA]">
+                      <span className="inline-flex shrink-0 items-center rounded-md border border-[#0866FF]/25 bg-[#EBF5FF] px-2 py-0.5 text-[0.75rem] font-bold tracking-wide text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#1D9BF0]/15 dark:text-[#60A5FA]">
                         {(
                           publicSettingsQuery.data?.mainAdminLabel ||
                           profile.adminProfileLabel ||
@@ -438,7 +562,7 @@ export function ProfileView({ username }: { username: string }) {
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 truncate text-[14px] font-medium text-[#65676B] dark:text-[#B0B3B8]">
+                  <p className="mt-0.5 truncate text-[0.875rem] font-medium text-[#65676B] dark:text-[#B0B3B8]">
                     @{profile.username}
                   </p>
                 </div>
@@ -454,11 +578,16 @@ export function ProfileView({ username }: { username: string }) {
                 )}
               </div>
 
-              <p className="mt-1 text-[14px] text-[#65676B] dark:text-[#B0B3B8]">
+              <p className="mt-1 text-[0.875rem] text-[#65676B] dark:text-[#B0B3B8]">
                 <strong className="font-bold text-[#050505] dark:text-[#E4E6EB] font-mono-tabular">
-                  {formatCompactCount(profile.friendsCount)}
+                  {formatCompactCount(displayFollowerCount)}
                 </strong>{' '}
-                {profile.friendsCount === 1 ? 'follower' : 'followers'}
+                {displayFollowerCount === 1 ? 'follower' : 'followers'}
+                <span className="mx-1.5" aria-hidden="true">·</span>
+                <strong className="font-bold text-[#050505] dark:text-[#E4E6EB] font-mono-tabular">
+                  {formatCompactCount(displayFollowingCount)}
+                </strong>{' '}
+                following
                 <span className="mx-1.5" aria-hidden="true">·</span>
                 <strong className="font-bold text-[#050505] dark:text-[#E4E6EB] font-mono-tabular">
                   {formatCompactCount(posts.length)}
@@ -476,14 +605,14 @@ export function ProfileView({ username }: { username: string }) {
 
           {/* Bio */}
           {profile.bio && (
-            <p className="mt-3 whitespace-pre-wrap text-[15px] leading-snug text-[#050505] dark:text-[#E4E6EB]">
+            <p className="mt-3 whitespace-pre-wrap text-[0.9375rem] leading-snug text-[#050505] dark:text-[#E4E6EB]">
               {profile.bio}
             </p>
           )}
 
           {/* Compact Inline Details Strip with monochrome icons (Screenshot 2!) */}
           {inlineDetails.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] leading-relaxed text-[#050505] dark:text-[#E4E6EB]">
+            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.875rem] leading-relaxed text-[#050505] dark:text-[#E4E6EB]">
               {inlineDetails.map((item, idx) => {
                 const Icon = item.icon;
                 return (
@@ -515,14 +644,14 @@ export function ProfileView({ username }: { username: string }) {
           )}
 
           {/* Overlapping Follower Avatars Preview Row */}
-          {friends.length > 0 && (
+          {followersList.length > 0 && (
             <button
               type="button"
               onClick={() => setTab('followers')}
               className="mt-3 flex items-center gap-2.5 text-left"
             >
               <div className="flex -space-x-2">
-                {friends.slice(0, 4).map((f) => (
+                {followersList.slice(0, 4).map((f) => (
                   <span
                     key={f.id}
                     className="rounded-full ring-2 ring-white dark:ring-[#1C1D1E]"
@@ -531,10 +660,10 @@ export function ProfileView({ username }: { username: string }) {
                   </span>
                 ))}
               </div>
-              <span className="text-[13px] text-[#65676B] hover:underline dark:text-[#B0B3B8]">
-                {friends.length === 1
-                  ? `Followed by ${friends[0].fullName}`
-                  : `${friends.length} followers`}
+              <span className="text-[0.8125rem] text-[#65676B] hover:underline dark:text-[#B0B3B8]">
+                {displayFollowerCount === 1 && followersList[0]
+                  ? `Followed by ${followersList[0].fullName}`
+                  : `${formatCompactCount(displayFollowerCount)} followers`}
               </span>
             </button>
           )}
@@ -546,7 +675,7 @@ export function ProfileView({ username }: { username: string }) {
                 <button
                   type="button"
                   onClick={() => navigate('admin')}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#0866FF] px-4 py-2.5 text-[14px] font-semibold text-white transition-colors hover:bg-[#075CE6]"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#0866FF] px-4 py-2.5 text-[0.875rem] font-semibold text-white transition-colors hover:bg-[#075CE6]"
                 >
                   <BarChart3 className="h-4 w-4" />
                   <span>Dashboard</span>
@@ -554,7 +683,7 @@ export function ProfileView({ username }: { username: string }) {
                 <button
                   type="button"
                   onClick={() => navigate('home')}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[14px] font-semibold text-[#050505] transition-colors hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[0.875rem] font-semibold text-[#050505] transition-colors hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]"
                 >
                   <Plus className="h-4 w-4 stroke-[2.5]" />
                   <span>Add to story</span>
@@ -575,7 +704,7 @@ export function ProfileView({ username }: { username: string }) {
                     <button
                       type="button"
                       onClick={() => friendReqMutation.mutate()}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0866FF] px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-[#075CE6]"
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0866FF] px-4 py-2.5 text-[0.875rem] font-semibold text-white hover:bg-[#075CE6]"
                     >
                       <UserPlus className="h-4 w-4" />
                       <span>Follow</span>
@@ -585,7 +714,7 @@ export function ProfileView({ username }: { username: string }) {
                     <button
                       type="button"
                       onClick={() => unfriendMutation.mutate()}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[14px] font-semibold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[0.875rem] font-semibold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                     >
                       <UserMinus className="h-4 w-4" />
                       <span>Following</span>
@@ -596,14 +725,14 @@ export function ProfileView({ username }: { username: string }) {
                       <button
                         type="button"
                         onClick={() => respondReqMutation.mutate('accept')}
-                        className="flex-1 rounded-lg bg-[#0866FF] px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-[#075CE6]"
+                        className="flex-1 rounded-lg bg-[#0866FF] px-4 py-2.5 text-[0.875rem] font-semibold text-white hover:bg-[#075CE6]"
                       >
                         Follow back
                       </button>
                       <button
                         type="button"
                         onClick={() => respondReqMutation.mutate('reject')}
-                        className="rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[14px] font-semibold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                        className="rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[0.875rem] font-semibold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                       >
                         Remove
                       </button>
@@ -613,7 +742,7 @@ export function ProfileView({ username }: { username: string }) {
                     <button
                       type="button"
                       onClick={() => unfriendMutation.mutate()}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[14px] font-semibold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[0.875rem] font-semibold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
                     >
                       <UserCheck className="h-4 w-4" />
                       <span>Following</span>
@@ -622,7 +751,7 @@ export function ProfileView({ username }: { username: string }) {
                   <button
                     type="button"
                     onClick={() => messageMutation.mutate()}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-[14px] font-semibold transition-colors ${
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-[0.875rem] font-semibold transition-colors ${
                       profile.friendshipStatus === 'friends'
                         ? 'bg-[#0866FF] text-white hover:bg-[#075CE6]'
                         : 'bg-[#E4E6EB] text-[#050505] hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]'
@@ -660,7 +789,7 @@ export function ProfileView({ username }: { username: string }) {
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`rounded-full px-4 py-2 text-[14px] font-semibold whitespace-nowrap transition-colors ${
+                className={`rounded-full px-4 py-2 text-[0.875rem] font-semibold whitespace-nowrap transition-colors ${
                   tab === key
                     ? 'bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]'
                     : 'text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]'
@@ -681,7 +810,7 @@ export function ProfileView({ username }: { username: string }) {
           {/* Personal details card directly under tabs — matches Screenshot 2! */}
           <Card flushMobile className="px-4 py-4 dark:bg-[#1C1D1E] sm:px-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-[18px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+              <h2 className="text-[1.125rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
                 Personal details
               </h2>
               {isOwner && (
@@ -695,7 +824,7 @@ export function ProfileView({ username }: { username: string }) {
                 </button>
               )}
             </div>
-            <div className="mt-3 space-y-3 text-[15px] text-[#050505] dark:text-[#E4E6EB]">
+            <div className="mt-3 space-y-3 text-[0.9375rem] text-[#050505] dark:text-[#E4E6EB]">
               {profile.location && (
                 <div className="flex items-center gap-3">
                   <MapPin className="h-5 w-5 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
@@ -734,7 +863,7 @@ export function ProfileView({ username }: { username: string }) {
                 </div>
               )}
               {inlineDetails.length === 0 && (
-                <p className="text-[14px] text-[#65676B] dark:text-[#B0B3B8]">
+                <p className="text-[0.875rem] text-[#65676B] dark:text-[#B0B3B8]">
                   {isOwner
                     ? 'Add your city, workplace, or education to personalize your profile.'
                     : 'No personal details shared yet.'}
@@ -772,18 +901,18 @@ export function ProfileView({ username }: { username: string }) {
       {tab === 'about' && (
         <Card flushMobile className="space-y-3 p-5">
           <div className="flex items-center justify-between">
-            <h2 className="text-[18px] font-bold text-[#050505] dark:text-[#E4E6EB]">About</h2>
+            <h2 className="text-[1.125rem] font-bold text-[#050505] dark:text-[#E4E6EB]">About</h2>
             {isOwner && (
               <button
                 type="button"
                 onClick={openEditModal}
-                className="text-[14px] font-semibold text-[#0866FF] hover:underline dark:text-[#5AA7FF]"
+                className="text-[0.875rem] font-semibold text-[#0866FF] hover:underline dark:text-[#5AA7FF]"
               >
                 Edit
               </button>
             )}
           </div>
-          <div className="space-y-3 text-[15px] text-[#050505] dark:text-[#E4E6EB]">
+          <div className="space-y-3 text-[0.9375rem] text-[#050505] dark:text-[#E4E6EB]">
             {profile.workplace && (
               <div className="flex items-center gap-3">
                 <Briefcase className="h-5 w-5 text-[#65676B]" />
@@ -826,16 +955,16 @@ export function ProfileView({ username }: { username: string }) {
 
       {tab === 'followers' && (
         <Card flushMobile className="p-5">
-          <h2 className="mb-3 text-[18px] font-bold text-[#050505] dark:text-[#E4E6EB]">Followers</h2>
+          <h2 className="mb-3 text-[1.125rem] font-bold text-[#050505] dark:text-[#E4E6EB]">Followers</h2>
           {!profile.canViewFriends ? (
             <p className="text-sm text-[#65676B] dark:text-[#B0B3B8]">
               This user&apos;s followers list is restricted by their privacy settings.
             </p>
-          ) : friends.length === 0 ? (
+          ) : followersList.length === 0 ? (
             <p className="text-sm text-[#65676B] dark:text-[#B0B3B8]">No followers yet.</p>
           ) : (
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {friends.map((f) => (
+              {followersList.map((f) => (
                 <button
                   key={f.id}
                   type="button"
@@ -844,11 +973,11 @@ export function ProfileView({ username }: { username: string }) {
                 >
                   <Avatar src={f.avatarUrl} name={f.fullName} size="lg" isOnline={f.isOnline} />
                   <div className="min-w-0">
-                    <p className="flex items-center gap-1 truncate text-[15px] font-bold text-[#050505] dark:text-[#E4E6EB]">
+                    <p className="flex items-center gap-1 truncate text-[0.9375rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
                       <span className="truncate">{f.fullName}</span>
                       {f.isVerified && <VerifiedBadge size="xs" />}
                     </p>
-                    <p className="truncate text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="truncate text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                       @{f.username}
                     </p>
                   </div>
@@ -861,7 +990,7 @@ export function ProfileView({ username }: { username: string }) {
 
       {tab === 'photos' && (
         <Card flushMobile className="p-4 sm:p-5">
-          <h2 className="mb-3 text-[18px] font-bold text-[#050505] dark:text-[#E4E6EB]">Photos</h2>
+          <h2 className="mb-3 text-[1.125rem] font-bold text-[#050505] dark:text-[#E4E6EB]">Photos</h2>
           {photos.length === 0 ? (
             <p className="text-sm text-[#65676B] dark:text-[#B0B3B8]">No photos shared yet.</p>
           ) : (
@@ -882,7 +1011,7 @@ export function ProfileView({ username }: { username: string }) {
 
       {tab === 'reels' && (
         <Card flushMobile className="p-4 sm:p-5">
-          <h2 className="mb-3 text-[18px] font-bold text-[#050505] dark:text-[#E4E6EB]">Reels &amp; videos</h2>
+          <h2 className="mb-3 text-[1.125rem] font-bold text-[#050505] dark:text-[#E4E6EB]">Reels &amp; videos</h2>
           {videos.length === 0 ? (
             <p className="text-sm text-[#65676B] dark:text-[#B0B3B8]">No videos shared yet.</p>
           ) : (
@@ -976,7 +1105,7 @@ export function ProfileView({ username }: { username: string }) {
                 />
               </div>
             </div>
-            <p className="mt-1 text-[11px] text-[#65676B] dark:text-[#B0B3B8]">
+            <p className="mt-1 text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
               {PERSON_NAME_RULE_MESSAGE}
             </p>
           </div>
@@ -1080,8 +1209,8 @@ export function ProfileView({ username }: { username: string }) {
         >
           <div className="flex shrink-0 items-center justify-between px-4 py-3 sm:px-6">
             <div className="min-w-0">
-              <p className="truncate text-[15px] font-bold text-white">{profile.fullName}</p>
-              <p className="truncate text-[12.5px] text-white/70">
+              <p className="truncate text-[0.9375rem] font-bold text-white">{profile.fullName}</p>
+              <p className="truncate text-[0.8125rem] text-white/70">
                 {mediaPreview.kind === 'cover' ? 'Cover banner' : 'Profile photo'} · @
                 {profile.username}
               </p>

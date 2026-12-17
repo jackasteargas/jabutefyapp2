@@ -463,7 +463,7 @@ export function AutoPlayVideo({
           <span
             ref={durationLabelRef}
             className={cn(
-              'rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold font-mono-tabular text-white backdrop-blur-sm',
+              'rounded bg-black/75 px-1.5 py-0.5 text-[0.75rem] font-semibold font-mono-tabular text-white backdrop-blur-sm',
               !hasDuration && 'hidden'
             )}
           />

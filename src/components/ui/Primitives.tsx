@@ -76,7 +76,7 @@ export function ReactionBadge({
   return (
     <span
       className={cn(
-        'inline-flex items-center justify-center rounded-full text-[11px] leading-none',
+        'inline-flex items-center justify-center rounded-full text-[0.75rem] leading-none',
         meta.bg,
         dim,
         ring
@@ -138,7 +138,7 @@ export function Avatar({
   className?: string;
 }) {
   const dims = {
-    xs: 'h-7 w-7 text-[11px]',
+    xs: 'h-7 w-7 text-[0.75rem]',
     sm: 'h-9 w-9 text-xs',
     md: 'h-10 w-10 text-sm',
     lg: 'h-12 w-12 text-base',
@@ -260,7 +260,7 @@ export function Modal({
         )}
       >
         <div className="relative flex items-center justify-center border-b border-[var(--fb-border)] px-12 py-3.5">
-          <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[var(--fb-ink)]">{title}</h2>
+          <h2 className="text-[1.0625rem] font-semibold tracking-[-0.015em] text-[var(--fb-ink)]">{title}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -407,7 +407,7 @@ export function SmoothImage({
         role="img"
         aria-label={alt}
         style={wrapperStyle}
-        className={`flex min-h-[220px] w-full items-center justify-center bg-[#E9ECEF] text-[13px] font-medium text-[#65676B] dark:bg-[#2F3032] dark:text-[#B0B3B8] ${wrapperClassName}`}
+        className={`flex min-h-[220px] w-full items-center justify-center bg-[#E9ECEF] text-[0.8125rem] font-medium text-[#65676B] dark:bg-[#2F3032] dark:text-[#B0B3B8] ${wrapperClassName}`}
       >
         Image unavailable
       </div>

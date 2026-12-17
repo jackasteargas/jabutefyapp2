@@ -224,8 +224,8 @@ export function SettingsView() {
                     : 'text-[var(--fb-ink)] hover:bg-[var(--fb-surface)]/60'
                 }`}
               >
-                <span className="whitespace-nowrap text-[14px] font-bold">{opt.label}</span>
-                <span className="mt-0.5 whitespace-nowrap text-[11.5px] font-medium text-[var(--fb-ink-muted)]">
+                <span className="whitespace-nowrap text-[0.875rem] font-bold">{opt.label}</span>
+                <span className="mt-0.5 whitespace-nowrap text-[0.75rem] font-medium text-[var(--fb-ink-muted)]">
                   {opt.value === 'medium' ? 'Default' : opt.hint}
                 </span>
               </button>

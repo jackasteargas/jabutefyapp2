@@ -48,16 +48,8 @@ export function resolveNotificationRoute(n: NotificationTargetInput): {
     return { nav: 'notifications' };
   }
 
-  if (type === 'group_activity' || entityType === 'group') {
-    return entityId ? { nav: 'groups', opts: { groupId: entityId } } : { nav: 'groups' };
-  }
-
   if (type === 'event_invite' || entityType === 'event') {
     return entityId ? { nav: 'events', opts: { eventId: entityId } } : { nav: 'events' };
-  }
-
-  if (entityType === 'page') {
-    return entityId ? { nav: 'pages', opts: { pageId: entityId } } : { nav: 'pages' };
   }
 
   if (entityType === 'user' && n.actor?.username) {

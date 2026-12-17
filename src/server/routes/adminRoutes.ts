@@ -8,11 +8,9 @@ import {
   contentFilterRules,
   events,
   friendships,
-  groups,
   marketplaceListings,
   mediaAssets,
   moderationQueue,
-  pages,
   postMedia,
   postReactions,
   posts,
@@ -36,7 +34,7 @@ export function registerAdminRoutes(app: Express) {
   app.post('/api/reports', requireAuth, async (req: AuthRequest, res: Response) => {
     const me = req.currentUser!;
     const schema = z.object({
-      targetType: z.enum(['post', 'comment', 'user', 'group', 'page', 'listing']),
+      targetType: z.enum(['post', 'comment', 'user', 'listing']),
       targetId: z.number().int().positive(),
       reason: z.string().min(3).max(160),
       details: z.string().max(1000).optional().default(''),
@@ -421,8 +419,6 @@ export function registerAdminRoutes(app: Express) {
           postsCount,
           videosCount,
           commentsCount,
-          groupsCount,
-          pagesCount,
           listingsCount,
           eventsCount,
           openReportsCount,
@@ -452,8 +448,6 @@ export function registerAdminRoutes(app: Express) {
             .select({ count: sql<number>`count(*)::int` })
             .from(comments)
             .where(eq(comments.isDeleted, false)),
-          db.select({ count: sql<number>`count(*)::int` }).from(groups),
-          db.select({ count: sql<number>`count(*)::int` }).from(pages),
           db
             .select({ count: sql<number>`count(*)::int` })
             .from(marketplaceListings)
@@ -491,8 +485,6 @@ export function registerAdminRoutes(app: Express) {
             totalPosts: postsCount[0]?.count || 0,
             totalVideos: videosCount[0]?.count || 0,
             totalComments: commentsCount[0]?.count || 0,
-            totalGroups: groupsCount[0]?.count || 0,
-            totalPages: pagesCount[0]?.count || 0,
             activeListings: listingsCount[0]?.count || 0,
             totalEvents: eventsCount[0]?.count || 0,
             openReports: openReportsCount[0]?.count || 0,
@@ -865,34 +857,6 @@ export function registerAdminRoutes(app: Express) {
         return res.json({ success: true });
       } catch {
         return res.status(500).json({ error: 'Failed to remove comment' });
-      }
-    }
-  );
-
-  app.get(
-    '/api/admin/groups',
-    requireAuth,
-    requirePermission('communities.manage'),
-    async (_req: AuthRequest, res: Response) => {
-      try {
-        const rows = await db.select().from(groups).orderBy(desc(groups.createdAt)).limit(60);
-        return res.json({ groups: rows });
-      } catch {
-        return res.status(500).json({ error: 'Failed to load groups' });
-      }
-    }
-  );
-
-  app.get(
-    '/api/admin/pages',
-    requireAuth,
-    requirePermission('communities.manage'),
-    async (_req: AuthRequest, res: Response) => {
-      try {
-        const rows = await db.select().from(pages).orderBy(desc(pages.createdAt)).limit(60);
-        return res.json({ pages: rows });
-      } catch {
-        return res.status(500).json({ error: 'Failed to load pages' });
       }
     }
   );

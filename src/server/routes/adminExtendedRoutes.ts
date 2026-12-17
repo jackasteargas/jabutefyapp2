@@ -6,10 +6,8 @@ import {
   adminPermissions,
   comments,
   contentFilterRules,
-  groups,
   marketplaceListings,
   moderationQueue,
-  pages,
   postMedia,
   posts,
   users,
@@ -609,46 +607,6 @@ export function registerAdminExtendedRoutes(app: Express) {
         return res.json({ success: true });
       } catch {
         return res.status(500).json({ error: 'Failed to delete media asset' });
-      }
-    }
-  );
-
-  app.delete(
-    '/api/admin/groups/:id',
-    requireAuth,
-    requirePermission('communities.manage'),
-    async (req: AuthRequest, res: Response) => {
-      const admin = req.currentUser!;
-      const id = Number(req.params.id);
-      if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid group ID' });
-      try {
-        await db.delete(groups).where(eq(groups.id, id));
-        await writeAuditLog({ adminId: admin.id, action: 'group_deleted', targetType: 'group', targetId: id });
-        broadcastToAdmins('admin:community_updated', { type: 'group', id });
-        broadcastAll('community:deleted', { type: 'group', id });
-        return res.json({ success: true });
-      } catch {
-        return res.status(500).json({ error: 'Failed to delete group' });
-      }
-    }
-  );
-
-  app.delete(
-    '/api/admin/pages/:id',
-    requireAuth,
-    requirePermission('communities.manage'),
-    async (req: AuthRequest, res: Response) => {
-      const admin = req.currentUser!;
-      const id = Number(req.params.id);
-      if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid page ID' });
-      try {
-        await db.delete(pages).where(eq(pages.id, id));
-        await writeAuditLog({ adminId: admin.id, action: 'page_deleted', targetType: 'page', targetId: id });
-        broadcastToAdmins('admin:community_updated', { type: 'page', id });
-        broadcastAll('community:deleted', { type: 'page', id });
-        return res.json({ success: true });
-      } catch {
-        return res.status(500).json({ error: 'Failed to delete page' });
       }
     }
   );

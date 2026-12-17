@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import type { Express, Response } from 'express';
 import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -8,17 +7,11 @@ import {
   conversations,
   eventInvitations,
   events,
-  groupMembers,
-  groups,
   marketplaceListings,
   messageReactions,
   messageReads,
   messages,
   notifications,
-  pageAdmins,
-  pageFollowers,
-  pages,
-  postReactions,
   posts,
   recentSearches,
   users,
@@ -30,8 +23,8 @@ import {
   getFriendIds,
   sanitizeUserPublic,
 } from '../privacy.ts';
-import { createNotification, hydratePosts, isSafeMediaOrHttpUrl, slugify } from '../helpers.ts';
-import { broadcastToUsers, getOnlineUserIds } from '../ws.ts';
+import { createNotification, hydratePosts, isSafeMediaOrHttpUrl } from '../helpers.ts';
+import { broadcastAll, broadcastToUsers, getOnlineUserIds } from '../ws.ts';
 
 export function registerCommunityRoutes(app: Express) {
   // ---------------- MESSAGING ----------------
@@ -515,401 +508,6 @@ export function registerCommunityRoutes(app: Express) {
     }
   });
 
-  // ---------------- GROUPS ----------------
-  app.get('/api/groups', optionalAuth, async (req: AuthRequest, res: Response) => {
-    const viewer = req.currentUser || null;
-    try {
-      const [allGroups, allMembers] = await Promise.all([
-        db.select().from(groups).orderBy(desc(groups.createdAt)).limit(50),
-        db.select().from(groupMembers),
-      ]);
-
-      return res.json({
-        groups: allGroups.map((g) => {
-          const gMembers = allMembers.filter((m) => m.groupId === g.id);
-          const myMembership = viewer ? gMembers.find((m) => m.userId === viewer.id) : null;
-          return {
-            ...g,
-            memberCount: gMembers.filter((m) => m.status === 'active').length,
-            myStatus: myMembership?.status || null,
-            myRole: myMembership?.role || null,
-          };
-        }),
-      });
-    } catch {
-      return res.status(500).json({ error: 'Failed to load groups' });
-    }
-  });
-
-  app.post('/api/groups', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const schema = z.object({
-      name: z.string().min(2).max(100),
-      description: z.string().max(1000).optional().default(''),
-      privacy: z.enum(['public', 'private']).optional().default('public'),
-      coverUrl: z
-        .string()
-        .max(500)
-        .refine(isSafeMediaOrHttpUrl, 'Invalid cover URL')
-        .optional()
-        .default(''),
-      rules: z.string().max(2000).optional().default(''),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Invalid group data' });
-
-    try {
-      const slug = `${slugify(parsed.data.name)}-${crypto.randomBytes(3).toString('hex')}`;
-      const [created] = await db
-        .insert(groups)
-        .values({
-          name: parsed.data.name.trim(),
-          slug,
-          description: parsed.data.description.trim(),
-          privacy: parsed.data.privacy,
-          coverUrl: parsed.data.coverUrl,
-          rules: parsed.data.rules.trim(),
-          creatorId: me.id,
-        })
-        .returning();
-
-      await db.insert(groupMembers).values({
-        groupId: created.id,
-        userId: me.id,
-        role: 'admin',
-        status: 'active',
-      });
-
-      return res.status(201).json({
-        group: { ...created, memberCount: 1, myStatus: 'active', myRole: 'admin' },
-      });
-    } catch {
-      return res.status(500).json({ error: 'Failed to create group' });
-    }
-  });
-
-  app.get('/api/groups/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
-    const groupId = Number(req.params.id);
-    const viewer = req.currentUser || null;
-    if (!Number.isInteger(groupId)) return res.status(400).json({ error: 'Invalid group ID' });
-
-    try {
-      const [groupRows, memberRows] = await Promise.all([
-        db.select().from(groups).where(eq(groups.id, groupId)).limit(1),
-        db.select().from(groupMembers).where(eq(groupMembers.groupId, groupId)),
-      ]);
-      const group = groupRows[0];
-      if (!group) return res.status(404).json({ error: 'Group not found' });
-
-      const myMembership = viewer ? memberRows.find((m) => m.userId === viewer.id) : null;
-      const isMember = myMembership?.status === 'active';
-      const isModOrAdmin = myMembership?.role === 'admin' || myMembership?.role === 'moderator';
-
-      const memberIds = memberRows.map((m) => m.userId);
-      const memberUsers =
-        memberIds.length > 0 ? await db.select().from(users).where(inArray(users.id, memberIds)) : [];
-      const onlineSet = getOnlineUserIds();
-      const userMap = new Map(memberUsers.map((u) => [u.id, sanitizeUserPublic(u, onlineSet)]));
-
-      let hydratedPosts: Awaited<ReturnType<typeof hydratePosts>> = [];
-      if (group.privacy === 'public' || isMember) {
-        const postRows = await db
-          .select()
-          .from(posts)
-          .where(and(eq(posts.groupId, groupId), eq(posts.isDeleted, false)))
-          .orderBy(desc(posts.createdAt))
-          .limit(40);
-        hydratedPosts = await hydratePosts(postRows, viewer?.id ?? null);
-      }
-
-      return res.json({
-        group: {
-          ...group,
-          memberCount: memberRows.filter((m) => m.status === 'active').length,
-          myStatus: myMembership?.status || null,
-          myRole: myMembership?.role || null,
-        },
-        members: memberRows
-          .filter((m) => m.status === 'active')
-          .map((m) => ({ ...userMap.get(m.userId), role: m.role })),
-        pendingRequests: isModOrAdmin
-          ? memberRows
-              .filter((m) => m.status === 'pending')
-              .map((m) => ({ ...userMap.get(m.userId), requestedAt: m.createdAt.toISOString() }))
-          : [],
-        posts: hydratedPosts,
-      });
-    } catch {
-      return res.status(500).json({ error: 'Failed to load group' });
-    }
-  });
-
-  app.post('/api/groups/:id/join', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const groupId = Number(req.params.id);
-    if (!Number.isInteger(groupId)) return res.status(400).json({ error: 'Invalid group ID' });
-
-    try {
-      const groupRows = await db.select().from(groups).where(eq(groups.id, groupId)).limit(1);
-      if (!groupRows[0]) return res.status(404).json({ error: 'Group not found' });
-
-      const existing = await db
-        .select()
-        .from(groupMembers)
-        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, me.id)))
-        .limit(1);
-
-      if (existing[0]) {
-        if (existing[0].status === 'banned') {
-          return res.status(403).json({ error: 'You cannot join this group' });
-        }
-        return res.json({ status: existing[0].status });
-      }
-
-      const status = groupRows[0].privacy === 'private' ? 'pending' : 'active';
-      await db.insert(groupMembers).values({
-        groupId,
-        userId: me.id,
-        role: 'member',
-        status,
-      });
-
-      return res.json({ status });
-    } catch {
-      return res.status(500).json({ error: 'Failed to join group' });
-    }
-  });
-
-  app.post('/api/groups/:id/leave', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const groupId = Number(req.params.id);
-    if (!Number.isInteger(groupId)) return res.status(400).json({ error: 'Invalid group ID' });
-    try {
-      await db
-        .delete(groupMembers)
-        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, me.id)));
-      return res.json({ status: null });
-    } catch {
-      return res.status(500).json({ error: 'Failed to leave group' });
-    }
-  });
-
-  app.post('/api/groups/:id/requests/:userId', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const groupId = Number(req.params.id);
-    const targetUserId = Number(req.params.userId);
-    const action = req.body?.action;
-    if (!Number.isInteger(groupId) || !Number.isInteger(targetUserId) || !['approve', 'reject'].includes(action)) {
-      return res.status(400).json({ error: 'Invalid group request action' });
-    }
-    try {
-      const myRoleRows = await db
-        .select()
-        .from(groupMembers)
-        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, me.id)))
-        .limit(1);
-      if (!myRoleRows[0] || !['admin', 'moderator'].includes(myRoleRows[0].role)) {
-        return res.status(403).json({ error: 'Group admin or moderator required' });
-      }
-      if (action === 'approve') {
-        await db
-          .update(groupMembers)
-          .set({ status: 'active' })
-          .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, targetUserId)));
-        await createNotification({
-          recipientId: targetUserId,
-          actorId: me.id,
-          type: 'group_activity',
-          entityType: 'group',
-          entityId: groupId,
-          message: 'Your request to join a group was approved',
-          dedupeKey: `group_acc_${groupId}_${targetUserId}`,
-        });
-      } else {
-        await db
-          .delete(groupMembers)
-          .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, targetUserId)));
-      }
-      return res.json({ success: true });
-    } catch {
-      return res.status(500).json({ error: 'Failed to process membership request' });
-    }
-  });
-
-  app.patch('/api/groups/:id/members/:userId', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const groupId = Number(req.params.id);
-    const targetUserId = Number(req.params.userId);
-    const schema = z.object({
-      role: z.enum(['admin', 'moderator', 'member']).optional(),
-      status: z.enum(['active', 'banned']).optional(),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!Number.isInteger(groupId) || !Number.isInteger(targetUserId) || !parsed.success) {
-      return res.status(400).json({ error: 'Invalid member update' });
-    }
-    try {
-      const myRoleRows = await db
-        .select()
-        .from(groupMembers)
-        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, me.id)))
-        .limit(1);
-      if (!myRoleRows[0] || myRoleRows[0].role !== 'admin') {
-        return res.status(403).json({ error: 'Group admin required' });
-      }
-      await db
-        .update(groupMembers)
-        .set(parsed.data)
-        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, targetUserId)));
-      return res.json({ success: true });
-    } catch {
-      return res.status(500).json({ error: 'Failed to update group member' });
-    }
-  });
-
-  // ---------------- PAGES ----------------
-  app.get('/api/pages', optionalAuth, async (req: AuthRequest, res: Response) => {
-    const viewer = req.currentUser || null;
-    try {
-      const [allPages, followerRows] = await Promise.all([
-        db.select().from(pages).orderBy(desc(pages.createdAt)).limit(50),
-        db.select().from(pageFollowers),
-      ]);
-      return res.json({
-        pages: allPages.map((p) => {
-          const followers = followerRows.filter((f) => f.pageId === p.id);
-          return {
-            ...p,
-            followerCount: followers.length,
-            isFollowing: viewer ? followers.some((f) => f.userId === viewer.id) : false,
-            isOwner: viewer ? p.ownerId === viewer.id : false,
-          };
-        }),
-      });
-    } catch {
-      return res.status(500).json({ error: 'Failed to load pages' });
-    }
-  });
-
-  app.post('/api/pages', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const schema = z.object({
-      name: z.string().min(2).max(100),
-      category: z.enum(['business', 'creator', 'community', 'organization']).default('community'),
-      description: z.string().max(1000).optional().default(''),
-      avatarUrl: z
-        .string()
-        .max(500)
-        .refine(isSafeMediaOrHttpUrl, 'Invalid avatar URL')
-        .optional()
-        .default(''),
-      coverUrl: z
-        .string()
-        .max(500)
-        .refine(isSafeMediaOrHttpUrl, 'Invalid cover URL')
-        .optional()
-        .default(''),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Invalid page data' });
-
-    try {
-      const slug = `${slugify(parsed.data.name)}-${crypto.randomBytes(3).toString('hex')}`;
-      const [created] = await db
-        .insert(pages)
-        .values({
-          name: parsed.data.name.trim(),
-          slug,
-          category: parsed.data.category,
-          description: parsed.data.description.trim(),
-          avatarUrl: parsed.data.avatarUrl,
-          coverUrl: parsed.data.coverUrl,
-          ownerId: me.id,
-        })
-        .returning();
-
-      await db.insert(pageAdmins).values({ pageId: created.id, userId: me.id, role: 'admin' });
-      await db.insert(pageFollowers).values({ pageId: created.id, userId: me.id });
-
-      return res.status(201).json({
-        page: { ...created, followerCount: 1, isFollowing: true, isOwner: true },
-      });
-    } catch {
-      return res.status(500).json({ error: 'Failed to create page' });
-    }
-  });
-
-  app.get('/api/pages/:id', optionalAuth, async (req: AuthRequest, res: Response) => {
-    const pageId = Number(req.params.id);
-    const viewer = req.currentUser || null;
-    if (!Number.isInteger(pageId)) return res.status(400).json({ error: 'Invalid page ID' });
-    try {
-      const [pageRows, followerRows, adminRows, postRows] = await Promise.all([
-        db.select().from(pages).where(eq(pages.id, pageId)).limit(1),
-        db.select().from(pageFollowers).where(eq(pageFollowers.pageId, pageId)),
-        db.select().from(pageAdmins).where(eq(pageAdmins.pageId, pageId)),
-        db
-          .select()
-          .from(posts)
-          .where(and(eq(posts.pageId, pageId), eq(posts.isDeleted, false)))
-          .orderBy(desc(posts.createdAt))
-          .limit(30),
-      ]);
-      const page = pageRows[0];
-      if (!page) return res.status(404).json({ error: 'Page not found' });
-
-      const postIds = postRows.map((p) => p.id);
-      const reactionsCountRow =
-        postIds.length > 0
-          ? await db
-              .select({ count: sql<number>`count(*)::int` })
-              .from(postReactions)
-              .where(inArray(postReactions.postId, postIds))
-          : [{ count: 0 }];
-
-      const hydratedPosts = await hydratePosts(postRows, viewer?.id ?? null);
-      const isAdmin = viewer ? adminRows.some((a) => a.userId === viewer.id) : false;
-
-      return res.json({
-        page: {
-          ...page,
-          followerCount: followerRows.length,
-          isFollowing: viewer ? followerRows.some((f) => f.userId === viewer.id) : false,
-          isAdmin,
-        },
-        insights: {
-          followers: followerRows.length,
-          postsCount: postRows.length,
-          totalReactions: reactionsCountRow[0]?.count || 0,
-        },
-        posts: hydratedPosts,
-      });
-    } catch {
-      return res.status(500).json({ error: 'Failed to load page' });
-    }
-  });
-
-  app.post('/api/pages/:id/follow', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const pageId = Number(req.params.id);
-    if (!Number.isInteger(pageId)) return res.status(400).json({ error: 'Invalid page ID' });
-    try {
-      const existing = await db
-        .select()
-        .from(pageFollowers)
-        .where(and(eq(pageFollowers.pageId, pageId), eq(pageFollowers.userId, me.id)))
-        .limit(1);
-      if (existing[0]) {
-        await db.delete(pageFollowers).where(eq(pageFollowers.id, existing[0].id));
-        return res.json({ isFollowing: false });
-      }
-      await db.insert(pageFollowers).values({ pageId, userId: me.id });
-      return res.json({ isFollowing: true });
-    } catch {
-      return res.status(500).json({ error: 'Failed to follow page' });
-    }
-  });
-
   // ---------------- MARKETPLACE ----------------
   app.get('/api/marketplace', optionalAuth, async (req: AuthRequest, res: Response) => {
     const q = String(req.query.q || '').trim().toLowerCase();
@@ -1244,7 +842,7 @@ export function registerCommunityRoutes(app: Express) {
     const q = String(req.query.q || '').trim();
     const viewer = req.currentUser || null;
     if (!q) {
-      return res.json({ users: [], posts: [], groups: [], pages: [], marketplace: [], events: [] });
+      return res.json({ users: [], posts: [], marketplace: [], events: [] });
     }
 
     try {
@@ -1253,7 +851,7 @@ export function registerCommunityRoutes(app: Express) {
       }
 
       const pattern = `%${q}%`;
-      const [friendIds, blockedIds, userRows, postRows, groupRows, pageRows, marketRows, eventRows] =
+      const [friendIds, blockedIds, userRows, postRows, marketRows, eventRows] =
         await Promise.all([
           viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
           viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
@@ -1278,21 +876,6 @@ export function registerCommunityRoutes(app: Express) {
             .where(and(eq(posts.isDeleted, false), ilike(posts.content, pattern)))
             .orderBy(desc(posts.createdAt))
             .limit(20),
-          db
-            .select()
-            .from(groups)
-            .where(
-              and(
-                eq(groups.privacy, 'public'),
-                or(ilike(groups.name, pattern), ilike(groups.description, pattern))
-              )
-            )
-            .limit(10),
-          db
-            .select()
-            .from(pages)
-            .where(or(ilike(pages.name, pattern), ilike(pages.description, pattern)))
-            .limit(10),
           db
             .select()
             .from(marketplaceListings)
@@ -1370,8 +953,6 @@ export function registerCommunityRoutes(app: Express) {
         users: isHashtagQuery ? [] : visibleUsers,
         posts: hydratedPosts,
         hashtags,
-        groups: isHashtagQuery ? [] : groupRows,
-        pages: isHashtagQuery ? [] : pageRows,
         marketplace: isHashtagQuery ? [] : marketRows.filter((m) => !blockedIds.has(m.sellerId)),
         events: isHashtagQuery ? [] : eventRows,
       });

@@ -11,7 +11,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Flag,
   Gift,
   HardDriveDownload,
   Home,
@@ -28,7 +27,6 @@ import {
   Sun,
   Trash2,
   Type,
-  Users,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -42,6 +40,12 @@ import {
   resolveApiUrl,
 } from '../lib/mobileRuntime';
 import { useOnlineStatus } from '../lib/offlineDownloads';
+import {
+  patchAuthorFollowInCaches,
+  patchUserCountsInCaches,
+  type FollowStatusValue,
+  type UserFollowCountsPatch,
+} from '../lib/realtimeCache';
 import { resolveNotificationRoute } from '../lib/notificationRoute';
 import { prefetchRoute } from '../lib/routePrefetch';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -150,15 +154,6 @@ export function MobileMenuView() {
       ),
     },
     {
-      id: 'groups',
-      label: 'Groups',
-      icon: (
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1877F2] text-white">
-          <Users className="h-4 w-4" />
-        </span>
-      ),
-    },
-    {
       id: 'video',
       label: 'Videos',
       icon: (
@@ -195,22 +190,13 @@ export function MobileMenuView() {
         </span>
       ),
     },
-    {
-      id: 'pages',
-      label: 'Pages',
-      icon: (
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#F57C00]/12 text-[#F57C00]">
-          <Flag className="h-5 w-5 fill-current" />
-        </span>
-      ),
-    },
   ];
 
   return (
     <div className="px-3 py-3 sm:px-0">
       {/* Header matching Screenshot 1 right panel */}
       <div className="flex items-center justify-between pb-3">
-        <h1 className="text-[21px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
+        <h1 className="text-[1.3125rem] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
           Menu
         </h1>
         <button
@@ -232,11 +218,11 @@ export function MobileMenuView() {
         >
           <Avatar src={user.avatarUrl} name={user.fullName} size="md" />
           <div className="min-w-0 flex-1">
-            <p className="inline-flex max-w-full items-center gap-1 truncate text-[16px] font-bold text-[var(--fb-ink)]">
+            <p className="inline-flex max-w-full items-center gap-1 truncate text-[1rem] font-bold text-[var(--fb-ink)]">
               <span className="truncate">{user.fullName}</span>
               {user.isVerified && <VerifiedBadge size="sm" />}
             </p>
-            <p className="text-[13px] text-[var(--fb-ink-muted)]">See your profile</p>
+            <p className="text-[0.8125rem] text-[var(--fb-ink-muted)]">See your profile</p>
           </div>
         </button>
       )}
@@ -254,11 +240,11 @@ export function MobileMenuView() {
           >
             {tile.icon}
             <div>
-              <p className="text-[length:calc(var(--apk-menu-text-size)-0.5px)] font-semibold text-[var(--fb-ink)]">
+              <p className="text-[length:var(--apk-menu-sub-size)] font-semibold text-[var(--fb-ink)]">
                 {tile.label}
               </p>
               {tile.subtitle && (
-                <p className="text-[length:calc(var(--apk-post-meta-size)-0.5px)] text-[var(--fb-ink-muted)]">{tile.subtitle}</p>
+                <p className="text-[length:var(--apk-post-meta-sm-size)] text-[var(--fb-ink-muted)]">{tile.subtitle}</p>
               )}
             </div>
           </button>
@@ -283,10 +269,10 @@ export function MobileMenuView() {
               <BarChart3 className="h-5 w-5" />
             </span>
             <div>
-              <p className="text-[14px] font-semibold text-[var(--fb-ink)]">
+              <p className="text-[0.875rem] font-semibold text-[var(--fb-ink)]">
                 Dashboard
               </p>
-              <p className="text-[12px] text-[var(--fb-ink-muted)]">Content insights</p>
+              <p className="text-[0.75rem] text-[var(--fb-ink-muted)]">Content insights</p>
             </div>
           </button>
         )}
@@ -445,14 +431,14 @@ export function MobileNotificationsView() {
   return (
     <div className="min-h-[60vh] bg-[var(--fb-surface)] fb-card-shadow sm:rounded-xl">
       <div className="flex items-center justify-between px-4 py-3.5">
-        <h1 className="text-[20px] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
+        <h1 className="text-[1.25rem] font-bold tracking-[-0.02em] text-[var(--fb-ink)]">
           Notifications
         </h1>
         {unread > 0 && (
           <button
             type="button"
             onClick={() => markAllReadMutation.mutate()}
-            className="text-[13px] font-semibold text-[var(--fb-blue)] hover:underline"
+            className="text-[0.8125rem] font-semibold text-[var(--fb-blue)] hover:underline"
           >
             Mark all as read
           </button>
@@ -489,11 +475,11 @@ export function MobileNotificationsView() {
                   size="lg"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[length:calc(var(--apk-menu-text-size)-0.5px)] leading-snug text-[var(--fb-ink)]">
+                  <p className="text-[length:var(--apk-menu-sub-size)] leading-snug text-[var(--fb-ink)]">
                     {n.message}
                   </p>
                   <p
-                    className={`mt-0.5 text-[length:calc(var(--apk-post-meta-size)-0.5px)] font-medium ${
+                    className={`mt-0.5 text-[length:var(--apk-post-meta-sm-size)] font-medium ${
                       !n.isRead ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
                     }`}
                   >
@@ -540,7 +526,7 @@ export function MobileNotificationsView() {
                           markReadMutation.mutate(n.id);
                         }
                       }}
-                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                     >
                       {n.isRead ? (
                         <MailOpen className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
@@ -557,7 +543,7 @@ export function MobileNotificationsView() {
                         setOpenMenuId(null);
                         deleteNotifMutation.mutate(n.id);
                       }}
-                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[#F4212E] hover:bg-[#F4212E]/10"
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] font-medium text-[#F4212E] hover:bg-[#F4212E]/10"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Remove notification</span>
@@ -589,6 +575,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const openAuthModal = useAppStore((s) => s.openAuthModal);
   const toggleMobileMenu = useAppStore((s) => s.toggleMobileMenu);
   const signOutState = useAppStore((s) => s.signOutState);
+  const uiScale = useAppStore((s) => s.uiScale);
+  const setUiScale = useAppStore((s) => s.setUiScale);
   const queryClient = useQueryClient();
   const isLargeDesktop = useMediaQuery('(min-width: 1024px)');
   const isOnline = useOnlineStatus();
@@ -596,7 +584,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [searchInput, setSearchInput] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [seeMore, setSeeMore] = useState(false);
   const [leftNavExpanded, setLeftNavExpanded] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -693,24 +680,24 @@ export function Layout({ children }: { children: React.ReactNode }) {
     enabled: Boolean(user && showRightSidebar),
   });
 
-  const groupsQuery = useQuery({
-    queryKey: ['groups'],
-    queryFn: () =>
-      apiFetch<{
-        groups: Array<{ id: number; name: string; memberCount: number; myStatus: string | null }>;
-      }>('/api/groups'),
-    enabled: showRightSidebar,
-  });
-
   const addFriendMutation = useMutation({
     mutationFn: (targetUserId: number) =>
-      apiFetch('/api/friends/request', {
+      apiFetch<{ status?: string; counts?: UserFollowCountsPatch[] }>('/api/friends/request', {
         method: 'POST',
         body: JSON.stringify({ targetUserId }),
       }),
-    onSuccess: () => {
+    onSuccess: (res, targetUserId) => {
+      const nextStatus: FollowStatusValue =
+        res.status === 'accepted' ? 'friends' : 'outgoing';
+      patchAuthorFollowInCaches(queryClient, targetUserId, nextStatus);
+      if (res.counts && res.counts.length > 0) {
+        patchUserCountsInCaches(queryClient, res.counts, user?.id);
+      }
       queryClient.invalidateQueries({ queryKey: ['friend-suggestions'] });
+      queryClient.invalidateQueries({ queryKey: ['creator-suggestions'] });
       queryClient.invalidateQueries({ queryKey: ['friends'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['creator-insights'] });
     },
   });
 
@@ -788,7 +775,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { id: 'home', label: 'Home', icon: Home },
     { id: 'reels', label: 'Reels', icon: FacebookReelsIcon },
     { id: 'video', label: 'Videos', icon: WatchVideoIcon },
-    { id: 'groups', label: 'Groups', icon: Users },
   ];
 
   const leftItems: Array<{
@@ -802,13 +788,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { id: 'video', label: 'Videos', icon: WatchVideoIcon, color: 'text-[var(--fb-blue)]' },
     { id: 'memories', label: 'Memories', icon: Clock, color: 'text-[#1877F2]' },
     { id: 'saved', label: 'Saved', icon: Bookmark, color: 'text-[#A033FF]' },
-    { id: 'groups', label: 'Groups', icon: Users, color: 'text-white', bg: 'bg-[#1877F2] rounded-full p-1' },
     { id: 'downloads', label: 'Downloads', icon: HardDriveDownload, color: 'text-[#31A24C]' },
-    { id: 'pages', label: 'Pages', icon: Flag, color: 'text-[#F57C00]' },
     { id: 'events', label: 'Events', icon: Calendar, color: 'text-[#F3425F]' },
   ];
 
-  const visibleLeft = seeMore ? leftItems : leftItems.slice(0, 6);
+  const visibleLeft = leftItems;
   const isAdmin =
     user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'moderator';
 
@@ -1055,7 +1039,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <header
             className="fixed left-0 right-0 top-0 z-40 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md fb-header-shadow md:hidden"
           >
-            <div className="flex h-[44px] w-full items-center justify-between px-3">
+            <div className="flex h-[var(--mobile-header-h)] w-full items-center justify-between px-3">
               {mobileSearchOpen ? (
                 <form
                   onSubmit={(e) => {
@@ -1074,7 +1058,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       onChange={(e) => setSearchInput(e.target.value)}
                       placeholder="Search jabutefy"
                       aria-label="Search jabutefy"
-                      className="w-full rounded-full bg-[var(--fb-surface-alt)] py-1.5 pl-9 pr-8 text-[15px] text-[var(--fb-ink)] placeholder:text-[var(--fb-ink-muted)] focus:outline-none"
+                      className="w-full rounded-full bg-[var(--fb-surface-alt)] py-1.5 pl-9 pr-8 text-[0.9375rem] text-[var(--fb-ink)] placeholder:text-[var(--fb-ink-muted)] focus:outline-none"
                     />
                     {searchInput.length > 0 && (
                       <button
@@ -1093,7 +1077,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={() => setMobileSearchOpen(false)}
-                    className="flex h-[44px] shrink-0 items-center px-1.5 text-[14px] font-semibold text-[var(--fb-blue)] active:opacity-70"
+                    className="flex h-[44px] shrink-0 items-center px-1.5 text-[0.875rem] font-semibold text-[var(--fb-blue)] active:opacity-70"
                   >
                     Cancel
                   </button>
@@ -1167,7 +1151,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     >
                       <MessengerBoltIcon className="h-[22px] w-[22px]" />
                       {unreadMsgs > 0 && (
-                        <span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[10px] font-bold text-white font-mono-tabular">
+                        <span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[0.6875rem] font-bold text-white font-mono-tabular">
                           {unreadMsgs > 9 ? '9+' : unreadMsgs}
                         </span>
                       )}
@@ -1185,7 +1169,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               aria-modal="true"
               aria-label="Search jabutefy"
               data-no-swipe="true"
-              className="animate-search-sheet fixed inset-x-0 bottom-0 top-[calc(44px+env(safe-area-inset-top,0px))] z-50 overflow-y-auto bg-[var(--fb-surface)] pb-[env(safe-area-inset-bottom,16px)] md:hidden"
+              className="animate-search-sheet fixed inset-x-0 bottom-0 top-[calc(var(--mobile-header-h)+env(safe-area-inset-top,0px))] z-50 overflow-y-auto bg-[var(--fb-surface)] pb-[env(safe-area-inset-bottom,16px)] md:hidden"
             >
               <QuickSearchPanel
                 query={searchInput}
@@ -1195,10 +1179,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 onSelectUser={(username) => {
                   setMobileSearchOpen(false);
                   navigate('profile', { username });
-                }}
-                onSelectGroup={(groupId) => {
-                  setMobileSearchOpen(false);
-                  navigate('groups', { groupId });
                 }}
               />
             </div>
@@ -1277,7 +1257,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   }}
                   placeholder="Search jabutefy"
                   aria-label="Search jabutefy"
-                  className="w-full rounded-full bg-[#F0F2F5] py-2 pl-9 pr-8 text-[15px] text-[#050505] placeholder:text-[#65676B] focus:outline-none dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8]"
+                  className="w-full rounded-full bg-[#F0F2F5] py-2 pl-9 pr-8 text-[0.9375rem] text-[#050505] placeholder:text-[#65676B] focus:outline-none dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder:text-[#B0B3B8]"
                 />
                 {searchInput.length > 0 && (
                   <button
@@ -1306,10 +1286,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     onSelectUser={(username) => {
                       setSearchFocused(false);
                       navigate('profile', { username });
-                    }}
-                    onSelectGroup={(groupId) => {
-                      setSearchFocused(false);
-                      navigate('groups', { groupId });
                     }}
                   />
                 </div>
@@ -1385,7 +1361,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </button>
               {menuOpen && (
                 <div className="animate-popover-in absolute right-0 top-12 z-50 w-80 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-canvas)] p-3 shadow-[0_12px_28px_rgba(7,19,48,0.22)] dark:shadow-[0_16px_36px_rgba(0,0,0,0.65)]">
-                  <p className="mb-2.5 px-1 text-[18px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
+                  <p className="mb-2.5 px-1 text-[1.125rem] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
                     Menu
                   </p>
                   <div className="grid grid-cols-2 gap-2">
@@ -1399,7 +1375,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                             navigate(item.id);
                             setMenuOpen(false);
                           }}
-                          className="flex flex-col items-start gap-1.5 rounded-lg bg-[var(--fb-surface)] p-3 text-left text-[13px] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
+                          className="flex flex-col items-start gap-1.5 rounded-lg bg-[var(--fb-surface)] p-3 text-left text-[0.8125rem] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
                         >
                           <Icon className={`h-5 w-5 ${item.color} ${item.bg || ''}`} />
                           <span>{item.label}</span>
@@ -1423,7 +1399,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             >
               <MessengerBoltIcon className="h-5 w-5" />
               {unreadMsgs > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[11px] font-bold text-white font-mono-tabular">
+                <span className="absolute -right-1 -top-1 flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[0.75rem] font-bold text-white font-mono-tabular">
                   {unreadMsgs > 9 ? '9+' : unreadMsgs}
                 </span>
               )}
@@ -1450,7 +1426,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               >
                 <Bell className="h-5 w-5 fill-current" />
                 {unreadNotifs > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[11px] font-bold text-white font-mono-tabular">
+                  <span className="absolute -right-1 -top-1 flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[0.75rem] font-bold text-white font-mono-tabular">
                     {unreadNotifs > 9 ? '9+' : unreadNotifs}
                   </span>
                 )}
@@ -1459,14 +1435,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {notifOpen && (
                 <div className="animate-popover-in absolute right-0 top-12 z-50 w-[360px] rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-[0_12px_28px_rgba(7,19,48,0.22)] dark:shadow-[0_16px_36px_rgba(0,0,0,0.65)]">
                   <div className="flex items-center justify-between px-4 py-3">
-                    <span className="text-[18px] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
+                    <span className="text-[1.125rem] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
                       Notifications
                     </span>
                     {unreadNotifs > 0 && (
                       <button
                         type="button"
                         onClick={() => markAllReadMutation.mutate()}
-                        className="text-[13px] font-semibold text-[#0866FF] hover:underline dark:text-[#5AA7FF]"
+                        className="text-[0.8125rem] font-semibold text-[#0866FF] hover:underline dark:text-[#5AA7FF]"
                       >
                         Mark all read
                       </button>
@@ -1500,11 +1476,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
                               size="lg"
                             />
                             <div className="min-w-0 flex-1">
-                              <p className="text-[14px] leading-snug text-[#050505] dark:text-[#E4E6EB]">
+                              <p className="text-[0.875rem] leading-snug text-[#050505] dark:text-[#E4E6EB]">
                                 {n.message}
                               </p>
                               <p
-                                className={`mt-0.5 text-[12px] font-medium ${
+                                className={`mt-0.5 text-[0.75rem] font-medium ${
                                   !n.isRead
                                     ? 'text-[#0866FF] dark:text-[#5AA7FF]'
                                     : 'text-[#65676B] dark:text-[#B0B3B8]'
@@ -1553,7 +1529,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                                       markReadMutation.mutate(n.id);
                                     }
                                   }}
-                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                                 >
                                   {n.isRead ? (
                                     <MailOpen className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
@@ -1570,7 +1546,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                                     setOpenNotifMenuId(null);
                                     deleteNotifMutation.mutate(n.id);
                                   }}
-                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[#F4212E] hover:bg-[#F4212E]/10"
+                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] font-medium text-[#F4212E] hover:bg-[#F4212E]/10"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                   <span>Remove notification</span>
@@ -1617,11 +1593,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       >
                         <Avatar src={user.avatarUrl} name={user.fullName} size="md" />
                         <div className="min-w-0">
-                          <p className="inline-flex max-w-full items-center gap-1 truncate text-[16px] font-bold text-[var(--fb-ink)]">
+                          <p className="inline-flex max-w-full items-center gap-1 truncate text-[1rem] font-bold text-[var(--fb-ink)]">
                             <span className="truncate">{user.fullName}</span>
                             {user.isVerified && <VerifiedBadge size="sm" />}
                           </p>
-                          <p className="text-[13px] text-[#0866FF] dark:text-[#5AA7FF]">
+                          <p className="text-[0.8125rem] text-[#0866FF] dark:text-[#5AA7FF]">
                             See your profile
                           </p>
                         </div>
@@ -1634,7 +1610,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         navigate('settings');
                         setAccountOpen(false);
                       }}
-                      className="flex w-full items-center gap-3 rounded-lg p-2 text-[15px] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
+                      className="flex w-full items-center gap-3 rounded-lg p-2 text-[0.9375rem] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
                     >
                       <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E4E6EB] dark:bg-[#3A3B3C]">
                         <Settings className="h-5 w-5" />
@@ -1654,7 +1630,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         navigate('dashboard');
                         setAccountOpen(false);
                       }}
-                      className="flex w-full select-none items-center gap-3 rounded-lg p-2 text-[15px] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
+                      className="flex w-full select-none items-center gap-3 rounded-lg p-2 text-[0.9375rem] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
                     >
                       <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
                         <BarChart3 className="h-5 w-5" />
@@ -1665,7 +1641,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     <button
                       type="button"
                       onClick={toggleDarkMode}
-                      className="flex w-full items-center gap-3 rounded-lg p-2 text-[15px] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
+                      className="flex w-full items-center gap-3 rounded-lg p-2 text-[0.9375rem] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
                     >
                       <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E4E6EB] dark:bg-[#3A3B3C]">
                         {darkMode ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
@@ -1673,10 +1649,45 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       <span>{darkMode ? 'Light mode' : 'Dark mode'}</span>
                     </button>
 
+                    <div className="flex w-full items-center justify-between gap-2 rounded-lg p-2">
+                      <span className="flex items-center gap-3 text-[0.9375rem] font-semibold">
+                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E4E6EB] dark:bg-[#3A3B3C]">
+                          <Type className="h-5 w-5" />
+                        </span>
+                        <span>Text size</span>
+                      </span>
+                      <div
+                        role="group"
+                        aria-label="Text size"
+                        className="flex items-center gap-0.5 rounded-lg bg-[#F0F2F5] p-0.5 dark:bg-[#3A3B3C]"
+                      >
+                        {UI_SCALE_OPTIONS.map((opt) => {
+                          const active = uiScale === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              title={opt.label}
+                              aria-label={opt.label}
+                              aria-pressed={active}
+                              onClick={() => setUiScale(opt.value)}
+                              className={`min-h-[28px] min-w-[28px] rounded-md px-1.5 text-xs font-bold transition-colors ${
+                                active
+                                  ? 'bg-[var(--fb-surface)] text-[var(--fb-blue)] fb-card-shadow'
+                                  : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
+                              }`}
+                            >
+                              {opt.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <button
                       type="button"
                       onClick={handleSignOut}
-                      className="flex w-full items-center gap-3 rounded-lg p-2 text-[15px] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
+                      className="flex w-full items-center gap-3 rounded-lg p-2 text-[0.9375rem] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
                     >
                       <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E4E6EB] dark:bg-[#3A3B3C]">
                         <LogOut className="h-5 w-5" />
@@ -1690,7 +1701,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => openAuthModal('Sign in to continue')}
-                className="ml-1 rounded-full bg-[#0866FF] px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-[#075CE6]"
+                className="ml-1 rounded-full bg-[#0866FF] px-4 py-2 text-[0.875rem] font-semibold text-white transition-colors hover:bg-[#075CE6]"
               >
                 Sign in
               </button>
@@ -1710,9 +1721,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           }
           className={`${viewTransitionClass} w-full md:pb-0 md:pt-14 ${
             showMobileBottomNav
-              ? isAndroidApk
-                ? 'pb-[calc(58px+env(safe-area-inset-bottom,0px))]'
-                : 'pb-[calc(44px+env(safe-area-inset-bottom,0px))]'
+              ? 'pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]'
               : isCreate || activeNav === 'reels'
                 ? 'pb-0'
                 : 'pb-[env(safe-area-inset-bottom,0px)]'
@@ -1722,13 +1731,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </main>
       ) : (
       <div
-        className={`flex w-full justify-between gap-0 sm:gap-3 sm:px-2 md:pb-4 md:pt-[64px] lg:gap-4 lg:px-3 ${
+        className={`flex w-full justify-between gap-0 sm:gap-3 sm:px-3 md:pb-4 md:pt-[64px] lg:gap-5 lg:px-5 ${
           showMobileBottomNav
-            ? isAndroidApk
-              ? 'pb-[calc(58px+env(safe-area-inset-bottom,0px))]'
-              : 'pb-[calc(44px+env(safe-area-inset-bottom,0px))]'
+            ? 'pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]'
             : 'pb-[env(safe-area-inset-bottom,0px)]'
-        } ${!isAdminView ? 'pt-[calc(44px+env(safe-area-inset-top,0px))] md:pt-[64px]' : 'pt-0'}`}
+        } ${!isAdminView ? 'pt-[calc(var(--mobile-header-h)+env(safe-area-inset-top,0px))] md:pt-[64px]' : 'pt-0'}`}
       >
         {/* Left Sidebar (Desktop) — Expanded with labels by default, toggles to icon rail */}
         <aside
@@ -1748,7 +1755,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               >
                 <Avatar src={user.avatarUrl} name={user.fullName} size="sm" />
                 {leftNavExpanded && (
-                  <span className="inline-flex min-w-0 items-center gap-1 truncate text-[14.5px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                  <span className="inline-flex min-w-0 items-center gap-1 truncate text-[0.9375rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                     <span className="truncate">{user.fullName}</span>
                     {user.isVerified && <VerifiedBadge size="xs" />}
                   </span>
@@ -1767,7 +1774,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   aria-label={item.label}
                   onPointerEnter={() => warmRoute(item.id)}
                   onClick={() => navigate(item.id)}
-                  className={`flex w-full items-center rounded-xl py-2.5 text-[14.5px] font-semibold transition-colors ${
+                  className={`flex w-full items-center rounded-xl py-2.5 text-[0.9375rem] font-semibold transition-colors ${
                     leftNavExpanded ? 'gap-3 px-2.5 text-left' : 'justify-center px-0'
                   } ${
                     isActive
@@ -1783,19 +1790,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
               );
             })}
 
-            {leftNavExpanded && (
-              <button
-                type="button"
-                onClick={() => setSeeMore((v) => !v)}
-                className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-[14.5px] font-semibold text-[#050505] hover:bg-[#E4E6EB]/70 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
-              >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] dark:bg-[#3A3B3C]">
-                  {seeMore ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
-                </span>
-                <span>{seeMore ? 'See less' : 'See more'}</span>
-              </button>
-            )}
-
             <button
               type="button"
               title="Dashboard"
@@ -1809,7 +1803,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 if (leftDashboardPress.consumeIfFired()) return;
                 navigate('dashboard');
               }}
-              className={`flex w-full select-none items-center rounded-xl py-2.5 text-[14.5px] font-semibold transition-colors ${
+              className={`flex w-full select-none items-center rounded-xl py-2.5 text-[0.9375rem] font-semibold transition-colors ${
                 leftNavExpanded ? 'gap-3 px-2.5 text-left' : 'justify-center px-0'
               } ${
                 activeNav === 'dashboard'
@@ -1824,7 +1818,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </button>
 
             {leftNavExpanded && (
-              <p className="px-3 pt-4 text-[11.5px] text-[#65676B] dark:text-[#B0B3B8]">
+              <p className="px-3 pt-4 text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                 Privacy · Terms · jabutefy © {new Date().getFullYear()}
               </p>
             )}
@@ -1837,12 +1831,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
             activeNav === 'messages' || activeNav === 'admin'
               ? 'w-full'
               : activeNav === 'dashboard'
-                ? 'mx-auto w-full max-w-[1040px]'
+                ? 'mx-auto w-full max-w-[1160px]'
                 : activeNav === 'profile'
-                  ? 'mx-auto w-full max-w-[1120px]'
+                  ? 'mx-auto w-full max-w-[1220px]'
                   : leftNavExpanded
-                    ? 'mx-auto w-full max-w-[820px]'
-                    : 'mx-auto w-full max-w-[960px]'
+                    ? 'mx-auto w-full max-w-[920px]'
+                    : 'mx-auto w-full max-w-[1080px]'
           }`}
         >
           <div
@@ -1855,7 +1849,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             className={viewTransitionClass}
           >
             {!isOnline && (
-              <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 py-2 text-[13px] text-[var(--fb-ink)] sm:rounded-xl sm:border">
+              <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 py-2 text-[0.8125rem] text-[var(--fb-ink)] sm:rounded-xl sm:border">
                 <div className="flex min-w-0 items-center gap-2">
                   <WifiOff className="h-4 w-4 shrink-0 text-[#F57C00]" />
                   <span className="truncate font-medium">You&apos;re offline</span>
@@ -1865,7 +1859,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     <button
                       type="button"
                       onClick={() => navigate('downloads')}
-                      className="rounded-lg bg-[var(--fb-blue)] px-3 py-1.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-[var(--fb-blue-hover)]"
+                      className="rounded-lg bg-[var(--fb-blue)] px-3 py-1.5 text-[0.8125rem] font-semibold text-white transition-colors hover:bg-[var(--fb-blue-hover)]"
                     >
                       Offline Downloads
                     </button>
@@ -1873,7 +1867,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={handleReconnectLive}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--fb-button)] px-2.5 py-1.5 text-[12.5px] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--fb-button)] px-2.5 py-1.5 text-[0.8125rem] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     <span>Retry</span>
@@ -1893,12 +1887,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {(sponsoredQuery.data?.items || []).length > 0 && (
                 <div>
                   <div className="mb-2 flex items-center justify-between px-2">
-                    <h2 className="text-[16px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+                    <h2 className="text-[1rem] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
                       Sponsored
                     </h2>
                   </div>
                   {(sponsoredQuery.data?.items || []).length === 0 ? (
-                    <p className="px-2 text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
+                    <p className="px-2 text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                       No active sponsored placements.
                     </p>
                   ) : (
@@ -1920,10 +1914,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
                             />
                           )}
                           <div className="min-w-0">
-                            <p className="truncate text-[14px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                            <p className="truncate text-[0.875rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                               {sp.title}
                             </p>
-                            <p className="truncate text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                            <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                               {sp.subtitle}
                             </p>
                           </div>
@@ -1937,7 +1931,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {/* Birthdays */}
               {(birthdaysQuery.data?.birthdays || []).length > 0 && (
                 <div className="border-t border-[#CED0D4] pt-3 dark:border-[#3E4042]">
-                  <h2 className="mb-1.5 px-2 text-[16px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+                  <h2 className="mb-1.5 px-2 text-[1rem] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
                     Birthdays
                   </h2>
                   {(birthdaysQuery.data?.birthdays || []).map((b) => (
@@ -1945,7 +1939,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       key={b.id}
                       type="button"
                       onClick={() => navigate('profile', { username: b.username })}
-                      className="flex w-full items-center gap-3 rounded-lg p-2 text-left text-[14px] hover:bg-[#E4E6EB]/70 dark:hover:bg-[#3A3B3C]"
+                      className="flex w-full items-center gap-3 rounded-lg p-2 text-left text-[0.875rem] hover:bg-[#E4E6EB]/70 dark:hover:bg-[#3A3B3C]"
                     >
                       <Gift className="h-6 w-6 shrink-0 text-[#0866FF]" />
                       <span className="leading-snug">
@@ -1961,7 +1955,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {(suggestionsQuery.data?.suggestions || []).length > 0 && (
                 <div className="border-t border-[#CED0D4] pt-3 dark:border-[#3E4042]">
                   <div className="mb-2 flex items-center justify-between px-2">
-                    <h2 className="text-[16px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+                    <h2 className="text-[1rem] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
                       People you may know
                     </h2>
                   </div>
@@ -1978,11 +1972,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         >
                           <Avatar src={s.avatarUrl} name={s.fullName} size="md" />
                           <div className="min-w-0">
-                            <p className="inline-flex max-w-full items-center gap-1 truncate text-[14px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                            <p className="inline-flex max-w-full items-center gap-1 truncate text-[0.875rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                               <span className="truncate">{s.fullName}</span>
                               {s.isVerified && <VerifiedBadge size="xs" />}
                             </p>
-                            <p className="truncate text-[12px] text-[#65676B] dark:text-[#B0B3B8]">
+                            <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
                               {s.mutualCount ? `${s.mutualCount} mutual friends` : `@${s.username}`}
                             </p>
                           </div>
@@ -1990,7 +1984,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                         <button
                           type="button"
                           onClick={() => addFriendMutation.mutate(s.id)}
-                          className="shrink-0 rounded-md bg-[#0866FF] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#075CE6]"
+                          className="shrink-0 rounded-md bg-[#0866FF] px-3 py-1.5 text-[0.8125rem] font-semibold text-white hover:bg-[#075CE6]"
                         >
                           Add
                         </button>
@@ -2002,11 +1996,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
               {/* Contacts */}
               <div className="border-t border-[#CED0D4] pt-3 dark:border-[#3E4042]">
-                <h2 className="mb-1.5 px-2 text-[16px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
+                <h2 className="mb-1.5 px-2 text-[1rem] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
                   Contacts
                 </h2>
                 {(friendsQuery.data?.friends || []).length === 0 ? (
-                  <p className="px-2 text-[13px] text-[#65676B] dark:text-[#B0B3B8]">
+                  <p className="px-2 text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
                     Add friends to chat and see when they&apos;re active.
                   </p>
                 ) : (
@@ -2024,7 +2018,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           size="sm"
                           isOnline={f.isOnline}
                         />
-                        <span className="inline-flex min-w-0 items-center gap-1 truncate text-[14px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                        <span className="inline-flex min-w-0 items-center gap-1 truncate text-[0.875rem] font-semibold text-[#050505] dark:text-[#E4E6EB]">
                           <span className="truncate">{f.fullName}</span>
                           {f.isVerified && <VerifiedBadge size="xs" />}
                         </span>
@@ -2033,32 +2027,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   </div>
                 )}
               </div>
-
-              {/* Group Conversations / Communities */}
-              {(groupsQuery.data?.groups || []).length > 0 && (
-                <div className="border-t border-[#CED0D4] pt-3 dark:border-[#3E4042]">
-                  <h2 className="mb-1.5 px-2 text-[16px] font-semibold text-[#65676B] dark:text-[#B0B3B8]">
-                    Groups
-                  </h2>
-                  <div className="space-y-0.5">
-                    {(groupsQuery.data?.groups || []).slice(0, 3).map((g) => (
-                      <button
-                        key={g.id}
-                        type="button"
-                        onClick={() => navigate('groups', { groupId: g.id })}
-                        className="flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-[14px] hover:bg-[#E4E6EB]/70 dark:hover:bg-[#3A3B3C]"
-                      >
-                        <span className="truncate font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                          {g.name}
-                        </span>
-                        <span className="text-[12px] text-[#65676B] font-mono-tabular dark:text-[#B0B3B8]">
-                          {g.memberCount}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           </aside>
         )}
@@ -2109,18 +2077,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
               onPointerEnter={() => warmRoute(tab.id)}
               onTouchStart={() => warmRoute(tab.id)}
               onClick={() => (tab.id === 'home' ? handleHomeNavClick() : navigate(tab.id))}
-              className="relative flex h-[50px] min-h-[50px] items-center justify-center border-0 bg-transparent py-1 outline-none transition-transform duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent]"
+              className="relative flex h-[3.25rem] min-h-[3.25rem] items-center justify-center border-0 bg-transparent py-1 outline-none transition-transform duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent]"
             >
               <span className="relative flex items-center justify-center px-3.5 py-1.5">
                 <Icon
-                  className={`h-[26px] w-[26px] ${
+                  className={`h-[1.625rem] w-[1.625rem] ${
                     isActive
                       ? 'stroke-[2.2] text-[var(--fb-blue)]'
                       : 'stroke-[1.9] text-[var(--fb-ink-muted)]'
                   }`}
                 />
                 {tab.badge && tab.badge > 0 ? (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[9px] font-bold text-white font-mono-tabular">
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[0.625rem] font-bold text-white font-mono-tabular">
                     {tab.badge > 9 ? '9+' : tab.badge}
                   </span>
                 ) : null}
@@ -2138,14 +2106,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
           onClick={() =>
             user ? navigate('profile', { username: user.username }) : navigate('menu')
           }
-          className="relative flex h-[50px] min-h-[50px] items-center justify-center border-0 bg-transparent py-1 outline-none transition-transform duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent]"
+          className="relative flex h-[3.25rem] min-h-[3.25rem] items-center justify-center border-0 bg-transparent py-1 outline-none transition-transform duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent]"
         >
           <span className="flex items-center justify-center px-3 py-1">
             <Avatar
               src={user?.avatarUrl}
               name={user?.fullName || 'Me'}
               size="xs"
-              className="h-[26px] w-[26px] text-[10px]"
+              className="h-[1.625rem] w-[1.625rem] text-[0.6875rem]"
             />
           </span>
         </button>

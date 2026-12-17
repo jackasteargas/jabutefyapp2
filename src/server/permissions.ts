@@ -101,9 +101,9 @@ export const PERMISSION_CATALOG: PermissionMeta[] = [
   },
   {
     key: 'communities.manage',
-    label: 'Manage Groups, Pages & Listings',
-    group: 'Communities',
-    description: 'Moderate and delete groups, pages, and marketplace listings',
+    label: 'Manage Marketplace Listings',
+    group: 'Marketplace',
+    description: 'Moderate and delete marketplace listings',
   },
   {
     key: 'settings.manage',

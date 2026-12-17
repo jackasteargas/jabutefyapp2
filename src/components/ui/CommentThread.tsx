@@ -336,7 +336,7 @@ export function CommentThread({
               {isPostAuthor && (
                 <span
                   className={`shrink-0 rounded bg-[var(--fb-blue-soft)] px-1.5 py-[1px] font-semibold text-[var(--fb-blue)] ${
-                    isReply ? 'text-[10px]' : 'text-[10.5px]'
+                    isReply ? 'text-[0.6875rem]' : 'text-[0.6875rem]'
                   }`}
                 >
                   Author
@@ -344,7 +344,7 @@ export function CommentThread({
               )}
               <span
                 className={`min-w-0 flex-[0_9999_auto] truncate text-[var(--fb-ink-muted)] ${
-                  isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-meta-size)-0.5px)]'
+                  isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-meta-sm-size)]'
                 }`}
               >
                 @{comment.author.username}
@@ -352,14 +352,14 @@ export function CommentThread({
               <span
                 aria-hidden="true"
                 className={`shrink-0 text-[var(--fb-ink-muted)] ${
-                  isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-meta-size)-0.5px)]'
+                  isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-meta-sm-size)]'
                 }`}
               >
                 ·
               </span>
               <span
                 className={`shrink-0 whitespace-nowrap text-[var(--fb-ink-muted)] ${
-                  isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-meta-size)-0.5px)]'
+                  isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-meta-sm-size)]'
                 }`}
               >
                 {formatRelativeTime(comment.createdAt)}
@@ -401,7 +401,7 @@ export function CommentThread({
                         setTimeout(() => document.getElementById(inputId)?.focus(), 30);
                       }
                     }}
-                    className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                    className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                   >
                     <Reply className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
                     <span>Reply</span>
@@ -423,7 +423,7 @@ export function CommentThread({
                         }
                         setOpenMenuId(null);
                       }}
-                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                     >
                       {copiedCommentId === comment.id ? (
                         <Check className="h-3.5 w-3.5 text-[#31A24C]" />
@@ -443,7 +443,7 @@ export function CommentThread({
                         setEditingId(comment.id);
                         setEditingText(comment.content);
                       }}
-                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
                     >
                       <Pencil className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
                       <span>Edit</span>
@@ -458,7 +458,7 @@ export function CommentThread({
                         setOpenMenuId(null);
                         onDeleteComment(comment.id);
                       }}
-                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[#F4212E] hover:bg-[#F4212E]/10"
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] font-medium text-[#F4212E] hover:bg-[#F4212E]/10"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Delete</span>
@@ -497,7 +497,7 @@ export function CommentThread({
                           setReportingId((prev) => (prev === comment.id ? null : prev));
                         }
                       }}
-                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)] disabled:opacity-50"
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] font-medium text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)] disabled:opacity-50"
                     >
                       <Flag className="h-3.5 w-3.5 text-[var(--fb-ink-muted)]" />
                       <span>Report</span>
@@ -512,7 +512,7 @@ export function CommentThread({
           {replyingTarget && (
             <p
               className={`mt-0.5 leading-tight text-[#536471] dark:text-[#71767B] ${
-                isReply ? 'text-[11px]' : 'text-[11.5px]'
+                isReply ? 'text-[0.75rem]' : 'text-[0.75rem]'
               }`}
             >
               <span>Replying to </span>
@@ -534,7 +534,7 @@ export function CommentThread({
                 autoFocus
                 value={editingText}
                 onChange={(e) => setEditingText(e.target.value)}
-                className="flex-1 rounded-full border border-[#CFD9DE] bg-white px-3 py-1 text-[13.5px] text-[#0F1419] focus:border-[#1D9BF0] focus:outline-none dark:border-[#333639] dark:bg-[#16181C] dark:text-[#E7E9EA]"
+                className="flex-1 rounded-full border border-[#CFD9DE] bg-white px-3 py-1 text-[0.875rem] text-[#0F1419] focus:border-[#1D9BF0] focus:outline-none dark:border-[#333639] dark:bg-[#16181C] dark:text-[#E7E9EA]"
               />
               <button
                 type="button"
@@ -544,14 +544,14 @@ export function CommentThread({
                   }
                   setEditingId(null);
                 }}
-                className="rounded-full bg-[#0F1419] px-3 py-1 text-[12px] font-bold text-white dark:bg-[#EFF3F4] dark:text-[#0F1419]"
+                className="rounded-full bg-[#0F1419] px-3 py-1 text-[0.75rem] font-bold text-white dark:bg-[#EFF3F4] dark:text-[#0F1419]"
               >
                 Save
               </button>
               <button
                 type="button"
                 onClick={() => setEditingId(null)}
-                className="text-[12px] text-[#536471] hover:underline dark:text-[#71767B]"
+                className="text-[0.75rem] text-[#536471] hover:underline dark:text-[#71767B]"
               >
                 Cancel
               </button>
@@ -575,7 +575,7 @@ export function CommentThread({
           {/* Clean, compact comment action row */}
           <div
             className={`mt-1 flex items-center gap-2 text-[var(--fb-ink-muted)] ${
-              isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-action-size)-1px)]'
+              isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-action-sm-size)]'
             }`}
           >
             <button
@@ -595,7 +595,7 @@ export function CommentThread({
             >
               <SocialCommentIcon className={isReply ? 'h-3.5 w-3.5' : 'h-[15px] w-[15px]'} />
               {replyCount > 0 && (
-                <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-action-size)-1px)]'}`}>
+                <span className={`font-mono-tabular ${isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-action-sm-size)]'}`}>
                   {formatCompactCount(replyCount)}
                 </span>
               )}
@@ -630,7 +630,7 @@ export function CommentThread({
                   className={isReply ? 'h-3.5 w-3.5' : 'h-[16px] w-[16px]'}
                 />
                 {likeCount > 0 && (
-                  <span className={`font-mono-tabular ${isReply ? 'text-[11px]' : 'text-[length:calc(var(--apk-post-action-size)-1px)]'}`}>
+                  <span className={`font-mono-tabular ${isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-action-sm-size)]'}`}>
                     {formatCompactCount(likeCount)}
                   </span>
                 )}
@@ -657,8 +657,8 @@ export function CommentThread({
   ) : roots.length === 0 ? (
     <div className="py-7 text-center">
       <SocialCommentIcon className="mx-auto h-7 w-7 text-[var(--fb-ink-muted)]/60" />
-      <p className="mt-2 text-[14px] font-semibold text-[var(--fb-ink)]">No comments yet</p>
-      <p className="mt-0.5 text-[12.5px] text-[var(--fb-ink-muted)]">
+      <p className="mt-2 text-[0.875rem] font-semibold text-[var(--fb-ink)]">No comments yet</p>
+      <p className="mt-0.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
         Start the conversation below.
       </p>
     </div>
@@ -688,7 +688,7 @@ export function CommentThread({
               </div>
             )}
             {replies.length > 0 && (
-              <div className="mt-1 flex items-center gap-3 pl-9 text-[12px] font-semibold sm:pl-11">
+              <div className="mt-1 flex items-center gap-3 pl-9 text-[0.75rem] font-semibold sm:pl-11">
                 {shownCount === 0 ? (
                   <button
                     type="button"
@@ -754,7 +754,7 @@ export function CommentThread({
     <button
       type="button"
       onClick={() => useAppStore.getState().openAuthModal('Sign in to comment on posts')}
-      className="flex w-full items-center gap-2.5 rounded-full border border-[#CED0D4] bg-[#F0F2F5] px-3.5 py-2 text-left text-[13.5px] text-[#65676B] transition-colors hover:bg-[#E4E6EB] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#B0B3B8] dark:hover:bg-[#4E4F50]"
+      className="flex w-full items-center gap-2.5 rounded-full border border-[#CED0D4] bg-[#F0F2F5] px-3.5 py-2 text-left text-[0.875rem] text-[#65676B] transition-colors hover:bg-[#E4E6EB] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#B0B3B8] dark:hover:bg-[#4E4F50]"
     >
       <span>Write a comment... Sign in to continue</span>
     </button>
@@ -800,7 +800,7 @@ export function CommentThread({
       )}
 
       {replyTo && (
-        <div className="mb-1.5 flex items-center justify-between px-1 text-[11.5px]">
+        <div className="mb-1.5 flex items-center justify-between px-1 text-[0.75rem]">
           <span className="text-[#536471] dark:text-[#71767B]">
             Replying to{' '}
             <span className={`font-semibold ${getHandleColor(replyTo.author.username)}`}>
@@ -819,13 +819,13 @@ export function CommentThread({
       )}
 
       {uploadError && (
-        <p className="mb-1.5 px-1 text-[11.5px] font-medium text-[#F4212E]">{uploadError}</p>
+        <p className="mb-1.5 px-1 text-[0.75rem] font-medium text-[#F4212E]">{uploadError}</p>
       )}
 
       {(pendingMedia || uploadingMedia) && (
         <div className="mb-2 flex items-center gap-2 pl-10">
           {uploadingMedia ? (
-            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFD9DE] bg-[#F7F9F9] px-3 py-1.5 text-[12px] text-[#536471] dark:border-[#2F3336] dark:bg-[#16181C] dark:text-[#71767B]">
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#CFD9DE] bg-[#F7F9F9] px-3 py-1.5 text-[0.75rem] text-[#536471] dark:border-[#2F3336] dark:bg-[#16181C] dark:text-[#71767B]">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               <span>Uploading...</span>
             </div>
@@ -869,7 +869,7 @@ export function CommentThread({
             placeholder={
               replyTo ? `Reply to @${replyTo.author.username}` : 'Write a reply...'
             }
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--fb-ink)] placeholder:text-[var(--fb-ink-muted)] focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[0.875rem] text-[var(--fb-ink)] placeholder:text-[var(--fb-ink-muted)] focus:outline-none"
           />
           <div className="flex shrink-0 items-center gap-0.5">
             <button
@@ -899,7 +899,7 @@ export function CommentThread({
               title="Add GIF"
               aria-label="Add GIF to comment"
               onClick={() => setPickerTab((t) => (t === 'gif' ? null : 'gif'))}
-              className={`flex h-6 items-center justify-center rounded px-1.5 text-[10px] font-extrabold tracking-tight transition-colors hover:bg-[var(--fb-button)] ${
+              className={`flex h-6 items-center justify-center rounded px-1.5 text-[0.6875rem] font-extrabold tracking-tight transition-colors hover:bg-[var(--fb-button)] ${
                 pickerTab === 'gif'
                   ? 'text-[var(--fb-blue)]'
                   : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-blue)]'
