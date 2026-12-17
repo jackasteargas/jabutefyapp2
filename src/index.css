@@ -17,16 +17,17 @@
   --fb-border: #C3D0E3;
   --fb-ink: #071330;
   --fb-ink-muted: #2F4975;
-  --app-body-size: 14.5px;
-  --apk-post-text-size: 15px;
-  --apk-post-author-size: 15px;
-  --apk-post-meta-size: 13px;
-  --apk-post-action-size: 13px;
-  --apk-comment-text-size: 14.5px;
-  --apk-reply-text-size: 13px;
-  --apk-menu-text-size: 15px;
-  --apk-shelf-title-size: 16.5px;
-  --apk-card-px: 0.75rem;
+  --ui-scale: 1;
+  --app-body-size: calc(15.5px * var(--ui-scale));
+  --apk-post-text-size: calc(16px * var(--ui-scale));
+  --apk-post-author-size: calc(16px * var(--ui-scale));
+  --apk-post-meta-size: calc(13.5px * var(--ui-scale));
+  --apk-post-action-size: calc(13.5px * var(--ui-scale));
+  --apk-comment-text-size: calc(15.5px * var(--ui-scale));
+  --apk-reply-text-size: calc(14px * var(--ui-scale));
+  --apk-menu-text-size: calc(16px * var(--ui-scale));
+  --apk-shelf-title-size: calc(17.5px * var(--ui-scale));
+  --apk-card-px: 0.875rem;
 }
 
 .dark {
@@ -48,6 +49,7 @@
   html {
     background-color: var(--fb-canvas);
     color: var(--fb-ink);
+    font-size: calc(16.5px * var(--ui-scale));
     margin: 0;
     padding: 0;
     width: 100%;
@@ -59,10 +61,26 @@
     -ms-overflow-style: none;
   }
 
+  html[data-ui-scale='small'] {
+    --ui-scale: 0.9;
+  }
+
+  html[data-ui-scale='medium'] {
+    --ui-scale: 1;
+  }
+
+  html[data-ui-scale='large'] {
+    --ui-scale: 1.12;
+  }
+
+  html[data-ui-scale='xlarge'] {
+    --ui-scale: 1.24;
+  }
+
   body {
     font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Helvetica, Arial, sans-serif;
     font-size: var(--app-body-size);
-    line-height: 1.45;
+    line-height: 1.48;
     background-color: var(--fb-canvas);
     color: var(--fb-ink);
     margin: 0;
@@ -79,19 +97,19 @@
     min-height: 100dvh;
   }
 
-  /* Android APK-only readability, breathing room, and edge-to-edge width lock */
+  /* Android APK noticeably larger Medium default, scaling cleanly with user UI size choice */
   html.capacitor-android {
-    font-size: 17px;
-    --app-body-size: 16px;
-    --apk-post-text-size: 16.5px;
-    --apk-post-author-size: 16px;
-    --apk-post-meta-size: 14px;
-    --apk-post-action-size: 14px;
-    --apk-comment-text-size: 16px;
-    --apk-reply-text-size: 14.5px;
-    --apk-menu-text-size: 16px;
-    --apk-shelf-title-size: 17.5px;
-    --apk-card-px: 0.9375rem;
+    font-size: calc(18.5px * var(--ui-scale));
+    --app-body-size: calc(17.5px * var(--ui-scale));
+    --apk-post-text-size: calc(18.5px * var(--ui-scale));
+    --apk-post-author-size: calc(17.5px * var(--ui-scale));
+    --apk-post-meta-size: calc(15px * var(--ui-scale));
+    --apk-post-action-size: calc(15px * var(--ui-scale));
+    --apk-comment-text-size: calc(17.5px * var(--ui-scale));
+    --apk-reply-text-size: calc(15.5px * var(--ui-scale));
+    --apk-menu-text-size: calc(17.5px * var(--ui-scale));
+    --apk-shelf-title-size: calc(19px * var(--ui-scale));
+    --apk-card-px: 1rem;
   }
 
   html.capacitor-android,
@@ -103,7 +121,8 @@
     background-color: var(--fb-canvas);
   }
 
-  html.capacitor-android header {
+  html header,
+  html nav[aria-label='Mobile navigation'] {
     font-size: 16px;
   }
 

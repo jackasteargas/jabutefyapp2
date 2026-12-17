@@ -187,4 +187,45 @@ describe('Capacitor Backend CORS Allowlist', () => {
     expect(classes.has('capacitor-native')).toBe(true);
     expect(classes.has('capacitor-android')).toBe(true);
   });
+
+  it('defaults UI display scale to medium and syncs root data-ui-scale across presets', async () => {
+    const {
+      isValidUiScalePreset,
+      loadUiScalePreset,
+      saveUiScalePreset,
+      syncUiScaleAttribute,
+    } = await import('../src/lib/mobileRuntime.ts');
+
+    const store = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        store.set(key, val);
+      },
+    };
+    const fakeDoc = {
+      documentElement: {
+        dataset: {} as Record<string, string>,
+      },
+    } as unknown as Document;
+
+    expect(isValidUiScalePreset('small')).toBe(true);
+    expect(isValidUiScalePreset('medium')).toBe(true);
+    expect(isValidUiScalePreset('large')).toBe(true);
+    expect(isValidUiScalePreset('xlarge')).toBe(true);
+    expect(isValidUiScalePreset('tiny')).toBe(false);
+
+    // Defaults to medium when unset or invalid
+    expect(loadUiScalePreset(fakeStorage)).toBe('medium');
+    store.set('jabutefy_ui_scale', 'invalid');
+    expect(loadUiScalePreset(fakeStorage)).toBe('medium');
+
+    // Syncs and persists selected scale
+    expect(saveUiScalePreset('large', fakeStorage, fakeDoc)).toBe('large');
+    expect(loadUiScalePreset(fakeStorage)).toBe('large');
+    expect(fakeDoc.documentElement.dataset.uiScale).toBe('large');
+
+    syncUiScaleAttribute(fakeDoc, 'xlarge');
+    expect(fakeDoc.documentElement.dataset.uiScale).toBe('xlarge');
+  });
 });

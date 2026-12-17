@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, KeyRound, PauseCircle, ShieldAlert, Sliders, Trash2, UserX } from 'lucide-react';
+import { ChevronDown, ChevronUp, KeyRound, PauseCircle, ShieldAlert, Sliders, Trash2, Type, UserX } from 'lucide-react';
 import { getOrCreateSupabaseClient } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
+import { UI_SCALE_OPTIONS } from '../lib/mobileRuntime';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
 import { Card, Modal } from './ui/Primitives';
 
@@ -15,6 +16,8 @@ interface UserPreferencesData {
 export function SettingsView() {
   const user = useAppStore((s) => s.user);
   const setUser = useAppStore((s) => s.setUser);
+  const uiScale = useAppStore((s) => s.uiScale);
+  const setUiScale = useAppStore((s) => s.setUiScale);
   const signOutState = useAppStore((s) => s.signOutState);
   const queryClient = useQueryClient();
 
@@ -180,6 +183,66 @@ export function SettingsView() {
               Verify Email
             </button>
           )}
+        </div>
+      </Card>
+
+      <Card className="space-y-4 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]">
+              <Type className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-[var(--fb-ink)]">Display &amp; Text Size</h2>
+              <p className="text-xs text-[var(--fb-ink-muted)]">
+                Adjust post, comment, and menu size across the app.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div
+          role="group"
+          aria-label="UI display size"
+          className="grid grid-cols-2 gap-2 rounded-xl bg-[var(--fb-surface-alt)] p-1.5 sm:grid-cols-4"
+        >
+          {UI_SCALE_OPTIONS.map((opt) => {
+            const active = uiScale === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setUiScale(opt.value);
+                  setSavedBanner(true);
+                  setTimeout(() => setSavedBanner(false), 2000);
+                }}
+                className={`flex min-h-[48px] flex-col items-center justify-center rounded-lg px-3 py-2 text-center transition-colors ${
+                  active
+                    ? 'bg-[var(--fb-surface)] text-[var(--fb-blue)] fb-card-shadow'
+                    : 'text-[var(--fb-ink)] hover:bg-[var(--fb-surface)]/60'
+                }`}
+              >
+                <span className="whitespace-nowrap text-[14px] font-bold">{opt.label}</span>
+                <span className="mt-0.5 whitespace-nowrap text-[11.5px] font-medium text-[var(--fb-ink-muted)]">
+                  {opt.value === 'medium' ? 'Default' : opt.hint}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="border-t border-[var(--fb-border)] pt-3.5">
+          <p className="text-[length:var(--apk-post-author-size)] font-bold text-[var(--fb-ink)]">
+            Preview Post
+          </p>
+          <p className="mt-0.5 text-[length:var(--apk-post-meta-size)] text-[var(--fb-ink-muted)]">
+            Just now · Public
+          </p>
+          <p className="mt-1.5 text-[length:var(--apk-post-text-size)] leading-[1.48] text-[var(--fb-ink)]">
+            Text across feeds, comments, and menus updates immediately as you pick a size.
+          </p>
         </div>
       </Card>
 

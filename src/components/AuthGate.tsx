@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Browser } from '@capacitor/browser';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getOrCreateSupabaseClient, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useForm } from 'react-hook-form';
@@ -109,6 +110,7 @@ export function AuthGate({
   promptReason?: string | null;
 } = {}) {
   const setSession = useAppStore((s) => s.setSession);
+  const darkMode = useAppStore((s) => s.darkMode);
   const queryClient = useQueryClient();
   const [registerOpen, setRegisterOpen] = useState(false);
   const [autoSignupBanner, setAutoSignupBanner] = useState<string | null>(null);
@@ -196,6 +198,31 @@ export function AuthGate({
     regForm.setValue('username', candidate, { shouldValidate: true });
   };
 
+  useEffect(() => {
+    if (!isNativeMobileApp() || !googleBusy) return;
+    let disposed = false;
+    let finishHandle: { remove: () => Promise<void> } | null = null;
+    Browser.addListener('browserFinished', () => {
+      if (!disposed) {
+        setGoogleBusy(false);
+      }
+    })
+      .then((handle) => {
+        if (disposed) {
+          void handle.remove().catch(() => {});
+        } else {
+          finishHandle = handle;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      if (finishHandle) {
+        void finishHandle.remove().catch(() => {});
+      }
+    };
+  }, [googleBusy]);
+
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
     setDeactivatedCreds(null);
@@ -204,18 +231,30 @@ export function AuthGate({
       setErrorMsg('Google sign-in is currently unavailable. Please sign in with email or create an account below.');
       return;
     }
+    const nativeApp = isNativeMobileApp();
     const isEmbeddedIframe =
-      !isNativeMobileApp() && typeof window !== 'undefined' && window.self !== window.top;
+      !nativeApp && typeof window !== 'undefined' && window.self !== window.top;
     setGoogleBusy(true);
     try {
       const { data, error } = await activeSupabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
           redirectTo: getOAuthRedirectUrl(),
-          skipBrowserRedirect: isEmbeddedIframe,
+          skipBrowserRedirect: nativeApp || isEmbeddedIframe,
         },
       });
       if (error) throw error;
+      if (nativeApp) {
+        if (!data?.url) {
+          throw new Error('Google sign-in URL could not be started. Please try again.');
+        }
+        await Browser.open({
+          url: data.url,
+          toolbarColor: darkMode ? '#000000' : '#EFF4FA',
+          presentationStyle: 'popover',
+        });
+        return;
+      }
       if (isEmbeddedIframe) {
         if (data?.url) {
           setIframeGoogleUrl(data.url);

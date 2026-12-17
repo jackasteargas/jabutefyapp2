@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import { loadNativeSessionToken, saveNativeSessionToken } from '../lib/mobileRuntime';
+import {
+  loadNativeSessionToken,
+  loadUiScalePreset,
+  saveNativeSessionToken,
+  saveUiScalePreset,
+  type UiScalePreset,
+} from '../lib/mobileRuntime';
 
 export interface SelfUser {
   id: number;
@@ -126,6 +132,7 @@ interface AppState {
   authPromptReason: string | null;
   onboardingNewUser: boolean;
   darkMode: boolean;
+  uiScale: UiScalePreset;
   activeNav: NavSection;
   homeFeedFilter: HomeFeedFilter;
   lastNavDirection: -1 | 0 | 1;
@@ -162,6 +169,7 @@ interface AppState {
   closeAuthModal: () => void;
   setOnboardingNewUser: (open: boolean) => void;
   toggleDarkMode: () => void;
+  setUiScale: (scale: UiScalePreset) => void;
   setHomeFeedFilter: (filter: HomeFeedFilter) => void;
   navigate: (nav: NavSection, opts?: NavigateOptions) => void;
   goBack: () => void;
@@ -287,6 +295,7 @@ export const useAppStore = create<AppState>((set) => ({
   authPromptReason: null,
   onboardingNewUser: false,
   darkMode: getInitialDarkMode(),
+  uiScale: loadUiScalePreset(),
   activeNav: getInitialNavSection(),
   homeFeedFilter: 'for_you',
   lastNavDirection: 0,
@@ -350,6 +359,10 @@ export const useAppStore = create<AppState>((set) => ({
       }
       return { darkMode: next };
     }),
+  setUiScale: (scale) => {
+    const saved = saveUiScalePreset(scale);
+    set({ uiScale: saved });
+  },
   setHomeFeedFilter: (homeFeedFilter) => set({ homeFeedFilter }),
   navigate: (activeNav, opts) =>
     set((state) => {

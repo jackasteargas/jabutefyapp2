@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { App as CapApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { apiFetch } from '../lib/api';
 import { isNativeMobileApp, syncNativeRootClasses } from '../lib/mobileRuntime';
@@ -99,10 +100,13 @@ export function useCapacitorNative() {
               hashParams.get('error');
 
             if (oauthError) {
+              void Browser.close().catch(() => {});
               useAppStore.getState().openAuthModal(`Sign-in error: ${oauthError}`);
               return;
             }
             if (!code && !accessToken) return;
+
+            void Browser.close().catch(() => {});
 
             let client = getOrCreateSupabaseClient();
             if (!client) {

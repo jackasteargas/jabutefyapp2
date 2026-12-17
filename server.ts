@@ -50,6 +50,7 @@ async function startServer() {
           if (
             normalized.endsWith('.html') ||
             normalized.endsWith('/sw.js') ||
+            normalized.endsWith('/version.json') ||
             normalized.endsWith('/manifest.webmanifest')
           ) {
             applyNoCacheHeaders(res);

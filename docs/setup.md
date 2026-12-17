@@ -25,3 +25,4 @@
      - Debug APK: `cd android && ./gradlew assembleDebug`
      - Play Store AAB: `cd android && ./gradlew bundleRelease`
    - Once installed with `CAPACITOR_SERVER_URL` pointing at your live domain, future web updates deployed to your server load automatically on launch without rebuilding the APK.
+   - **In-App Google Sign-In**: Add `com.jabutefy.app://auth` to your Supabase Authentication **Redirect URLs**, and ensure `android/app/src/main/AndroidManifest.xml` has an `<intent-filter>` for scheme `com.jabutefy.app` (host `auth`) so the in-app Google sheet returns cleanly into the app.

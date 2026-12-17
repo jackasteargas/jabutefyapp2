@@ -52,6 +52,67 @@ export function syncNativeRootClasses(
   classList.toggle('capacitor-android', isAndroidNativeApp(native, platform));
 }
 
+export type UiScalePreset = 'small' | 'medium' | 'large' | 'xlarge';
+
+const UI_SCALE_STORAGE_KEY = 'jabutefy_ui_scale';
+
+export const UI_SCALE_OPTIONS: ReadonlyArray<{
+  value: UiScalePreset;
+  label: string;
+  shortLabel: string;
+  hint: string;
+}> = [
+  { value: 'small', label: 'Small', shortLabel: 'S', hint: 'Compact density' },
+  { value: 'medium', label: 'Medium', shortLabel: 'M', hint: 'Default balanced size' },
+  { value: 'large', label: 'Large', shortLabel: 'L', hint: 'Easier reading' },
+  { value: 'xlarge', label: 'Extra Large', shortLabel: 'XL', hint: 'Maximum text size' },
+];
+
+export function isValidUiScalePreset(value: string | null | undefined): value is UiScalePreset {
+  return value === 'small' || value === 'medium' || value === 'large' || value === 'xlarge';
+}
+
+export function loadUiScalePreset(
+  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
+): UiScalePreset {
+  if (!storage) return 'medium';
+  try {
+    const saved = storage.getItem(UI_SCALE_STORAGE_KEY);
+    return isValidUiScalePreset(saved) ? saved : 'medium';
+  } catch {
+    return 'medium';
+  }
+}
+
+export function syncUiScaleAttribute(
+  doc: Document | null = typeof document !== 'undefined' ? document : null,
+  scale: UiScalePreset = loadUiScalePreset()
+): void {
+  if (!doc?.documentElement) return;
+  doc.documentElement.dataset.uiScale = scale;
+}
+
+export function saveUiScalePreset(
+  scale: UiScalePreset,
+  storage: Pick<Storage, 'setItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null,
+  doc: Document | null = typeof document !== 'undefined' ? document : null
+): UiScalePreset {
+  const safeScale: UiScalePreset = isValidUiScalePreset(scale) ? scale : 'medium';
+  if (storage) {
+    try {
+      storage.setItem(UI_SCALE_STORAGE_KEY, safeScale);
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+  syncUiScaleAttribute(doc, safeScale);
+  return safeScale;
+}
+
 export function loadNativeApiBaseUrlOverride(native = isNativeMobileApp()): string {
   if (!native || typeof window === 'undefined') return '';
   try {

@@ -2,9 +2,15 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import {registerMediaServiceWorker} from './lib/mediaCache';
-import {isBundledCapacitorOrigin, isNativeMobileApp, syncNativeRootClasses} from './lib/mobileRuntime';
+import {
+  isBundledCapacitorOrigin,
+  isNativeMobileApp,
+  syncNativeRootClasses,
+  syncUiScaleAttribute,
+} from './lib/mobileRuntime';
 
 syncNativeRootClasses();
+syncUiScaleAttribute();
 
 if (isNativeMobileApp() && isBundledCapacitorOrigin()) {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {

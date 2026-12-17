@@ -22,15 +22,22 @@ export default defineConfig(({mode}) => {
   const liveServerUrl =
     normalizeLiveServerUrl(env.CAPACITOR_SERVER_URL) ||
     normalizeLiveServerUrl(env.VITE_API_BASE_URL);
+  const appBuildId =
+    (
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      process.env.VERCEL_DEPLOYMENT_ID ||
+      `build-${Date.now()}`
+    ).trim();
 
   return {
     define: {
       __CAPACITOR_SERVER_URL__: JSON.stringify(liveServerUrl),
+      __APP_BUILD_ID__: JSON.stringify(appBuildId),
     },
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ and injects build-time live server URL into offline.html
+      // Copies src/assets into dist/, writes version.json, and injects build-time live URL into offline.html
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -43,6 +50,14 @@ export default defineConfig(({mode}) => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.resolve(distDir, 'version.json'),
+              JSON.stringify({buildId: appBuildId}),
+              'utf8'
+            );
           }
 
           const offlineHtmlPath = path.resolve(distDir, 'offline.html');

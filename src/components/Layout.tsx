@@ -27,12 +27,14 @@ import {
   Settings,
   Sun,
   Trash2,
+  Type,
   Users,
   WifiOff,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
+  UI_SCALE_OPTIONS,
   getBuildTimeLiveServerUrl,
   getFetchCredentials,
   isAndroidNativeApp,
@@ -99,6 +101,8 @@ export function MobileMenuView() {
   const user = useAppStore((s) => s.user);
   const darkMode = useAppStore((s) => s.darkMode);
   const toggleDarkMode = useAppStore((s) => s.toggleDarkMode);
+  const uiScale = useAppStore((s) => s.uiScale);
+  const setUiScale = useAppStore((s) => s.setUiScale);
   const navigate = useAppStore((s) => s.navigate);
   const openAuthModal = useAppStore((s) => s.openAuthModal);
   const signOutState = useAppStore((s) => s.signOutState);
@@ -316,6 +320,38 @@ export function MobileMenuView() {
             {darkMode ? 'On' : 'Off'}
           </span>
         </button>
+
+        <div className="flex min-h-[52px] w-full items-center justify-between gap-2 rounded-xl bg-[var(--fb-surface)] px-3.5 py-2.5 fb-card-shadow">
+          <span className="flex items-center gap-3 text-[length:var(--apk-menu-text-size)] font-semibold text-[var(--fb-ink)]">
+            <Type className="h-5 w-5 text-[var(--fb-ink-muted)]" />
+            <span>Text size</span>
+          </span>
+          <div
+            role="group"
+            aria-label="Text size"
+            className="flex items-center gap-1 rounded-lg bg-[var(--fb-surface-alt)] p-1"
+          >
+            {UI_SCALE_OPTIONS.map((opt) => {
+              const active = uiScale === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-label={opt.label}
+                  aria-pressed={active}
+                  onClick={() => setUiScale(opt.value)}
+                  className={`min-h-[34px] min-w-[34px] rounded-md px-2 text-xs font-bold transition-colors ${
+                    active
+                      ? 'bg-[var(--fb-surface)] text-[var(--fb-blue)] fb-card-shadow'
+                      : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {user ? (
           <button
@@ -2073,13 +2109,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               onPointerEnter={() => warmRoute(tab.id)}
               onTouchStart={() => warmRoute(tab.id)}
               onClick={() => (tab.id === 'home' ? handleHomeNavClick() : navigate(tab.id))}
-              className="relative flex h-[50px] min-h-[50px] items-center justify-center py-1 transition-transform duration-100 active:scale-90"
+              className="relative flex h-[50px] min-h-[50px] items-center justify-center border-0 bg-transparent py-1 outline-none transition-transform duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent]"
             >
-              <span
-                className={`relative flex items-center justify-center rounded-full px-3.5 py-1.5 transition-colors duration-150 ${
-                  isActive ? 'bg-[var(--fb-blue-soft)]' : ''
-                }`}
-              >
+              <span className="relative flex items-center justify-center px-3.5 py-1.5">
                 <Icon
                   className={`h-[26px] w-[26px] ${
                     isActive
@@ -2106,27 +2138,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
           onClick={() =>
             user ? navigate('profile', { username: user.username }) : navigate('menu')
           }
-          className="relative flex h-[50px] min-h-[50px] items-center justify-center py-1 transition-transform duration-100 active:scale-90"
+          className="relative flex h-[50px] min-h-[50px] items-center justify-center border-0 bg-transparent py-1 outline-none transition-transform duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent]"
         >
-          <span
-            className={`flex items-center justify-center rounded-full px-3 py-1 transition-colors duration-150 ${
-              activeNav === 'profile' ? 'bg-[var(--fb-blue-soft)]' : ''
-            }`}
-          >
-            <span
-              className={`rounded-full ${
-                activeNav === 'profile'
-                  ? 'ring-2 ring-[var(--fb-blue)]'
-                  : 'ring-[1.5px] ring-[var(--fb-border)]'
-              }`}
-            >
-              <Avatar
-                src={user?.avatarUrl}
-                name={user?.fullName || 'Me'}
-                size="xs"
-                className="h-[26px] w-[26px] text-[10px]"
-              />
-            </span>
+          <span className="flex items-center justify-center px-3 py-1">
+            <Avatar
+              src={user?.avatarUrl}
+              name={user?.fullName || 'Me'}
+              size="xs"
+              className="h-[26px] w-[26px] text-[10px]"
+            />
           </span>
         </button>
       </nav>
