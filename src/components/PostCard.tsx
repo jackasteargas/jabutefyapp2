@@ -753,7 +753,7 @@ export function PostCard({
 
       {/* Header Row */}
       <div
-        className={`flex items-center justify-between gap-2 px-[var(--apk-card-px)] sm:px-3.5 ${
+        className={`flex items-start justify-between gap-2 px-[var(--apk-card-px)] sm:px-3.5 ${
           isInstantRepost || typeof trendingRank === 'number' ? 'pt-2' : 'pt-3 sm:pt-3'
         }`}
       >
@@ -772,56 +772,23 @@ export function PostCard({
           </button>
 
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5 text-[length:var(--apk-post-meta-size)] leading-tight">
+            {/* Top line: Author Name + Verified badge + · time uploaded (+ audience icon) */}
+            <div className="flex min-w-0 items-center gap-1.5 leading-tight">
               <button
                 type="button"
                 title={post.author.fullName}
                 onClick={() => navigate('profile', { username: post.author.username })}
-                className="inline-flex min-w-[48px] flex-[0_1_auto] items-center gap-1 truncate text-[length:var(--apk-post-author-size)] font-bold text-[var(--fb-ink)] hover:underline"
+                className="inline-flex min-w-0 items-center gap-1 truncate text-[length:var(--apk-post-author-size)] font-bold text-[var(--fb-ink)] hover:underline"
               >
                 <span className="truncate">{post.author.fullName}</span>
                 {post.author.isVerified && <VerifiedBadge size="sm" />}
               </button>
-              <button
-                type="button"
-                title={`@${post.author.username}`}
-                onClick={() => navigate('profile', { username: post.author.username })}
-                className="font-display-script min-w-[40px] flex-[0_9999_auto] truncate text-[length:var(--apk-post-author-sm-size)] leading-tight text-[var(--fb-ink-muted)]"
-              >
-                @{post.author.username}
-              </button>
-              {!isAuthor && localFollowStatus !== 'self' && (
-                <>
-                  <span className="shrink-0 text-[var(--fb-ink-muted)]" aria-hidden="true">
-                    ·
-                  </span>
-                  <button
-                    type="button"
-                    disabled={followMutation.isPending}
-                    onClick={() => {
-                      if (!requireUser('Sign in to follow people')) return;
-                      followMutation.mutate();
-                    }}
-                    className={`shrink-0 whitespace-nowrap text-[length:var(--apk-post-meta-size)] font-semibold transition-colors ${
-                      localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
-                        ? 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
-                        : 'text-[var(--fb-blue)] hover:underline'
-                    }`}
-                  >
-                    {localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
-                      ? 'Following'
-                      : localFollowStatus === 'incoming'
-                        ? 'Follow back'
-                        : 'Follow'}
-                  </button>
-                </>
-              )}
               <span className="shrink-0 text-[var(--fb-ink-muted)]" aria-hidden="true">
                 ·
               </span>
               <span
                 title={new Date(post.createdAt).toLocaleString()}
-                className="shrink-0 whitespace-nowrap text-[length:var(--apk-post-meta-size)] text-[var(--fb-ink-muted)]"
+                className="shrink-0 whitespace-nowrap text-[length:var(--apk-post-meta-size)] font-normal text-[var(--fb-ink-muted)]"
               >
                 {formatRelativeTime(post.createdAt)}
               </span>
@@ -838,11 +805,39 @@ export function PostCard({
                 </span>
               )}
             </div>
+
+            {/* Second line: @username */}
+            <div className="mt-0.5 flex min-w-0 items-center leading-tight">
+              <button
+                type="button"
+                title={`@${post.author.username}`}
+                onClick={() => navigate('profile', { username: post.author.username })}
+                className="font-display-script min-w-0 truncate text-[length:var(--apk-post-meta-size)] leading-tight text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]"
+              >
+                @{post.author.username}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Right options menu trigger */}
-        <div ref={menuRef} className="relative flex shrink-0 items-center">
+        {/* Right: Follow (aligned horizontally with author name; hidden if already following or own post) + spacing + 3 dots options menu */}
+        <div ref={menuRef} className="relative flex h-5 shrink-0 items-center gap-3">
+          {!isAuthor &&
+            localFollowStatus !== 'self' &&
+            localFollowStatus !== 'friends' &&
+            localFollowStatus !== 'outgoing' && (
+              <button
+                type="button"
+                disabled={followMutation.isPending}
+                onClick={() => {
+                  if (!requireUser('Sign in to follow people')) return;
+                  followMutation.mutate();
+                }}
+                className="shrink-0 whitespace-nowrap text-[length:var(--apk-post-meta-size)] font-semibold text-[var(--fb-blue)] transition-colors hover:underline"
+              >
+                {localFollowStatus === 'incoming' ? 'Follow back' : 'Follow'}
+              </button>
+            )}
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
@@ -972,7 +967,7 @@ export function PostCard({
 
       {/* Post Content: 2 lines for photo/video posts, 4 lines for plain text posts with ...more */}
       {post.content && (
-        <div className="px-[var(--apk-card-px)] pt-2.5 sm:px-3.5 sm:pt-2">
+        <div className="px-[var(--apk-card-px)] pt-1.5 sm:px-3.5 sm:pt-2">
           <div className="relative">
             <p
               ref={contentRef}
@@ -1028,7 +1023,7 @@ export function PostCard({
 
       {/* X.com-style inset rounded Media */}
       {post.media.length > 0 && (
-        <div className="mx-[var(--apk-card-px)] mt-2.5 sm:mx-3.5 sm:mt-2">
+        <div className="mx-[var(--apk-card-px)] mt-2 sm:mx-3.5">
           <FeedMediaCarousel
             media={post.media}
             videoStateRef={feedVideoStateRef}
@@ -1144,8 +1139,8 @@ export function PostCard({
       {/* EVENLY DISTRIBUTED ACTION BAR — Like, Comment, Share, Save */}
       <div
         className={`${
-          post.media.length > 0 ? 'mt-1' : 'mt-2'
-        } grid grid-cols-4 gap-1.5 border-t border-[var(--fb-border)]/50 px-2 py-1.5 sm:px-3 sm:py-1`}
+          post.media.length > 0 ? 'mt-0.5 border-t-0 py-0.5' : 'mt-1.5 border-t border-[var(--fb-border)]/50 py-1'
+        } grid grid-cols-4 gap-1.5 px-2 sm:px-3 sm:py-1`}
       >
         <div
           className="relative flex"
@@ -1353,10 +1348,21 @@ export function PostCard({
                           size="md"
                         />
                         <div className="min-w-0">
-                          <p className="inline-flex max-w-full items-center gap-1 truncate text-[0.9375rem] font-bold leading-tight text-[var(--fb-ink)] group-hover:underline">
-                            <span className="truncate">{post.author.fullName}</span>
-                            {post.author.isVerified && <VerifiedBadge size="sm" />}
-                          </p>
+                          <div className="flex min-w-0 items-center gap-1.5 leading-tight">
+                            <p className="inline-flex min-w-0 items-center gap-1 truncate text-[0.9375rem] font-bold leading-tight text-[var(--fb-ink)] group-hover:underline">
+                              <span className="truncate">{post.author.fullName}</span>
+                              {post.author.isVerified && <VerifiedBadge size="sm" />}
+                            </p>
+                            <span className="shrink-0 text-[var(--fb-ink-muted)]" aria-hidden="true">
+                              ·
+                            </span>
+                            <span
+                              title={new Date(post.createdAt).toLocaleString()}
+                              className="shrink-0 whitespace-nowrap text-[0.8125rem] font-normal text-[var(--fb-ink-muted)]"
+                            >
+                              {formatRelativeTime(post.createdAt)}
+                            </span>
+                          </div>
                           <p className="font-display-script truncate text-[0.875rem] leading-tight text-[var(--fb-ink-muted)]">
                             @{post.author.username}
                           </p>
@@ -1491,30 +1497,21 @@ export function PostCard({
                       </button>
                     )}
 
-                    {/* Quiet X.com Timestamp & Views Metadata Line */}
-                    <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 pt-2.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
-                      <span>
-                        {new Date(post.createdAt).toLocaleString(undefined, {
-                          hour: 'numeric',
-                          minute: '2-digit',
-                          month: 'short',
-                          day: 'numeric',
-                        })}
-                      </span>
-                      {(post.viewCount ?? 0) > 0 && (
-                        <>
-                          <span aria-hidden="true">·</span>
+                    {/* Quiet Views & Audience Metadata Line (timestamp moved next to author name) */}
+                    {((post.viewCount ?? 0) > 0 || post.audience !== 'public') && (
+                      <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 pt-2.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
+                        {(post.viewCount ?? 0) > 0 && (
                           <span>
                             <strong className="font-semibold text-[var(--fb-ink)] font-mono-tabular">
                               {formatCompactCount(post.viewCount ?? 0)}
                             </strong>{' '}
                             {(post.viewCount ?? 0) === 1 ? 'view' : 'views'}
                           </span>
-                        </>
-                      )}
-                      {post.audience !== 'public' && (
-                        <>
+                        )}
+                        {(post.viewCount ?? 0) > 0 && post.audience !== 'public' && (
                           <span aria-hidden="true">·</span>
+                        )}
+                        {post.audience !== 'public' && (
                           <span className="inline-flex items-center gap-1">
                             {post.audience === 'friends' ? (
                               <Users className="h-3 w-3" />
@@ -1523,12 +1520,16 @@ export function PostCard({
                             )}
                             <span className="capitalize">{post.audience.replace('_', ' ')}</span>
                           </span>
-                        </>
-                      )}
-                    </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Reactions Action Bar — Comments start directly below with zero wasted space */}
-                    <div className="grid grid-cols-4 gap-1 border-y border-[var(--fb-border)] px-2 py-0.5">
+                    <div
+                      className={`grid grid-cols-4 gap-1 border-y border-[var(--fb-border)] px-2 py-0.5 ${
+                        (post.viewCount ?? 0) > 0 || post.audience !== 'public' ? '' : 'mt-2.5'
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={() => {

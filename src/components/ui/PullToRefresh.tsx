@@ -15,13 +15,11 @@ function shouldIgnoreTarget(target: EventTarget | null): boolean {
     if (el.getAttribute('role') === 'dialog' || el.dataset.noPullRefresh === 'true') {
       return true;
     }
-    const style = window.getComputedStyle(el);
-    if (
-      (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-      el.scrollTop > 0 &&
-      el.scrollHeight > el.clientHeight + 4
-    ) {
-      return true;
+    if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight + 4) {
+      const style = window.getComputedStyle(el);
+      if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+        return true;
+      }
     }
     el = el.parentElement;
   }

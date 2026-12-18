@@ -27,6 +27,7 @@ import {
   Sun,
   Trash2,
   Type,
+  User,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -567,6 +568,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const lastNavDirection = useAppStore((s) => s.lastNavDirection);
   const profileUsername = useAppStore((s) => s.profileUsername);
   const isWatchPlayerOpen = useAppStore((s) => s.isWatchPlayerOpen);
+  const topNavHidden = useAppStore((s) => s.topNavHidden);
+  const setTopNavHidden = useAppStore((s) => s.setTopNavHidden);
   const navHistoryCount = useAppStore((s) => s.navHistory.length);
   const navigate = useAppStore((s) => s.navigate);
   const goBack = useAppStore((s) => s.goBack);
@@ -593,6 +596,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const desktopSearchRef = useRef<QuickSearchHandle | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const brandTapRef = useRef<{ count: number; lastTs: number }>({ count: 0, lastTs: 0 });
+  const lastHeaderScrollYRef = useRef(0);
   const showRightSidebar =
     isLargeDesktop &&
     activeNav !== 'video' &&
@@ -893,6 +897,75 @@ export function Layout({ children }: { children: React.ReactNode }) {
       isOwnProfile);
   const showBackNavControls = !showMobileBottomNav && !isReels && !isCreate && !isAdminView;
 
+  // Hide top navigation cleanly when scrolling down and bring it back when scrolling up
+  useEffect(() => {
+    const keepVisible =
+      isReels ||
+      isCreate ||
+      isAdminView ||
+      mobileSearchOpen ||
+      notifOpen ||
+      accountOpen ||
+      menuOpen ||
+      searchFocused;
+    const setFeedTabsHidden = useAppStore.getState().setFeedTabsHidden;
+    if (keepVisible) {
+      setTopNavHidden(false);
+      setFeedTabsHidden(false);
+      return;
+    }
+
+    lastHeaderScrollYRef.current = typeof window !== 'undefined' ? Math.max(0, window.scrollY) : 0;
+    const syncTimer = window.setTimeout(() => {
+      lastHeaderScrollYRef.current = typeof window !== 'undefined' ? Math.max(0, window.scrollY) : 0;
+    }, 90);
+
+    let scrollRaf: number | null = null;
+    const handleScroll = () => {
+      if (scrollRaf !== null) return;
+      scrollRaf = window.requestAnimationFrame(() => {
+        scrollRaf = null;
+        const y = Math.max(0, window.scrollY);
+        const delta = y - lastHeaderScrollYRef.current;
+
+        if (y <= 16) {
+          setTopNavHidden(false);
+          setFeedTabsHidden(false);
+          lastHeaderScrollYRef.current = y;
+          return;
+        }
+
+        if (delta > 4 && y > 24) {
+          setTopNavHidden(true);
+          setFeedTabsHidden(false);
+          lastHeaderScrollYRef.current = y;
+        } else if (delta < -4) {
+          setTopNavHidden(false);
+          setFeedTabsHidden(true);
+          lastHeaderScrollYRef.current = y;
+        }
+      });
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.clearTimeout(syncTimer);
+      if (scrollRaf !== null) window.cancelAnimationFrame(scrollRaf);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [
+    activeNav,
+    isReels,
+    isCreate,
+    isAdminView,
+    mobileSearchOpen,
+    notifOpen,
+    accountOpen,
+    menuOpen,
+    searchFocused,
+    setTopNavHidden,
+  ]);
+
   // Horizontal swipe gesture on mobile to jump smoothly across bottom navigation tabs
   const swipeOrder: NavSection[] = ['home', 'reels', 'video', 'notifications', 'profile'];
   const canSwipeNav =
@@ -929,12 +1002,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       if (el.getAttribute('role') === 'dialog' || el.dataset.noSwipe === 'true') {
         return true;
       }
-      const style = window.getComputedStyle(el);
-      if (
-        (style.overflowX === 'auto' || style.overflowX === 'scroll') &&
-        el.scrollWidth > el.clientWidth + 6
-      ) {
-        return true;
+      if (el.scrollWidth > el.clientWidth + 6) {
+        const style = window.getComputedStyle(el);
+        if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
+          return true;
+        }
       }
       el = el.parentElement;
     }
@@ -1033,11 +1105,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
         isAndroidApk ? 'max-w-full overflow-x-clip' : ''
       }`}
     >
-      {/* MOBILE TOP BAR — Permanently fixed at top */}
+      {/* MOBILE TOP BAR — Slides away on scroll down and returns on scroll up */}
       {!isReels && !isCreate && !isAdminView && (
         <>
           <header
-            className="fixed left-0 right-0 top-0 z-40 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md fb-header-shadow md:hidden"
+            aria-hidden={topNavHidden}
+            className={`fixed left-0 right-0 top-0 z-40 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity] fb-header-shadow md:hidden ${
+              topNavHidden
+                ? 'pointer-events-none -translate-y-full opacity-0'
+                : 'translate-y-0 opacity-100'
+            }`}
           >
             <div className="flex h-[var(--mobile-header-h)] w-full items-center justify-between px-3">
               {mobileSearchOpen ? (
@@ -1186,8 +1263,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </>
       )}
 
-      {/* DESKTOP TOP STICKY BAR — Full-width 3-zone bar */}
-      <header className="fixed left-0 right-0 top-0 z-40 hidden h-14 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-4 fb-header-shadow md:block">
+      {/* DESKTOP TOP STICKY BAR — Full-width 3-zone bar, hides on scroll down and returns on scroll up */}
+      <header
+        aria-hidden={topNavHidden}
+        className={`fixed left-0 right-0 top-0 z-40 hidden h-14 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-4 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity] fb-header-shadow md:block ${
+          topNavHidden
+            ? 'pointer-events-none -translate-y-full opacity-0'
+            : 'translate-y-0 opacity-100'
+        }`}
+      >
         <div className="flex h-full w-full items-center justify-between gap-4">
           {/* LEFT: Sidebar Toggle + Optional Back + Wordmark Logo & Search Pill */}
           <div className="flex w-[320px] shrink-0 items-center gap-2 lg:w-[370px] xl:w-[400px]">
@@ -1721,7 +1805,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           }
           className={`${viewTransitionClass} w-full md:pb-0 md:pt-14 ${
             showMobileBottomNav
-              ? 'pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]'
+              ? 'pb-[calc(42px+env(safe-area-inset-bottom,0px))]'
               : isCreate || activeNav === 'reels'
                 ? 'pb-0'
                 : 'pb-[env(safe-area-inset-bottom,0px)]'
@@ -1733,7 +1817,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <div
         className={`flex w-full justify-between gap-0 sm:gap-3 sm:px-3 md:pb-4 md:pt-[64px] lg:gap-5 lg:px-5 ${
           showMobileBottomNav
-            ? 'pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]'
+            ? 'pb-[calc(42px+env(safe-area-inset-bottom,0px))]'
             : 'pb-[env(safe-area-inset-bottom,0px)]'
         } ${!isAdminView ? 'pt-[calc(var(--mobile-header-h)+env(safe-area-inset-top,0px))] md:pt-[64px]' : 'pt-0'}`}
       >
@@ -2033,15 +2117,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION — Permanently visible for fast one-handed tab switching */}
+      {/* MOBILE BOTTOM NAVIGATION — Transparent background, compact spacing, clean icons with no circles or boxes */}
       {showMobileBottomNav && (
       <nav
         aria-label="Mobile navigation"
-        className={`fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 pb-[env(safe-area-inset-bottom,0px)] md:hidden ${
-          isAndroidApk
-            ? 'border-t border-[var(--fb-border)] bg-[var(--fb-surface)]'
-            : 'border-t border-[var(--fb-border)]/70 bg-[var(--fb-surface)]/95 shadow-[0_-2px_10px_rgba(15,36,74,0.06)] backdrop-blur-md dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)]'
-        }`}
+        className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t-0 bg-transparent pb-[env(safe-area-inset-bottom,0px)] shadow-none md:hidden"
       >
         {[
           {
@@ -2077,18 +2157,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
               onPointerEnter={() => warmRoute(tab.id)}
               onTouchStart={() => warmRoute(tab.id)}
               onClick={() => (tab.id === 'home' ? handleHomeNavClick() : navigate(tab.id))}
-              className="relative flex h-[3.25rem] min-h-[3.25rem] items-center justify-center border-0 bg-transparent py-1 outline-none transition-transform duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent]"
+              className={`relative flex h-[40px] min-h-[40px] items-center justify-center border-0 bg-transparent py-0.5 outline-none transition-[transform,color] duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent] ${
+                isActive ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
+              }`}
             >
-              <span className="relative flex items-center justify-center px-3.5 py-1.5">
+              <span className="relative flex items-center justify-center bg-transparent">
                 <Icon
-                  className={`h-[1.625rem] w-[1.625rem] ${
-                    isActive
-                      ? 'stroke-[2.2] text-[var(--fb-blue)]'
-                      : 'stroke-[1.9] text-[var(--fb-ink-muted)]'
+                  className={`h-[1.3rem] w-[1.3rem] ${
+                    isActive ? 'stroke-[2.2]' : 'stroke-[1.9]'
                   }`}
                 />
                 {tab.badge && tab.badge > 0 ? (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[0.625rem] font-bold text-white font-mono-tabular">
+                  <span className="absolute -right-2 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[0.625rem] font-bold text-white font-mono-tabular">
                     {tab.badge > 9 ? '9+' : tab.badge}
                   </span>
                 ) : null}
@@ -2106,16 +2186,24 @@ export function Layout({ children }: { children: React.ReactNode }) {
           onClick={() =>
             user ? navigate('profile', { username: user.username }) : navigate('menu')
           }
-          className="relative flex h-[3.25rem] min-h-[3.25rem] items-center justify-center border-0 bg-transparent py-1 outline-none transition-transform duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent]"
+          className={`relative flex h-[40px] min-h-[40px] items-center justify-center border-0 bg-transparent py-0.5 outline-none transition-[transform,color] duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent] ${
+            isOwnProfile ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
+          }`}
         >
-          <span className="flex items-center justify-center px-3 py-1">
+          {user?.avatarUrl ? (
             <Avatar
-              src={user?.avatarUrl}
-              name={user?.fullName || 'Me'}
+              src={user.avatarUrl}
+              name={user.fullName || 'Me'}
               size="xs"
-              className="h-[1.625rem] w-[1.625rem] text-[0.6875rem]"
+              className="h-[22px] w-[22px] text-[0.625rem]"
             />
-          </span>
+          ) : (
+            <User
+              className={`h-[1.3rem] w-[1.3rem] ${
+                isOwnProfile ? 'stroke-[2.2]' : 'stroke-[1.9]'
+              }`}
+            />
+          )}
         </button>
       </nav>
       )}

@@ -129,6 +129,12 @@ interface AppState {
   uiScale: UiScalePreset;
   activeNav: NavSection;
   homeFeedFilter: HomeFeedFilter;
+  homeRefreshSeed: string;
+  homeFeedLimit: number;
+  homeSelectedTag: string;
+  homeScrollY: number;
+  topNavHidden: boolean;
+  feedTabsHidden: boolean;
   lastNavDirection: -1 | 0 | 1;
   homeTapNonce: number;
   navHistory: SavedRoute[];
@@ -163,6 +169,12 @@ interface AppState {
   toggleDarkMode: () => void;
   setUiScale: (scale: UiScalePreset) => void;
   setHomeFeedFilter: (filter: HomeFeedFilter) => void;
+  setHomeRefreshSeed: (seed: string) => void;
+  setHomeFeedLimit: (limit: number | ((prev: number) => number)) => void;
+  setHomeSelectedTag: (tag: string) => void;
+  setHomeScrollY: (y: number) => void;
+  setTopNavHidden: (hidden: boolean) => void;
+  setFeedTabsHidden: (hidden: boolean) => void;
   navigate: (nav: NavSection, opts?: NavigateOptions) => void;
   goBack: () => void;
   triggerHomeTap: () => void;
@@ -275,6 +287,10 @@ function getInitialDarkMode(): boolean {
   }
 }
 
+function createHomeRefreshSeed(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
 export const useAppStore = create<AppState>((set) => ({
   token: loadNativeSessionToken(),
   user: null,
@@ -286,6 +302,12 @@ export const useAppStore = create<AppState>((set) => ({
   uiScale: loadUiScalePreset(),
   activeNav: getInitialNavSection(),
   homeFeedFilter: 'for_you',
+  homeRefreshSeed: createHomeRefreshSeed(),
+  homeFeedLimit: 15,
+  homeSelectedTag: '',
+  homeScrollY: 0,
+  topNavHidden: false,
+  feedTabsHidden: false,
   lastNavDirection: 0,
   homeTapNonce: 0,
   navHistory: [],
@@ -350,6 +372,17 @@ export const useAppStore = create<AppState>((set) => ({
     set({ uiScale: saved });
   },
   setHomeFeedFilter: (homeFeedFilter) => set({ homeFeedFilter }),
+  setHomeRefreshSeed: (homeRefreshSeed) => set({ homeRefreshSeed }),
+  setHomeFeedLimit: (next) =>
+    set((state) => ({
+      homeFeedLimit: typeof next === 'function' ? next(state.homeFeedLimit) : next,
+    })),
+  setHomeSelectedTag: (homeSelectedTag) => set({ homeSelectedTag }),
+  setHomeScrollY: (homeScrollY) => set({ homeScrollY }),
+  setTopNavHidden: (topNavHidden) =>
+    set((state) => (state.topNavHidden === topNavHidden ? state : { topNavHidden })),
+  setFeedTabsHidden: (feedTabsHidden) =>
+    set((state) => (state.feedTabsHidden === feedTabsHidden ? state : { feedTabsHidden })),
   navigate: (activeNav, opts) =>
     set((state) => {
       if (!state.user) {
@@ -368,9 +401,10 @@ export const useAppStore = create<AppState>((set) => ({
         }
       }
 
+      const currentScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
       const currentSnapshot: SavedRoute = {
         nav: state.activeNav,
-        scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+        scrollY: currentScrollY,
         homeFeedFilter: state.homeFeedFilter,
         opts: {
           username: state.profileUsername ?? undefined,
@@ -386,12 +420,22 @@ export const useAppStore = create<AppState>((set) => ({
           ? [...state.navHistory.slice(-29), currentSnapshot]
           : state.navHistory;
 
-      if (changedDestination && activeNav !== 'home') {
-        restoreScrollOffset(0);
+      const nextHomeScrollY =
+        changedDestination && state.activeNav === 'home' ? currentScrollY : state.homeScrollY;
+
+      if (changedDestination) {
+        if (activeNav === 'home') {
+          restoreScrollOffset(nextHomeScrollY);
+        } else {
+          restoreScrollOffset(0);
+        }
       }
 
       return {
         activeNav,
+        homeScrollY: nextHomeScrollY,
+        topNavHidden: false,
+        feedTabsHidden: false,
         lastNavDirection: computeNavDirection(state.activeNav, activeNav),
         navHistory: nextHistory,
         prevNonMenuRoute:
@@ -440,9 +484,11 @@ export const useAppStore = create<AppState>((set) => ({
       const historyCopy = [...state.navHistory];
       const previous = historyCopy.pop();
       if (!previous) {
-        restoreScrollOffset(0);
+        restoreScrollOffset(state.activeNav === 'home' ? 0 : state.homeScrollY);
         return {
           activeNav: 'home',
+          topNavHidden: false,
+          feedTabsHidden: false,
           lastNavDirection: -1,
           navHistory: [],
           profileUsername: null,
@@ -451,9 +497,13 @@ export const useAppStore = create<AppState>((set) => ({
           isWatchPlayerOpen: false,
         };
       }
-      restoreScrollOffset(previous.scrollY);
+      const targetScroll =
+        previous.nav === 'home' ? (previous.scrollY ?? state.homeScrollY) : previous.scrollY;
+      restoreScrollOffset(targetScroll);
       return {
         activeNav: previous.nav,
+        topNavHidden: false,
+        feedTabsHidden: false,
         lastNavDirection: -1,
         navHistory: historyCopy,
         homeFeedFilter: previous.homeFeedFilter ?? state.homeFeedFilter,
@@ -469,6 +519,8 @@ export const useAppStore = create<AppState>((set) => ({
   triggerHomeTap: () =>
     set((state) => ({
       homeTapNonce: state.homeTapNonce + 1,
+      topNavHidden: false,
+      feedTabsHidden: false,
     })),
   openCreate: (ctx) =>
     set((state) => {
@@ -478,6 +530,10 @@ export const useAppStore = create<AppState>((set) => ({
           authPromptReason: 'Sign in to create posts, videos, or reels',
         };
       }
+      const nextHomeScrollY =
+        state.activeNav === 'home' && typeof window !== 'undefined'
+          ? window.scrollY
+          : state.homeScrollY;
       return {
         prevCreateRoute: state.activeNav !== 'create' ? captureRoute(state) : state.prevCreateRoute,
         createContext: {
@@ -488,6 +544,9 @@ export const useAppStore = create<AppState>((set) => ({
           initialPanel: ctx?.initialPanel ?? null,
         },
         activeNav: 'create',
+        homeScrollY: nextHomeScrollY,
+        topNavHidden: false,
+        feedTabsHidden: false,
         lastNavDirection: 0,
         isWatchPlayerOpen: false,
       };
@@ -496,8 +555,13 @@ export const useAppStore = create<AppState>((set) => ({
     set((state) => {
       const back = state.prevCreateRoute || { nav: 'home' as NavSection };
       const targetNav = back.nav === 'create' ? ('home' as NavSection) : back.nav;
+      if (targetNav === 'home') {
+        restoreScrollOffset(back.scrollY ?? state.homeScrollY);
+      }
       return {
         activeNav: targetNav,
+        topNavHidden: false,
+        feedTabsHidden: false,
         lastNavDirection: 0,
         profileUsername: back.opts?.username ?? null,
         selectedEventId: back.opts?.eventId ?? null,
@@ -516,8 +580,13 @@ export const useAppStore = create<AppState>((set) => ({
     set((state) => {
       const back = state.prevNonReelsRoute || { nav: 'home' as NavSection };
       const targetNav = back.nav === 'reels' ? ('home' as NavSection) : back.nav;
+      if (targetNav === 'home') {
+        restoreScrollOffset(back.scrollY ?? state.homeScrollY);
+      }
       return {
         activeNav: targetNav,
+        topNavHidden: false,
+        feedTabsHidden: false,
         lastNavDirection: -1,
         profileUsername: back.opts?.username ?? null,
         selectedEventId: back.opts?.eventId ?? null,
@@ -532,8 +601,13 @@ export const useAppStore = create<AppState>((set) => ({
     set((state) => {
       if (state.activeNav === 'menu') {
         const back = state.prevNonMenuRoute || { nav: 'home' as NavSection };
+        if (back.nav === 'home') {
+          restoreScrollOffset(back.scrollY ?? state.homeScrollY);
+        }
         return {
           activeNav: back.nav,
+          topNavHidden: false,
+          feedTabsHidden: false,
           lastNavDirection: 0,
           profileUsername: back.opts?.username ?? null,
           selectedEventId: back.opts?.eventId ?? null,
@@ -542,9 +616,16 @@ export const useAppStore = create<AppState>((set) => ({
           isWatchPlayerOpen: false,
         };
       }
+      const nextHomeScrollY =
+        state.activeNav === 'home' && typeof window !== 'undefined'
+          ? window.scrollY
+          : state.homeScrollY;
       return {
         prevNonMenuRoute: captureRoute(state),
         activeNav: 'menu',
+        homeScrollY: nextHomeScrollY,
+        topNavHidden: false,
+        feedTabsHidden: false,
         lastNavDirection: 0,
         isWatchPlayerOpen: false,
       };
@@ -621,6 +702,12 @@ export const useAppStore = create<AppState>((set) => ({
       user: null,
       activeNav: 'home',
       homeFeedFilter: 'for_you',
+      homeRefreshSeed: createHomeRefreshSeed(),
+      homeFeedLimit: 15,
+      homeSelectedTag: '',
+      homeScrollY: 0,
+      topNavHidden: false,
+      feedTabsHidden: false,
       navHistory: [],
       prevNonMenuRoute: { nav: 'home' },
       prevCreateRoute: { nav: 'home' },

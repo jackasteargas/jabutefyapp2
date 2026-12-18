@@ -2,13 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Flame, Hash, Loader2, Users, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import {
-  getConfiguredApiBaseUrl,
-  isNativeMobileApp,
-  loadNativeApiBaseUrlOverride,
-  normalizeApiBaseUrl,
-  saveNativeApiBaseUrlOverride,
-} from '../lib/mobileRuntime';
 import { patchPostInCaches } from '../lib/realtimeCache';
 import {
   VIDEOS_FEED_QUERY_KEY,
@@ -18,7 +11,6 @@ import {
 } from '../lib/routePrefetch';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useAppStore } from '../store/useAppStore';
-import { StoriesStrip } from './StoriesStrip';
 import { PostCard, type PostItem } from './PostCard';
 import {
   HomeMediaActionSheet,
@@ -49,31 +41,40 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   const homeTapNonce = useAppStore((s) => s.homeTapNonce);
   const filter = useAppStore((s) => s.homeFeedFilter);
   const setFilter = useAppStore((s) => s.setHomeFeedFilter);
+  const homeRefreshSeed = useAppStore((s) => s.homeRefreshSeed);
+  const setHomeRefreshSeed = useAppStore((s) => s.setHomeRefreshSeed);
+  const homeFeedLimit = useAppStore((s) => s.homeFeedLimit);
+  const setHomeFeedLimit = useAppStore((s) => s.setHomeFeedLimit);
+  const homeSelectedTag = useAppStore((s) => s.homeSelectedTag);
+  const setHomeSelectedTag = useAppStore((s) => s.setHomeSelectedTag);
+  const topNavHidden = useAppStore((s) => s.topNavHidden);
+  const feedTabsHidden = useAppStore((s) => s.feedTabsHidden);
   const queryClient = useQueryClient();
   const isSmUp = useMediaQuery('(min-width: 640px)');
 
-  const [selectedTag, setSelectedTag] = useState<string>('');
+  const [localTag, setLocalTag] = useState<string>('');
+  const [localLimit, setLocalLimit] = useState(15);
+  const [localSeed, setLocalSeed] = useState<string>(() => createRefreshSeed());
+  const selectedTag = mode === 'home' ? homeSelectedTag : localTag;
+  const setSelectedTag = mode === 'home' ? setHomeSelectedTag : setLocalTag;
+  const limit = mode === 'home' ? homeFeedLimit : localLimit;
+  const setLimit = mode === 'home' ? setHomeFeedLimit : setLocalLimit;
+  const refreshSeed = mode === 'home' ? homeRefreshSeed : localSeed;
+  const setRefreshSeed = mode === 'home' ? setHomeRefreshSeed : setLocalSeed;
+
   const [selectedCreatorId, setSelectedCreatorId] = useState<number | null>(null);
-  const [limit, setLimit] = useState(15);
-  const [refreshSeed, setRefreshSeed] = useState<string>(() => createRefreshSeed());
   const [homeRefreshing, setHomeRefreshing] = useState(false);
-  const [feedBarFaded, setFeedBarFaded] = useState(false);
   const [hiddenShelves, setHiddenShelves] = useState<Set<string>>(() => new Set());
   const [dismissedShelfBanners, setDismissedShelfBanners] = useState<Set<string>>(() => new Set());
   const [dismissedMediaIds, setDismissedMediaIds] = useState<Set<number>>(() => new Set());
   const [dismissedCreatorIds, setDismissedCreatorIds] = useState<Set<number>>(() => new Set());
   const [savedOverrides, setSavedOverrides] = useState<Record<number, boolean>>({});
   const [shelfMenuTarget, setShelfMenuTarget] = useState<{ post: PostItem; kind: HomeMediaKind } | null>(null);
-  const [nativeUrlInput, setNativeUrlInput] = useState<string>(() =>
-    isNativeMobileApp() ? getConfiguredApiBaseUrl() : ''
-  );
-  const [nativeUrlError, setNativeUrlError] = useState<string | null>(null);
 
   const showInlineMediaShelves = mode === 'home' && filter === 'for_you' && !selectedTag;
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const lastHomeTapRef = useRef(homeTapNonce);
-  const lastScrollYRef = useRef(0);
   const isFetchingMoreRef = useRef(false);
 
   const effectiveFilter =
@@ -109,6 +110,9 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
         }${isRankedFeed ? `&seed=${encodeURIComponent(refreshSeed)}` : ''}`
       ),
     placeholderData: keepPreviousData,
+    staleTime: mode === 'home' ? Infinity : undefined,
+    refetchOnMount: mode === 'home' ? false : true,
+    refetchOnReconnect: mode === 'home' ? false : true,
   });
 
   const shelfMediaQuery = useQuery({
@@ -116,6 +120,9 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     queryFn: () => fetchVideosFeed<PostItem>(refreshSeed),
     enabled: showInlineMediaShelves,
     placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
     retry: 1,
     retryDelay: 800,
   });
@@ -128,6 +135,9 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       ),
     enabled: showInlineMediaShelves,
     placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
   });
 
   useEffect(() => {
@@ -140,6 +150,9 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     queryFn: () =>
       apiFetch<{ hashtags: Array<{ tag: string; count: number }> }>('/api/hashtags/trending'),
     enabled: mode === 'home',
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
   });
 
   // Only fetch contacts strip on sm+ For you viewports where the room strip is displayed
@@ -279,7 +292,6 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     }
 
     if (mode === 'home') {
-      void queryClient.invalidateQueries({ queryKey: ['stories'] });
       void trendingTagsQuery.refetch({ cancelRefetch: true });
     }
 
@@ -333,38 +345,6 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       cancelled = true;
     };
   }, [homeTapNonce, mode, handleRefresh]);
-
-  // Smooth 2-second fade out on scroll down and fade back in on scroll up for feed discovery tabs
-  useEffect(() => {
-    if (mode !== 'home') {
-      setFeedBarFaded(false);
-      return;
-    }
-
-    lastScrollYRef.current = typeof window !== 'undefined' ? window.scrollY : 0;
-
-    const handleScroll = () => {
-      const y = Math.max(0, window.scrollY);
-      const delta = y - lastScrollYRef.current;
-
-      if (y <= 16) {
-        setFeedBarFaded(false);
-        lastScrollYRef.current = y;
-        return;
-      }
-
-      if (delta > 8 && y > 44) {
-        setFeedBarFaded(true);
-        lastScrollYRef.current = y;
-      } else if (delta < -8) {
-        setFeedBarFaded(false);
-        lastScrollYRef.current = y;
-      }
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, [mode]);
 
   const posts = useMemo(() => data?.posts || [], [data?.posts]);
   const shelfSupplementPosts = shelfMediaQuery.data?.posts || [];
@@ -516,13 +496,15 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     <div className="sm:space-y-2.5">
       {mode === 'home' && (
         <>
-          {/* 0. Scrollable "For you · Trending · Following" bar above Stories with smooth 2s scroll fade */}
+          {/* 0. "For you · Trending · Following" bar: slides to top when top icons fade out on scroll down; stays hidden when top icons return on scroll up */}
           <div
-            aria-hidden={feedBarFaded}
-            className={`feed-tabs-fade sticky top-[calc(var(--mobile-header-h)+env(safe-area-inset-top,0px))] z-30 border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 backdrop-blur-md md:top-14 sm:rounded-xl sm:border sm:fb-card-shadow ${
-              feedBarFaded
-                ? 'pointer-events-none -translate-y-2 opacity-0'
-                : 'translate-y-0 opacity-100'
+            aria-hidden={feedTabsHidden}
+            className={`feed-tabs-fade sticky top-[calc(var(--mobile-header-h)+env(safe-area-inset-top,0px))] z-30 border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 backdrop-blur-md before:pointer-events-none before:absolute before:inset-x-0 before:-top-[env(safe-area-inset-top,0px)] before:h-[env(safe-area-inset-top,0px)] before:bg-[var(--fb-surface)]/95 sm:before:hidden md:top-14 sm:rounded-xl sm:border sm:fb-card-shadow ${
+              feedTabsHidden
+                ? 'pointer-events-none -translate-y-[calc(100%+var(--mobile-header-h)+env(safe-area-inset-top,0px))] opacity-0 md:-translate-y-[calc(100%+3.5rem)]'
+                : topNavHidden
+                  ? '-translate-y-[var(--mobile-header-h)] opacity-100 md:-translate-y-14'
+                  : 'translate-y-0 opacity-100'
             }`}
           >
             <nav
@@ -546,7 +528,6 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                       setFilter(key);
                       setSelectedCreatorId(null);
                       setLimit(15);
-                      setFeedBarFaded(false);
                     }}
                     className={`relative flex min-h-[44px] flex-1 shrink-0 items-center justify-center whitespace-nowrap px-4 text-[length:var(--apk-post-author-sm-size)] tracking-[-0.01em] transition-colors active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:min-h-[42px] ${
                       isActive
@@ -566,14 +547,6 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
               })}
             </nav>
           </div>
-
-          {/* 1. Stories Bar — Strictly ONLY on For you tab */}
-          {filter === 'for_you' && (
-            <>
-              <StoriesStrip />
-              <div className="h-[2px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />
-            </>
-          )}
 
           {/* TRENDING UNIQUE UI: Ranked Velocity Header & Clickable Topic Bar */}
           {filter === 'trending' && (
@@ -850,76 +823,23 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
         </div>
       ) : isError && posts.length === 0 ? (
         <Card flushMobile className="p-6 text-center">
-          <p className="text-sm font-medium text-[var(--fb-ink)]">
-            Unable to load posts right now.
+          <p className="text-sm font-semibold text-[var(--fb-ink)]">
+            {typeof navigator !== 'undefined' && !navigator.onLine
+              ? "You're offline"
+              : 'Unable to load posts right now.'}
           </p>
-          {isNativeMobileApp() ? (
-            <div className="mx-auto mt-3 max-w-sm space-y-2.5 text-left">
-              <p className="text-center text-xs text-[var(--fb-ink-muted)]">
-                {(error as Error)?.message ||
-                  'Make sure your backend server is running and reachable from this device.'}
-              </p>
-              <div className="rounded-lg border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] p-3">
-                <label className="block text-[0.75rem] font-semibold uppercase tracking-wide text-[var(--fb-ink-muted)]">
-                  Backend Server URL
-                </label>
-                <input
-                  type="url"
-                  value={nativeUrlInput}
-                  onChange={(e) => {
-                    setNativeUrlInput(e.target.value);
-                    setNativeUrlError(null);
-                  }}
-                  placeholder="https://your-backend.com or http://10.0.2.2:3000"
-                  className="mt-1.5 w-full rounded-md border border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 py-2 text-xs text-[var(--fb-ink)] outline-none focus:border-[var(--fb-blue)]"
-                />
-                {nativeUrlError && (
-                  <p className="mt-1 text-[0.75rem] text-[#E41E3F]">{nativeUrlError}</p>
-                )}
-                <div className="mt-2.5 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const clean = normalizeApiBaseUrl(nativeUrlInput);
-                      if (!clean) {
-                        setNativeUrlError('Enter a valid http:// or https:// backend URL.');
-                        return;
-                      }
-                      saveNativeApiBaseUrlOverride(clean);
-                      setNativeUrlInput(clean);
-                      void queryClient.invalidateQueries();
-                      void refetch();
-                    }}
-                    className="flex-1 rounded-md bg-[var(--fb-blue)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
-                  >
-                    Save &amp; Retry
-                  </button>
-                  {loadNativeApiBaseUrlOverride() && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        saveNativeApiBaseUrlOverride(null);
-                        setNativeUrlInput(getConfiguredApiBaseUrl());
-                        void queryClient.invalidateQueries();
-                        void refetch();
-                      }}
-                      className="rounded-md border border-[var(--fb-border)] px-3 py-2 text-xs font-medium text-[var(--fb-ink-muted)]"
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => refetch()}
-              className="mt-3 rounded-md bg-[var(--fb-blue)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--fb-blue-hover)]"
-            >
-              Try again
-            </button>
-          )}
+          <p className="mt-1 text-xs text-[var(--fb-ink-muted)]">
+            {typeof navigator !== 'undefined' && !navigator.onLine
+              ? 'Connect to the internet and try again.'
+              : 'Please check your connection and try again.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="mt-3 rounded-full bg-[var(--fb-blue)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--fb-blue-hover)]"
+          >
+            Try again
+          </button>
         </Card>
       ) : homeTimeline.length === 0 ? (
         <Card flushMobile className="p-8 text-center">

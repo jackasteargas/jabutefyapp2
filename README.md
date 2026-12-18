@@ -1,6 +1,6 @@
 # Jabutefy
 
-A full-stack social networking platform with real-time messaging, stories, groups, pages, marketplace, events, video/reels, and role-based moderation.
+A full-stack social networking platform with real-time messaging, marketplace, events, video/reels, and role-based moderation.
 
 ## Architecture Overview
 

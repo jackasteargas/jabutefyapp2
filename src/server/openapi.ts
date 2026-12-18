@@ -37,10 +37,6 @@ export const openApiSpec = {
       get: { summary: 'List post comments' },
       post: { summary: 'Create comment or nested reply' },
     },
-    '/stories': {
-      get: { summary: 'List active non-expired stories' },
-      post: { summary: 'Create 24-hour story' },
-    },
     '/conversations': {
       get: { summary: 'List user conversations with unread counts' },
       post: { summary: 'Create or open 1:1 or group conversation' },

@@ -178,26 +178,6 @@ async function runSchemaBootstrap(): Promise<void> {
       created_at timestamp NOT NULL DEFAULT now()
     );
 
-    CREATE TABLE IF NOT EXISTS stories (
-      id serial PRIMARY KEY,
-      author_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      media_url text NOT NULL DEFAULT '',
-      media_type text NOT NULL DEFAULT 'image',
-      caption text NOT NULL DEFAULT '',
-      text_overlay text NOT NULL DEFAULT '',
-      bg_color text NOT NULL DEFAULT '#1877F2',
-      privacy text NOT NULL DEFAULT 'friends',
-      expires_at timestamp NOT NULL,
-      created_at timestamp NOT NULL DEFAULT now()
-    );
-
-    CREATE TABLE IF NOT EXISTS story_views (
-      id serial PRIMARY KEY,
-      story_id integer NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
-      viewer_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      viewed_at timestamp NOT NULL DEFAULT now()
-    );
-
     CREATE TABLE IF NOT EXISTS conversations (
       id serial PRIMARY KEY,
       is_group boolean NOT NULL DEFAULT false,
@@ -469,8 +449,6 @@ async function runSchemaBootstrap(): Promise<void> {
     CREATE UNIQUE INDEX IF NOT EXISTS comment_reactions_unique ON comment_reactions(comment_id, user_id);
     CREATE UNIQUE INDEX IF NOT EXISTS saved_posts_unique ON saved_posts(post_id, user_id);
     CREATE UNIQUE INDEX IF NOT EXISTS hidden_posts_unique ON hidden_posts(post_id, user_id);
-    CREATE INDEX IF NOT EXISTS stories_expires_idx ON stories(expires_at);
-    CREATE UNIQUE INDEX IF NOT EXISTS story_views_unique ON story_views(story_id, viewer_id);
     CREATE UNIQUE INDEX IF NOT EXISTS conversation_members_unique ON conversation_members(conversation_id, user_id);
     CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages(conversation_id, created_at);
     CREATE UNIQUE INDEX IF NOT EXISTS message_reads_unique ON message_reads(conversation_id, user_id);
@@ -494,12 +472,14 @@ async function runSchemaBootstrap(): Promise<void> {
     CREATE INDEX IF NOT EXISTS moderation_queue_status_idx ON moderation_queue(status, created_at);
     CREATE INDEX IF NOT EXISTS moderation_queue_target_idx ON moderation_queue(target_type, target_id);
 
+    DROP INDEX IF EXISTS stories_expires_idx;
+    DROP INDEX IF EXISTS story_views_unique;
     DROP INDEX IF EXISTS posts_group_idx;
     DROP INDEX IF EXISTS posts_page_idx;
     ALTER TABLE posts DROP COLUMN IF EXISTS group_id, DROP COLUMN IF EXISTS page_id;
-    DROP TABLE IF EXISTS page_admins, page_followers, pages, group_members, groups CASCADE;
-    DELETE FROM notifications WHERE entity_type IN ('group', 'page') OR type = 'group_activity';
-    DELETE FROM reports WHERE target_type IN ('group', 'page');
+    DROP TABLE IF EXISTS story_views, stories, page_admins, page_followers, pages, group_members, groups CASCADE;
+    DELETE FROM notifications WHERE entity_type IN ('group', 'page', 'story') OR type = 'group_activity';
+    DELETE FROM reports WHERE target_type IN ('group', 'page', 'story');
   `);
 
   const superAdmins = await db

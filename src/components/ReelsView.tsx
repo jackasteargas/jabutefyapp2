@@ -37,7 +37,8 @@ import {
   type UserFollowCountsPatch,
 } from '../lib/realtimeCache';
 import {
-  VIDEOS_FEED_QUERY_KEY,
+  REELS_ONLY_FEED_QUERY_KEY,
+  VIDEOS_ONLY_FEED_QUERY_KEY,
   fetchVideosFeed,
   getSeededVideosFromCache,
 } from '../lib/routePrefetch';
@@ -393,14 +394,14 @@ function YouTubeWatchView({
       for (const p of page.videos || []) {
         if (seen.has(p.id)) continue;
         const converted = postToVideoEntry(p);
-        if (converted) {
+        if (converted && converted.mediaCaption !== 'reel') {
           seen.add(p.id);
           backendEntries.push(converted);
         }
       }
     }
     if (backendEntries.length > 0) return backendEntries;
-    return suggestions.filter((s) => s.post.id !== post.id);
+    return suggestions.filter((s) => s.post.id !== post.id && s.mediaCaption !== 'reel');
   }, [recsQuery.data?.pages, suggestions, post.id]);
 
   // Infinite scroll observer for recommended videos
@@ -980,41 +981,43 @@ function YouTubeWatchView({
       data-no-swipe="true"
       className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[var(--fb-canvas)] text-[var(--fb-ink)] md:h-[calc(100dvh-56px)] lg:grid lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]"
     >
-      {/* LEFT / TOP COLUMN: Pinned 16:9 on mobile; spacious scrolling theater column on desktop */}
+      {/* LEFT / TOP COLUMN: Crisp 16:9 edge-to-edge on mobile; spacious scrolling theater column on desktop */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:block lg:overflow-y-auto lg:px-6 lg:py-5 xl:px-8 no-scrollbar">
         {/* Video Player Frame */}
-        <div className="aspect-video w-full shrink-0 bg-black lg:aspect-auto lg:h-[min(56dvh,520px)] lg:overflow-hidden lg:rounded-2xl lg:ring-1 lg:ring-[var(--fb-border)]/70 lg:shadow-[0_14px_38px_rgba(0,0,0,0.42)]">
-          <SmoothVideoPlayer
-            key={`${post.id}-${playerSrc}`}
-            src={playerSrc}
-            poster={playerPoster}
-            initialTime={effectiveInitialTime}
-            subtitles={entry.subtitles || []}
-            nativeHeightHint={entry.height || 0}
-            isOfflineLocal={Boolean(offlineAsset)}
-            hasPrev={hasPrev}
-            hasNext={hasNext}
-            isTransitioning={isTransitioning}
-            portraitFocus={portraitFocus}
-            playbackSnapshotRef={playbackSnapshotRef}
-            onPrev={() => jumpToQueueOffset(-1)}
-            onNext={() => jumpToQueueOffset(1)}
-            onBack={onBack}
-            onEnterPortraitFocus={enterPortraitFocus}
-            onExitPortraitFocus={exitPortraitFocus}
-            onTogglePortraitFocus={togglePortraitFocus}
-            onMinimize={(snap) => {
-              setPortraitFocus(false);
-              onMinimize(snap);
-            }}
-            onRealView={recordRealView}
-            onProgressTick={handleProgressTick}
-            onEnded={(autoplayEnabled) => {
-              if (autoplayEnabled && hasNext) {
-                jumpToQueueOffset(1);
-              }
-            }}
-          />
+        <div className="w-full shrink-0 bg-black pt-[env(safe-area-inset-top,0px)] md:pt-0 lg:bg-transparent">
+          <div className="aspect-video w-full bg-black lg:aspect-auto lg:h-[min(56dvh,520px)] lg:overflow-hidden lg:rounded-2xl lg:ring-1 lg:ring-[var(--fb-border)]/70 lg:shadow-[0_14px_38px_rgba(0,0,0,0.42)]">
+            <SmoothVideoPlayer
+              key={`${post.id}-${playerSrc}`}
+              src={playerSrc}
+              poster={playerPoster}
+              initialTime={effectiveInitialTime}
+              subtitles={entry.subtitles || []}
+              nativeHeightHint={entry.height || 0}
+              isOfflineLocal={Boolean(offlineAsset)}
+              hasPrev={hasPrev}
+              hasNext={hasNext}
+              isTransitioning={isTransitioning}
+              portraitFocus={portraitFocus}
+              playbackSnapshotRef={playbackSnapshotRef}
+              onPrev={() => jumpToQueueOffset(-1)}
+              onNext={() => jumpToQueueOffset(1)}
+              onBack={onBack}
+              onEnterPortraitFocus={enterPortraitFocus}
+              onExitPortraitFocus={exitPortraitFocus}
+              onTogglePortraitFocus={togglePortraitFocus}
+              onMinimize={(snap) => {
+                setPortraitFocus(false);
+                onMinimize(snap);
+              }}
+              onRealView={recordRealView}
+              onProgressTick={handleProgressTick}
+              onEnded={(autoplayEnabled) => {
+                if (autoplayEnabled && hasNext) {
+                  jumpToQueueOffset(1);
+                }
+              }}
+            />
+          </div>
         </div>
 
         {/* Video Details, Creator + Actions, Description & Comments */}
@@ -2384,10 +2387,12 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [commentsExpanded, closeReelComments]);
 
+  const targetMediaFormat = section === 'reels' ? 'reel' : 'video';
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: VIDEOS_FEED_QUERY_KEY,
-    queryFn: () => fetchVideosFeed<PostItem>(),
-    placeholderData: (previousData) => previousData ?? getSeededVideosFromCache<PostItem>(queryClient),
+    queryKey: section === 'reels' ? REELS_ONLY_FEED_QUERY_KEY : VIDEOS_ONLY_FEED_QUERY_KEY,
+    queryFn: () => fetchVideosFeed<PostItem>(undefined, targetMediaFormat),
+    placeholderData: (previousData) =>
+      previousData ?? getSeededVideosFromCache<PostItem>(queryClient, { mediaFormat: targetMediaFormat }),
     retry: 1,
     retryDelay: 800,
   });
@@ -2703,7 +2708,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
 
   const openWatchByPostId = useCallback(
     (targetPostId: number) => {
-      const match = allEntries.find((e) => e.post.id === targetPostId);
+      const match = videoEntries.find((e) => e.post.id === targetPostId);
       if (match) {
         setWatchInitialTime(0);
         setWatchingEntry(match);
@@ -2712,19 +2717,19 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
       apiFetch<{ post: PostItem }>(`/api/posts/${targetPostId}`)
         .then((res) => {
           const converted = postToVideoEntry(res.post);
-          if (converted) {
+          if (converted && converted.mediaCaption !== 'reel') {
             setWatchInitialTime(0);
             setWatchingEntry(converted);
           }
         })
         .catch(() => {});
     },
-    [allEntries]
+    [videoEntries]
   );
 
   // Full Watch Page when a video is clicked
   if (watchingEntry) {
-    const suggestions = allEntries.filter(
+    const suggestions = videoEntries.filter(
       (e) => !(e.post.id === watchingEntry.post.id && e.mediaId === watchingEntry.mediaId)
     );
     return (
@@ -2796,7 +2801,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
         }
         className={
           isReelsMode
-            ? 'pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[54px] items-center justify-between px-3.5 text-white sm:px-6'
+            ? 'pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[calc(54px+env(safe-area-inset-top,0px))] items-center justify-between px-3.5 pt-[env(safe-area-inset-top,0px)] text-white sm:px-6 md:h-[54px] md:pt-0'
             : 'sticky top-0 z-30 flex h-[52px] w-full shrink-0 items-center justify-between border-b border-[var(--fb-border)] bg-[var(--fb-surface)] px-3 text-[var(--fb-ink)] transition-colors sm:px-6 md:top-14'
         }
       >

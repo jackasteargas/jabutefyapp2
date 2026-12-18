@@ -280,40 +280,6 @@ export const hiddenPosts = pgTable(
   (table) => [uniqueIndex('hidden_posts_unique').on(table.postId, table.userId)]
 );
 
-export const stories = pgTable(
-  'stories',
-  {
-    id: serial('id').primaryKey(),
-    authorId: integer('author_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
-    mediaUrl: text('media_url').notNull().default(''),
-    mediaType: text('media_type').notNull().default('image'), // image | video | text
-    caption: text('caption').notNull().default(''),
-    textOverlay: text('text_overlay').notNull().default(''),
-    bgColor: text('bg_color').notNull().default('#1877F2'),
-    privacy: text('privacy').notNull().default('friends'), // public | friends
-    expiresAt: timestamp('expires_at').notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-  },
-  (table) => [index('stories_expires_idx').on(table.expiresAt)]
-);
-
-export const storyViews = pgTable(
-  'story_views',
-  {
-    id: serial('id').primaryKey(),
-    storyId: integer('story_id')
-      .references(() => stories.id, { onDelete: 'cascade' })
-      .notNull(),
-    viewerId: integer('viewer_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
-    viewedAt: timestamp('viewed_at').defaultNow().notNull(),
-  },
-  (table) => [uniqueIndex('story_views_unique').on(table.storyId, table.viewerId)]
-);
-
 export const conversations = pgTable('conversations', {
   id: serial('id').primaryKey(),
   isGroup: boolean('is_group').notNull().default(false),

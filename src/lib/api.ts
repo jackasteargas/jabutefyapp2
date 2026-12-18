@@ -9,11 +9,11 @@ import {
 function sanitizeUserErrorMessage(raw: string): string {
   if (!raw) return 'Something went wrong. Please try again.';
   if (
-    /\b(supabase|postgres|postgresql|drizzle|cloudflare|r2|database_url|postgres_url|backend)\b/i.test(
+    /\b(supabase|postgres|postgresql|drizzle|cloudflare|r2|vercel|render|railway|capacitor|vite_api_base_url|database_url|postgres_url|backend|server url|api_base_url)\b/i.test(
       raw
     )
   ) {
-    return 'Service is temporarily unavailable. Please try again in a moment.';
+    return 'Unable to connect right now. Please try again in a moment.';
   }
   return raw;
 }
@@ -36,9 +36,9 @@ export async function apiFetch<T = unknown>(
 ): Promise<T> {
   if (path.startsWith('/api/') && isMissingNativeApiBaseUrl()) {
     throw new ApiError(
-      'Mobile backend URL is not configured. Set VITE_API_BASE_URL in .env.production before building, or enter your server URL below.',
+      'Unable to connect right now. Check your internet connection and try again.',
       0,
-      'MOBILE_API_URL_MISSING'
+      'CONNECTION_UNAVAILABLE'
     );
   }
 
@@ -94,7 +94,14 @@ export async function apiFetch<T = unknown>(
     if (timedOut) {
       throw new ApiError('Request timed out. Please try again.', 408);
     }
-    throw err;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      throw new ApiError('You are offline. Connect to the internet and try again.', 0, 'OFFLINE');
+    }
+    throw new ApiError(
+      'Unable to connect right now. Check your internet connection and try again.',
+      0,
+      'NETWORK_ERROR'
+    );
   } finally {
     if (timeoutId !== null) window.clearTimeout(timeoutId);
     if (externalSignal && controller) {

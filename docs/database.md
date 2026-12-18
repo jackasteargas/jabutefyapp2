@@ -2,7 +2,7 @@
 
 Defined in `src/db/schema.ts`, generated in `drizzle/0000_sparkling_stryfe.sql`, and provided as a clean from-scratch script in `supabase/schema.sql` across 41 normalized Supabase PostgreSQL tables:
 - **Identity & Relationships**: `users`, `friendships`, `user_blocks`, `user_preferences`, `admin_permissions`
-- **Content & Engagement**: `posts`, `post_media`, `post_reactions`, `comments`, `comment_reactions`, `saved_posts`, `hidden_posts`, `post_drafts`, `stories`, `story_views`, `media_assets`
+- **Content & Engagement**: `posts`, `post_media`, `post_reactions`, `comments`, `comment_reactions`, `saved_posts`, `hidden_posts`, `post_drafts`, `media_assets`
 - **Video & Watch**: `video_playlists`, `video_playlist_items`, `video_watch_history`, `video_downloads`
 - **Messaging & Notifications**: `conversations`, `conversation_members`, `messages`, `message_reads`, `message_reactions`, `notifications`
 - **Communities & Commerce**: `groups`, `group_members`, `pages`, `page_followers`, `page_admins`, `marketplace_listings`, `events`, `event_invitations`

@@ -40,22 +40,27 @@ const chunkLoaders: Partial<Record<NavSection, () => Promise<unknown>>> = {
 };
 
 export const VIDEOS_FEED_QUERY_KEY = ['feed', 'videos'] as const;
+export const VIDEOS_ONLY_FEED_QUERY_KEY = ['feed', 'videos', 'only'] as const;
+export const REELS_ONLY_FEED_QUERY_KEY = ['feed', 'reels', 'only'] as const;
 
-export function fetchVideosFeed<T = unknown>(seed?: string) {
-  const qs = seed ? `&seed=${encodeURIComponent(seed)}` : '';
+export function fetchVideosFeed<T = unknown>(seed?: string, mediaFormat?: 'video' | 'reel') {
+  const params = new URLSearchParams({ filter: 'videos', limit: '30' });
+  if (seed) params.set('seed', seed);
+  if (mediaFormat) params.set('mediaFormat', mediaFormat);
   return apiFetch<{ posts: T[]; hasMore: boolean; itemScores?: Record<number, number> }>(
-    `/api/posts/feed?filter=videos&limit=30${qs}`
+    `/api/posts/feed?${params.toString()}`
   );
 }
 
 interface MediaBearingPost {
   id: number;
-  media?: Array<{ mediaType?: string; url?: string }>;
+  media?: Array<{ mediaType?: string; url?: string; caption?: string }>;
 }
 
 /** Synchronously extract already-loaded video/reel posts from cached homepage feeds so views never block behind a cold spinner. */
 export function getSeededVideosFromCache<T extends MediaBearingPost>(
-  queryClient: QueryClient
+  queryClient: QueryClient,
+  opts?: { mediaFormat?: 'video' | 'reel' }
 ): { posts: T[]; hasMore: boolean } | undefined {
   const entries = queryClient.getQueriesData<{ posts?: T[] }>({ queryKey: ['feed', 'home'] });
   const byId = new Map<number, T>();
@@ -63,7 +68,14 @@ export function getSeededVideosFromCache<T extends MediaBearingPost>(
     if (!cached?.posts) continue;
     for (const post of cached.posts) {
       if (byId.has(post.id)) continue;
-      if (post.media?.some((m) => m.mediaType === 'video' && Boolean(m.url))) {
+      const hasMatchingVideo = post.media?.some((m) => {
+        if (m.mediaType !== 'video' || !m.url) return false;
+        const cap = (m.caption || '').trim().toLowerCase();
+        if (opts?.mediaFormat === 'video') return cap !== 'reel';
+        if (opts?.mediaFormat === 'reel') return cap === 'reel';
+        return true;
+      });
+      if (hasMatchingVideo) {
         byId.set(post.id, post);
       }
     }
@@ -143,11 +155,21 @@ export function prefetchRoute(
       .catch(() => {});
     return;
   }
-  if (nav === 'video' || nav === 'reels') {
+  if (nav === 'video') {
     queryClient
       .prefetchQuery({
-        queryKey: VIDEOS_FEED_QUERY_KEY,
-        queryFn: () => fetchVideosFeed(),
+        queryKey: VIDEOS_ONLY_FEED_QUERY_KEY,
+        queryFn: () => fetchVideosFeed(undefined, 'video'),
+        staleTime,
+      })
+      .catch(() => {});
+    return;
+  }
+  if (nav === 'reels') {
+    queryClient
+      .prefetchQuery({
+        queryKey: REELS_ONLY_FEED_QUERY_KEY,
+        queryFn: () => fetchVideosFeed(undefined, 'reel'),
         staleTime,
       })
       .catch(() => {});

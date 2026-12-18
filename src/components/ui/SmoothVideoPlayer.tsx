@@ -833,7 +833,7 @@ export function SmoothVideoPlayer({
       onWheel={handleFocusWheel}
       className={cn(
         portraitFocus
-          ? 'fixed inset-0 z-50 flex h-[100dvh] w-full flex-col items-center justify-center bg-black touch-none select-none transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none'
+          ? 'fixed inset-0 z-50 flex h-[100dvh] w-full flex-col items-center justify-center bg-black pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] md:pt-0 md:pb-0 touch-none select-none transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none'
           : 'relative h-full w-full bg-black',
         className
       )}
@@ -1052,7 +1052,7 @@ export function SmoothVideoPlayer({
             onClick={(e) => e.stopPropagation()}
             className={
               portraitFocus
-                ? 'flex items-center justify-between px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))]'
+                ? 'flex items-center justify-between px-3.5 pt-3'
                 : 'flex items-center justify-between px-2.5 pt-2'
             }
           >

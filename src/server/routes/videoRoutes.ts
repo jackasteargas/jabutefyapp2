@@ -174,6 +174,11 @@ export function registerVideoRoutes(app: Express) {
         ),
       ]);
 
+      const nonReelHydrated = hydrated.filter((post) => {
+        const videoMedia = (post.media || []).filter((m) => m.mediaType === 'video');
+        return videoMedia.some((m) => (m.caption || '').trim().toLowerCase() !== 'reel');
+      });
+
       const watchedPostIds = new Set<number>();
       const watchedAuthorIds = new Set<number>();
       const preferredTags = new Set<string>();
@@ -189,7 +194,7 @@ export function registerVideoRoutes(app: Express) {
       const seedTags = new Set<string>(seedPost ? extractHashtags(seedPost.content) : []);
 
       const ranked = rankRecommendedVideos(
-        hydrated,
+        nonReelHydrated,
         {
           viewerId: viewer?.id ?? null,
           friendIds,

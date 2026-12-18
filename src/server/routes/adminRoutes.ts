@@ -16,8 +16,6 @@ import {
   posts,
   reports,
   sponsoredItems,
-  stories,
-  storyViews,
   systemSettings,
   users,
 } from '../../db/schema.ts';
@@ -99,13 +97,10 @@ export function registerAdminRoutes(app: Express) {
         prevReactionsRow,
         curCommentsRow,
         prevCommentsRow,
-        curStoryViewsRow,
-        prevStoryViewsRow,
         curPostsRow,
         prevPostsRow,
         dailyReactions,
         dailyComments,
-        dailyStoryViews,
         topPostsRows,
       ] = await Promise.all([
         db
@@ -162,22 +157,6 @@ export function registerAdminRoutes(app: Express) {
           ),
         db
           .select({ count: sql<number>`count(*)::int` })
-          .from(storyViews)
-          .innerJoin(stories, eq(storyViews.storyId, stories.id))
-          .where(and(eq(stories.authorId, me.id), gte(storyViews.viewedAt, startCurrent))),
-        db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(storyViews)
-          .innerJoin(stories, eq(storyViews.storyId, stories.id))
-          .where(
-            and(
-              eq(stories.authorId, me.id),
-              gte(storyViews.viewedAt, startPrev),
-              lt(storyViews.viewedAt, startCurrent)
-            )
-          ),
-        db
-          .select({ count: sql<number>`count(*)::int` })
           .from(posts)
           .where(
             and(
@@ -228,15 +207,6 @@ export function registerAdminRoutes(app: Express) {
             )
           )
           .groupBy(sql`to_char(${comments.createdAt}, 'YYYY-MM-DD')`),
-        db
-          .select({
-            day: sql<string>`to_char(${storyViews.viewedAt}, 'YYYY-MM-DD')`,
-            count: sql<number>`count(*)::int`,
-          })
-          .from(storyViews)
-          .innerJoin(stories, eq(storyViews.storyId, stories.id))
-          .where(and(eq(stories.authorId, me.id), gte(storyViews.viewedAt, startCurrent)))
-          .groupBy(sql`to_char(${storyViews.viewedAt}, 'YYYY-MM-DD')`),
         db
           .select({
             id: posts.id,
@@ -322,15 +292,13 @@ export function registerAdminRoutes(app: Express) {
       const prevReactions = prevReactionsRow[0]?.count ?? 0;
       const curComments = curCommentsRow[0]?.count ?? 0;
       const prevComments = prevCommentsRow[0]?.count ?? 0;
-      const curStoryViews = curStoryViewsRow[0]?.count ?? 0;
-      const prevStoryViews = prevStoryViewsRow[0]?.count ?? 0;
       const curPosts = curPostsRow[0]?.count ?? 0;
       const prevPosts = prevPostsRow[0]?.count ?? 0;
       const totalPostViews = totalsRow[0]?.totalPostViews ?? 0;
       const followerCount = followerRow[0]?.count ?? 0;
 
-      const currentViews = curStoryViews + curReactions + curComments + totalPostViews;
-      const previousViews = prevStoryViews + prevReactions + prevComments;
+      const currentViews = curReactions + curComments + totalPostViews;
+      const previousViews = prevReactions + prevComments;
       const viewsDeltaPct =
         previousViews === 0
           ? currentViews > 0
@@ -347,11 +315,11 @@ export function registerAdminRoutes(app: Express) {
             : 0
           : Math.round(((currentEngagement - previousEngagement) / previousEngagement) * 100);
 
-      const dayMap = new Map<string, { reactions: number; comments: number; storyViews: number }>();
+      const dayMap = new Map<string, { reactions: number; comments: number }>();
       for (let i = days - 1; i >= 0; i--) {
         const d = new Date(now.getTime() - i * 86_400_000);
         const key = d.toISOString().slice(0, 10);
-        dayMap.set(key, { reactions: 0, comments: 0, storyViews: 0 });
+        dayMap.set(key, { reactions: 0, comments: 0 });
       }
       for (const r of dailyReactions) {
         const entry = dayMap.get(r.day);
@@ -361,17 +329,12 @@ export function registerAdminRoutes(app: Express) {
         const entry = dayMap.get(c.day);
         if (entry) entry.comments = c.count;
       }
-      for (const s of dailyStoryViews) {
-        const entry = dayMap.get(s.day);
-        if (entry) entry.storyViews = s.count;
-      }
 
       const series = Array.from(dayMap.entries()).map(([date, val]) => ({
         date,
         reactions: val.reactions,
         comments: val.comments,
-        storyViews: val.storyViews,
-        total: val.reactions + val.comments + val.storyViews,
+        total: val.reactions + val.comments,
       }));
 
       return res.json({
@@ -390,8 +353,6 @@ export function registerAdminRoutes(app: Express) {
         previousReactions: prevReactions,
         currentComments: curComments,
         previousComments: prevComments,
-        currentStoryViews: curStoryViews,
-        previousStoryViews: prevStoryViews,
         currentEngagement,
         previousEngagement,
         engagementDeltaPct,

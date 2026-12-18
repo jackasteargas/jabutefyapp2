@@ -1,5 +1,5 @@
 import type { Express, Response } from 'express';
-import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
@@ -13,8 +13,6 @@ import {
   postReactions,
   posts,
   savedPosts,
-  stories,
-  storyViews,
   systemSettings,
   userBlocks,
   users,
@@ -744,6 +742,12 @@ export function registerSocialRoutes(app: Express) {
     const viewer = req.currentUser || null;
     const filter = String(req.query.filter || 'home');
     const rawTag = String(req.query.tag || '').trim().replace(/^#/, '').toLowerCase();
+    const rawMediaFormat =
+      typeof req.query.mediaFormat === 'string'
+        ? req.query.mediaFormat.trim().toLowerCase()
+        : '';
+    const mediaFormat =
+      rawMediaFormat === 'video' || rawMediaFormat === 'reel' ? rawMediaFormat : null;
     const sessionSeed = normalizeSessionSeed(req.query.seed);
     const limit = Math.min(Math.max(Number(req.query.limit) || 15, 1), 40);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
@@ -928,7 +932,17 @@ export function registerSocialRoutes(app: Express) {
             nowMs
           ),
         ]);
-        const rankedEntries = rankRecommendedVideosWithBreakdown(hydrated, {
+        const formatFiltered = mediaFormat
+          ? hydrated.filter((post) => {
+              const videoMedia = (post.media || []).filter((m) => m.mediaType === 'video');
+              if (videoMedia.length === 0) return false;
+              if (mediaFormat === 'reel') {
+                return videoMedia.some((m) => (m.caption || '').trim().toLowerCase() === 'reel');
+              }
+              return videoMedia.some((m) => (m.caption || '').trim().toLowerCase() !== 'reel');
+            })
+          : hydrated;
+        const rankedEntries = rankRecommendedVideosWithBreakdown(formatFiltered, {
           viewerId: viewer?.id ?? null,
           friendIds,
           watchedPostIds: interestProfile.watchedPostIds,
@@ -1877,184 +1891,6 @@ export function registerSocialRoutes(app: Express) {
       });
     } catch {
       return res.status(500).json({ error: 'Failed to react to comment' });
-    }
-  });
-
-  // ---------------- STORIES ----------------
-  app.get('/api/stories', optionalAuth, async (req: AuthRequest, res: Response) => {
-    const viewer = req.currentUser || null;
-    try {
-      const now = new Date();
-      const [activeStories, friendIds, blockedIds] = await Promise.all([
-        db
-          .select()
-          .from(stories)
-          .where(gt(stories.expiresAt, now))
-          .orderBy(desc(stories.createdAt))
-          .limit(60),
-        viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
-        viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
-      ]);
-
-      const visible = activeStories.filter((s) => {
-        if (blockedIds.has(s.authorId)) return false;
-        if (viewer && s.authorId === viewer.id) return true;
-        if (s.privacy === 'public') return true;
-        return viewer !== null && friendIds.has(s.authorId);
-      });
-
-      if (visible.length === 0) return res.json({ stories: [] });
-
-      const authorIds = Array.from(new Set(visible.map((s) => s.authorId)));
-      const storyIds = visible.map((s) => s.id);
-      const onlineSet = getOnlineUserIds();
-
-      const [authorRows, viewRows] = await Promise.all([
-        db.select().from(users).where(inArray(users.id, authorIds)),
-        db.select().from(storyViews).where(inArray(storyViews.storyId, storyIds)),
-      ]);
-      const authorMap = new Map(authorRows.map((u) => [u.id, sanitizeUserPublic(u, onlineSet)]));
-      const viewCountMap = new Map<number, number>();
-      const viewedByMe = new Set<number>();
-      for (const v of viewRows) {
-        viewCountMap.set(v.storyId, (viewCountMap.get(v.storyId) || 0) + 1);
-        if (viewer && v.viewerId === viewer.id) viewedByMe.add(v.storyId);
-      }
-
-      return res.json({
-        stories: visible.map((s) => ({
-          id: s.id,
-          authorId: s.authorId,
-          author: authorMap.get(s.authorId),
-          mediaUrl: s.mediaUrl,
-          mediaType: s.mediaType,
-          caption: s.caption,
-          textOverlay: s.textOverlay,
-          bgColor: s.bgColor,
-          privacy: s.privacy,
-          expiresAt: s.expiresAt.toISOString(),
-          createdAt: s.createdAt.toISOString(),
-          viewCount: viewCountMap.get(s.id) || 0,
-          viewedByMe: viewedByMe.has(s.id),
-        })),
-      });
-    } catch {
-      return res.status(500).json({ error: 'Failed to load stories' });
-    }
-  });
-
-  app.post('/api/stories', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const schema = z.object({
-      mediaUrl: z
-        .string()
-        .max(500)
-        .refine(isSafeMediaOrHttpUrl, 'Story media URL must be a valid media path or http(s) URL')
-        .optional()
-        .default(''),
-      mediaType: z.enum(['image', 'video', 'text']).optional().default('text'),
-      caption: z.string().max(300).optional().default(''),
-      textOverlay: z.string().max(240).optional().default(''),
-      bgColor: z.string().max(30).optional().default('#1877F2'),
-      privacy: z.enum(['public', 'friends']).optional().default('friends'),
-      expiresHours: z.number().int().min(1).max(72).optional().default(24),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Invalid story payload' });
-    if (!parsed.data.mediaUrl && !parsed.data.textOverlay.trim() && !parsed.data.caption.trim()) {
-      return res.status(400).json({ error: 'Story requires media or text' });
-    }
-
-    try {
-      const expiresAt = new Date(Date.now() + parsed.data.expiresHours * 3_600_000);
-      const [created] = await db
-        .insert(stories)
-        .values({
-          authorId: me.id,
-          mediaUrl: parsed.data.mediaUrl,
-          mediaType: parsed.data.mediaType,
-          caption: parsed.data.caption.trim(),
-          textOverlay: parsed.data.textOverlay.trim(),
-          bgColor: parsed.data.bgColor,
-          privacy: parsed.data.privacy,
-          expiresAt,
-        })
-        .returning();
-
-      return res.status(201).json({
-        story: {
-          ...created,
-          author: sanitizeUserPublic(me, getOnlineUserIds()),
-          expiresAt: created.expiresAt.toISOString(),
-          createdAt: created.createdAt.toISOString(),
-          viewCount: 0,
-          viewedByMe: false,
-        },
-      });
-    } catch {
-      return res.status(500).json({ error: 'Failed to create story' });
-    }
-  });
-
-  app.post('/api/stories/:id/view', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const storyId = Number(req.params.id);
-    if (!Number.isInteger(storyId)) return res.status(400).json({ error: 'Invalid story ID' });
-    try {
-      await db
-        .insert(storyViews)
-        .values({ storyId, viewerId: me.id })
-        .onConflictDoNothing();
-      return res.json({ viewed: true });
-    } catch {
-      return res.status(500).json({ error: 'Failed to record story view' });
-    }
-  });
-
-  app.get('/api/stories/:id/viewers', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const storyId = Number(req.params.id);
-    if (!Number.isInteger(storyId)) return res.status(400).json({ error: 'Invalid story ID' });
-    try {
-      const storyRows = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
-      if (!storyRows[0] || storyRows[0].authorId !== me.id) {
-        return res.status(403).json({ error: 'Only story author can inspect viewers' });
-      }
-      const views = await db
-        .select()
-        .from(storyViews)
-        .where(eq(storyViews.storyId, storyId))
-        .orderBy(desc(storyViews.viewedAt));
-      const viewerIds = views.map((v) => v.viewerId);
-      const viewerUsers =
-        viewerIds.length > 0 ? await db.select().from(users).where(inArray(users.id, viewerIds)) : [];
-      const onlineSet = getOnlineUserIds();
-      const map = new Map(viewerUsers.map((u) => [u.id, sanitizeUserPublic(u, onlineSet)]));
-      return res.json({
-        viewers: views.map((v) => ({
-          user: map.get(v.viewerId),
-          viewedAt: v.viewedAt.toISOString(),
-        })),
-      });
-    } catch {
-      return res.status(500).json({ error: 'Failed to load story viewers' });
-    }
-  });
-
-  app.delete('/api/stories/:id', requireAuth, async (req: AuthRequest, res: Response) => {
-    const me = req.currentUser!;
-    const storyId = Number(req.params.id);
-    if (!Number.isInteger(storyId)) return res.status(400).json({ error: 'Invalid story ID' });
-    try {
-      const existing = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
-      if (!existing[0]) return res.status(404).json({ error: 'Story not found' });
-      if (existing[0].authorId !== me.id && me.role !== 'admin') {
-        return res.status(403).json({ error: 'Not authorized' });
-      }
-      await db.delete(stories).where(eq(stories.id, storyId));
-      return res.json({ success: true });
-    } catch {
-      return res.status(500).json({ error: 'Failed to delete story' });
     }
   });
 

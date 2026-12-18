@@ -24,7 +24,6 @@ interface InsightsSeriesPoint {
   date: string;
   reactions: number;
   comments: number;
-  storyViews: number;
   total: number;
 }
 
@@ -59,8 +58,6 @@ interface InsightsResponse {
   previousReactions: number;
   currentComments: number;
   previousComments: number;
-  currentStoryViews: number;
-  previousStoryViews: number;
   currentEngagement: number;
   previousEngagement: number;
   engagementDeltaPct: number;
@@ -138,7 +135,7 @@ function ActivityTrendChart({ series, days }: { series: InsightsSeriesPoint[]; d
             Engagement activity
           </h2>
           <p className="mt-0.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
-            Daily reactions, replies, and story views over the last {days} days
+            Daily reactions and replies over the last {days} days
           </p>
         </div>
         {activePoint && (
@@ -152,9 +149,6 @@ function ActivityTrendChart({ series, days }: { series: InsightsSeriesPoint[]; d
             <span className="font-mono-tabular text-[var(--fb-ink-muted)]">
               <strong className="text-[var(--fb-ink)]">{activePoint.comments}</strong> replies
             </span>
-            <span className="font-mono-tabular text-[var(--fb-ink-muted)]">
-              <strong className="text-[var(--fb-ink)]">{activePoint.storyViews}</strong> story
-            </span>
           </div>
         )}
       </div>
@@ -166,7 +160,7 @@ function ActivityTrendChart({ series, days }: { series: InsightsSeriesPoint[]; d
             No daily interactions logged in this window
           </p>
           <p className="mt-0.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
-            Publish a post, reel, or story to start building engagement momentum.
+            Publish a post or reel to start building engagement momentum.
           </p>
         </div>
       ) : (
@@ -263,7 +257,7 @@ export function CreatorDashboardView() {
   const d = insightsQuery.data;
   const reactionsDelta = d ? calcDeltaPct(d.currentReactions, d.previousReactions) : 0;
   const commentsDelta = d ? calcDeltaPct(d.currentComments, d.previousComments) : 0;
-  const storyViewsDelta = d ? calcDeltaPct(d.currentStoryViews, d.previousStoryViews) : 0;
+  const postsDelta = d ? calcDeltaPct(d.currentPosts, d.previousPosts) : 0;
   const periodLabel = `vs prior ${days}d`;
 
   return (
@@ -417,7 +411,7 @@ export function CreatorDashboardView() {
 
             <div className="col-span-2 rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3.5 sm:col-span-1">
               <div className="flex items-center justify-between text-[var(--fb-ink-muted)]">
-                <span className="text-[0.8125rem] font-semibold">Followers &amp; stories</span>
+                <span className="text-[0.8125rem] font-semibold">Followers</span>
                 <Users className="h-4 w-4 text-[#F59E0B]" />
               </div>
               <p className="mt-1.5 text-[1.5rem] font-bold tracking-tight text-[var(--fb-ink)] font-mono-tabular">
@@ -426,11 +420,11 @@ export function CreatorDashboardView() {
               <div className="mt-1 flex items-center justify-between gap-2 text-[0.75rem] text-[var(--fb-ink-muted)]">
                 <span>
                   <strong className="font-mono-tabular text-[var(--fb-ink)]">
-                    {formatCompactCount(d.currentStoryViews)}
+                    {formatCompactCount(d.currentPosts)}
                   </strong>{' '}
-                  story views
+                  posts in {days}d
                 </span>
-                <DeltaReadout pct={storyViewsDelta} label="" />
+                <DeltaReadout pct={postsDelta} label="" />
               </div>
             </div>
           </section>

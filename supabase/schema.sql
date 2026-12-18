@@ -224,26 +224,6 @@ CREATE TABLE IF NOT EXISTS public.hidden_posts (
   created_at timestamp NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS public.stories (
-  id serial PRIMARY KEY,
-  author_id integer NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
-  media_url text NOT NULL DEFAULT '',
-  media_type text NOT NULL DEFAULT 'image',
-  caption text NOT NULL DEFAULT '',
-  text_overlay text NOT NULL DEFAULT '',
-  bg_color text NOT NULL DEFAULT '#1877F2',
-  privacy text NOT NULL DEFAULT 'friends',
-  expires_at timestamp NOT NULL,
-  created_at timestamp NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS public.story_views (
-  id serial PRIMARY KEY,
-  story_id integer NOT NULL REFERENCES public.stories(id) ON DELETE CASCADE,
-  viewer_id integer NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
-  viewed_at timestamp NOT NULL DEFAULT now()
-);
-
 CREATE TABLE IF NOT EXISTS public.conversations (
   id serial PRIMARY KEY,
   is_group boolean NOT NULL DEFAULT false,
@@ -501,8 +481,6 @@ CREATE INDEX IF NOT EXISTS comments_post_idx ON public.comments(post_id);
 CREATE UNIQUE INDEX IF NOT EXISTS comment_reactions_unique ON public.comment_reactions(comment_id, user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS saved_posts_unique ON public.saved_posts(post_id, user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS hidden_posts_unique ON public.hidden_posts(post_id, user_id);
-CREATE INDEX IF NOT EXISTS stories_expires_idx ON public.stories(expires_at);
-CREATE UNIQUE INDEX IF NOT EXISTS story_views_unique ON public.story_views(story_id, viewer_id);
 CREATE UNIQUE INDEX IF NOT EXISTS conversation_members_unique ON public.conversation_members(conversation_id, user_id);
 CREATE INDEX IF NOT EXISTS messages_conversation_idx ON public.messages(conversation_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS message_reads_unique ON public.message_reads(conversation_id, user_id);
