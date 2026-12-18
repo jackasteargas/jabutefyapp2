@@ -2158,13 +2158,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
               onTouchStart={() => warmRoute(tab.id)}
               onClick={() => (tab.id === 'home' ? handleHomeNavClick() : navigate(tab.id))}
               className={`relative flex h-[40px] min-h-[40px] items-center justify-center border-0 bg-transparent py-0.5 outline-none transition-[transform,color] duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent] ${
-                isActive ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
+                isActive
+                  ? 'text-[var(--fb-blue)] drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
+                  : 'text-[#0E1B36] drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)] dark:text-[#BCC2CA] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
               }`}
             >
               <span className="relative flex items-center justify-center bg-transparent">
                 <Icon
                   className={`h-[1.3rem] w-[1.3rem] ${
-                    isActive ? 'stroke-[2.2]' : 'stroke-[1.9]'
+                    isActive ? 'stroke-[2.3]' : 'stroke-[2.1]'
                   }`}
                 />
                 {tab.badge && tab.badge > 0 ? (
@@ -2187,7 +2189,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
             user ? navigate('profile', { username: user.username }) : navigate('menu')
           }
           className={`relative flex h-[40px] min-h-[40px] items-center justify-center border-0 bg-transparent py-0.5 outline-none transition-[transform,color] duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent] ${
-            isOwnProfile ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
+            isOwnProfile
+              ? 'text-[var(--fb-blue)] drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
+              : 'text-[#0E1B36] drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)] dark:text-[#BCC2CA] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
           }`}
         >
           {user?.avatarUrl ? (
@@ -2200,7 +2204,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           ) : (
             <User
               className={`h-[1.3rem] w-[1.3rem] ${
-                isOwnProfile ? 'stroke-[2.2]' : 'stroke-[1.9]'
+                isOwnProfile ? 'stroke-[2.3]' : 'stroke-[2.1]'
               }`}
             />
           )}

@@ -254,10 +254,25 @@ export function PostCard({
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [expandedText, setExpandedText] = useState(false);
 
+  const detailAuthorRef = React.useRef<HTMLDivElement | null>(null);
+  const [detailAuthorH, setDetailAuthorH] = useState(56);
+
   const closeDetail = () => {
     setDetailOpen(false);
     onDetailClose?.();
   };
+
+  React.useEffect(() => {
+    if (!detailOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverscroll = document.documentElement.style.overscrollBehaviorY;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehaviorY = 'none';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overscrollBehaviorY = prevHtmlOverscroll;
+    };
+  }, [detailOpen]);
 
   const [editPostOpen, setEditPostOpen] = useState(false);
   const [editContent, setEditContent] = useState(post.content);
@@ -326,6 +341,22 @@ export function PostCard({
   React.useEffect(() => {
     setLocalFollowStatus(post.author.friendshipStatus ?? 'none');
   }, [post.author.friendshipStatus]);
+
+  React.useLayoutEffect(() => {
+    if (!detailOpen) return;
+    const el = detailAuthorRef.current;
+    if (!el) return;
+    const updateH = () => {
+      const h = Math.floor(el.getBoundingClientRect().height);
+      if (h > 0) setDetailAuthorH(h);
+    };
+    updateH();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateH);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+  }, [detailOpen, localFollowStatus]);
 
   const followMutation = useMutation({
     mutationFn: async () => {
@@ -1275,12 +1306,17 @@ export function PostCard({
       {/* X.COM-STYLE POST DETAIL + ZERO-WASTE COMMENTS MODAL */}
       {detailOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Post and comments"
+          data-no-swipe="true"
+          data-no-pull-refresh="true"
           className="fixed inset-0 z-50 flex flex-col bg-[var(--fb-surface)] sm:items-center sm:justify-center sm:bg-black/70 sm:p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) closeDetail();
           }}
         >
-          <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[var(--fb-surface)] sm:h-[92dvh] sm:max-w-[600px] sm:rounded-xl sm:border sm:border-[var(--fb-border)] sm:shadow-2xl">
+          <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--fb-surface)] sm:h-[92dvh] sm:max-w-[600px] sm:rounded-xl sm:border sm:border-[var(--fb-border)] sm:shadow-2xl">
             {/* Clean Top Bar: Back arrow + "Post" title + Close */}
             <div className="flex shrink-0 items-center justify-between border-b border-[var(--fb-border)] px-3 py-2">
               <div className="flex items-center gap-3">
@@ -1306,8 +1342,8 @@ export function PostCard({
               </button>
             </div>
 
-            {/* Unified Scrollable Focal Post + Reactions + Direct Comments Below + Pinned Composer */}
-            <div className="min-h-0 flex-1">
+            {/* Unified Scrollable Focal Post + Sticky Post Dock on Scroll + Comments + Pinned Composer */}
+            <div className="flex min-h-0 flex-1 flex-col">
               <CommentThread
                 comments={commentsList}
                 isLoading={commentsQuery.isLoading}
@@ -1330,9 +1366,12 @@ export function PostCard({
                 inputId={`detail-comment-${post.id}`}
                 separateScroll
                 topSlot={
-                  <article className="bg-[var(--fb-surface)]">
-                    {/* X.com Author Row */}
-                    <div className="flex items-center justify-between gap-2.5 px-4 pt-3.5">
+                  <article className="contents bg-[var(--fb-surface)]">
+                    {/* Author Row sticks smoothly at top=0 as post content scrolls up */}
+                    <div
+                      ref={detailAuthorRef}
+                      className="sticky top-0 z-20 flex items-center justify-between gap-2.5 bg-[var(--fb-surface)]/95 px-4 pb-2 pt-3 backdrop-blur-md"
+                    >
                       <button
                         type="button"
                         onClick={() => {
@@ -1421,29 +1460,30 @@ export function PostCard({
                             />
                           </div>
                         ) : (
-                          <FeedMediaCarousel
-                            media={post.media}
-                            videoStateRef={feedVideoStateRef}
-                            onVideoRealView={recordRealView}
-                            onOpenLightbox={(idx) => setLightboxIndex(idx)}
-                            onOpenVideo={(item) => {
-                              closeDetail();
-                              const isReel = item.caption?.trim().toLowerCase() === 'reel';
-                              navigate(isReel ? 'reels' : 'video', {
-                                watchPostId: post.id,
-                                watchFormat: isReel ? 'reel' : 'video',
-                              });
-                            }}
-                            onDoubleTapHeart={() => {
-                              if (user) {
-                                setLikeBurstKey((k) => k + 1);
-                                if (localReaction !== 'love') {
-                                  if (!requireUser('Sign in to react to posts')) return;
-                                  reactMutation.mutate('love');
+                            <FeedMediaCarousel
+                              media={post.media}
+                              compact
+                              videoStateRef={feedVideoStateRef}
+                              onVideoRealView={recordRealView}
+                              onOpenLightbox={(idx) => setLightboxIndex(idx)}
+                              onOpenVideo={(item) => {
+                                closeDetail();
+                                const isReel = item.caption?.trim().toLowerCase() === 'reel';
+                                navigate(isReel ? 'reels' : 'video', {
+                                  watchPostId: post.id,
+                                  watchFormat: isReel ? 'reel' : 'video',
+                                });
+                              }}
+                              onDoubleTapHeart={() => {
+                                if (user) {
+                                  setLikeBurstKey((k) => k + 1);
+                                  if (localReaction !== 'love') {
+                                    if (!requireUser('Sign in to react to posts')) return;
+                                    reactMutation.mutate('love');
+                                  }
                                 }
-                              }
-                            }}
-                          />
+                              }}
+                            />
                         )}
                       </div>
                     )}
@@ -1524,9 +1564,10 @@ export function PostCard({
                       </div>
                     )}
 
-                    {/* Reactions Action Bar — Comments start directly below with zero wasted space */}
+                    {/* Reactions Action Bar docks right beneath Author Row once post reaches top, so only comments scroll below */}
                     <div
-                      className={`grid grid-cols-4 gap-1 border-y border-[var(--fb-border)] px-2 py-0.5 ${
+                      style={{ top: `${detailAuthorH}px` }}
+                      className={`sticky z-10 grid grid-cols-4 gap-1 border-y border-[var(--fb-border)] bg-[var(--fb-surface)]/95 px-2 py-0.5 backdrop-blur-md ${
                         (post.viewCount ?? 0) > 0 || post.audience !== 'public' ? '' : 'mt-2.5'
                       }`}
                     >

@@ -3140,7 +3140,7 @@ export function ReelsView({ section = 'videos' }: { section?: MediaTab }) {
                 </button>
               </div>
 
-              <div className="min-h-0 flex-1">
+              <div className="flex min-h-0 flex-1 flex-col">
                 <CommentThread
                   comments={drawerCommentsQuery.data?.comments || []}
                   isLoading={drawerCommentsQuery.isLoading}

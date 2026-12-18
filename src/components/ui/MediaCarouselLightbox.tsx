@@ -161,6 +161,7 @@ export function FeedMediaCarousel({
   onDoubleTapHeart,
   onVideoRealView,
   videoStateRef,
+  compact = false,
 }: {
   media: MediaSlideItem[];
   onOpenLightbox: (startIndex: number) => void;
@@ -168,6 +169,7 @@ export function FeedMediaCarousel({
   onDoubleTapHeart: () => void;
   onVideoRealView?: () => void;
   videoStateRef?: React.MutableRefObject<{ currentTime: number; paused: boolean; muted: boolean }>;
+  compact?: boolean;
 }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [singleDimensions, setSingleDimensions] = useState<{ width: number; height: number } | null>(null);
@@ -234,8 +236,14 @@ export function FeedMediaCarousel({
       return (
         <div className="flex w-full justify-center">
           <div
-            style={frameStyle}
-            className="w-full overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 bg-black"
+            style={
+              compact && frameStyle
+                ? { ...frameStyle, maxHeight: '34dvh', width: 'auto', maxWidth: '100%' }
+                : frameStyle
+            }
+            className={`w-full overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 bg-black ${
+              compact && !frameStyle ? 'max-h-[34dvh]' : ''
+            }`}
           >
             <AutoPlayVideo
               src={item.url}
@@ -250,11 +258,19 @@ export function FeedMediaCarousel({
                   prev && Math.abs(prev - ratio) < 0.01 ? prev : ratio
                 );
               }}
-              className={frameStyle ? 'h-full w-full' : 'max-h-[540px] w-full'}
+              className={
+                frameStyle
+                  ? 'h-full w-full'
+                  : compact
+                    ? 'max-h-[34dvh] w-full'
+                    : 'max-h-[540px] w-full'
+              }
               videoClassName={
                 frameStyle
                   ? 'h-full w-full object-cover'
-                  : 'max-h-[540px] w-full object-contain'
+                  : compact
+                    ? 'max-h-[34dvh] w-full object-contain'
+                    : 'max-h-[540px] w-full object-contain'
               }
             />
           </div>
@@ -269,6 +285,45 @@ export function FeedMediaCarousel({
       naturalRatio !== null && Number.isFinite(naturalRatio) && naturalRatio > 0
         ? Math.max(0.8, Math.min(2.4, naturalRatio))
         : null;
+
+    if (compact) {
+      return (
+        <div className="flex w-full justify-center">
+          <div
+            style={
+              clampedPhotoRatio !== null
+                ? {
+                    aspectRatio: String(clampedPhotoRatio),
+                    maxHeight: '34dvh',
+                    width: clampedPhotoRatio < 1.25 ? 'auto' : '100%',
+                    maxWidth: '100%',
+                  }
+                : undefined
+            }
+            className="relative w-full cursor-pointer touch-manipulation overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 select-none"
+            onClick={(e) => handleMediaClick(e, () => onOpenLightbox(0))}
+          >
+            <SmoothImage
+              src={item.url}
+              alt={item.caption || 'Post photo'}
+              onDimensions={handleSingleDimensions}
+              wrapperStyle={
+                clampedPhotoRatio !== null
+                  ? { aspectRatio: String(clampedPhotoRatio), maxHeight: '34dvh' }
+                  : undefined
+              }
+              wrapperClassName="bg-transparent dark:bg-transparent"
+              className={
+                clampedPhotoRatio !== null
+                  ? 'h-full w-full object-cover'
+                  : 'block w-full max-h-[34dvh] object-cover'
+              }
+            />
+            <DoubleTapHeartOverlay bursts={bursts} />
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div
@@ -352,7 +407,9 @@ export function FeedMediaCarousel({
         {media.map((m, idx) => (
           <div
             key={m.id}
-            className="relative aspect-[4/4.3] max-h-[540px] w-full shrink-0 snap-center bg-black"
+            className={`relative aspect-[4/4.3] w-full shrink-0 snap-center bg-black ${
+              compact ? 'max-h-[34dvh]' : 'max-h-[540px]'
+            }`}
           >
             {m.mediaType === 'image' ? (
               <div
@@ -804,7 +861,7 @@ export function MediaLightboxModal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 flex-col">
           <CommentThread
             comments={commentsList}
             isLoading={commentsLoading}

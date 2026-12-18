@@ -85,6 +85,8 @@ export function WatchCommentsSheet({
         role="dialog"
         aria-modal="true"
         aria-label="Comments"
+        data-no-swipe="true"
+        data-no-pull-refresh="true"
         style={{
           transform: dragOffsetY > 0 ? `translateY(${dragOffsetY}px)` : undefined,
           transition: dragStartYRef.current !== null ? 'none' : 'transform 200ms ease-out',
@@ -131,7 +133,7 @@ export function WatchCommentsSheet({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 flex-col">
           <CommentThread
             comments={comments}
             isLoading={isLoading}

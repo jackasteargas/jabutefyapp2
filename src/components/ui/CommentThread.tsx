@@ -923,14 +923,14 @@ export function CommentThread({
 
   if (separateScroll) {
     return (
-      <div className="flex h-full min-h-0 w-full flex-col">
+      <div className="flex min-h-0 w-full flex-1 flex-col">
         <div
-          className={`min-h-0 flex-1 overflow-y-auto no-scrollbar ${
+          className={`min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y no-scrollbar [-webkit-overflow-scrolling:touch] ${
             topSlot ? '' : 'px-3.5 py-1.5 sm:px-4'
           }`}
         >
           {topSlot}
-          <div className={topSlot ? 'px-3.5 sm:px-4' : ''}>{commentsListContent}</div>
+          <div className={topSlot ? 'px-3.5 pb-4 sm:px-4' : 'pb-2'}>{commentsListContent}</div>
         </div>
         {showComposer && (
           <div className="shrink-0 border-t border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 py-2 sm:px-4">
