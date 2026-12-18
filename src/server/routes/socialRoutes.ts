@@ -41,6 +41,22 @@ import {
   evaluateContentFilters,
   recordModerationHits,
 } from '../moderation.ts';
+import {
+  buildCreatorCandidate,
+  loadCreatorContentStats,
+  loadPostPerformanceSignals,
+  loadViewerInterestProfile,
+  rankCreatorSuggestionsWithBreakdown,
+  rankFeedPostsWithBreakdown,
+  rankRecommendedVideosWithBreakdown,
+  rankTrendingPosts,
+} from '../recommendations/index.ts';
+
+function normalizeSessionSeed(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, 64);
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 async function broadcastFollowChange(params: {
   actorId: number;
@@ -72,6 +88,7 @@ export function registerSocialRoutes(app: Express) {
   // ---------------- USERS & PROFILES ----------------
   app.get('/api/users/suggestions', optionalAuth, async (req: AuthRequest, res: Response) => {
     const me = req.currentUser || null;
+    const sessionSeed = normalizeSessionSeed(req.query.seed);
     try {
       const [friendIds, blockedIds, allRelations, candidates, acceptedRows] =
         await Promise.all([
@@ -87,8 +104,8 @@ export function registerSocialRoutes(app: Express) {
             .select()
             .from(users)
             .where(me ? and(eq(users.status, 'active'), ne(users.id, me.id)) : eq(users.status, 'active'))
-            .orderBy(desc(users.createdAt))
-            .limit(40),
+            .orderBy(desc(users.lastSeenAt))
+            .limit(100),
           db
             .select({
               requesterId: friendships.requesterId,
@@ -118,22 +135,65 @@ export function registerSocialRoutes(app: Express) {
       }
 
       const onlineSet = getOnlineUserIds();
-      const filtered = candidates
-        .filter((u) => !relatedIds.has(u.id) && !blockedIds.has(u.id))
-        .slice(0, 12);
+      const eligibleCandidates = candidates.filter(
+        (u) => !relatedIds.has(u.id) && !blockedIds.has(u.id)
+      );
+      const eligibleIds = eligibleCandidates.map((u) => u.id);
+      const nowMs = Date.now();
 
-      const followCountsMap = await getUserFollowCountsMap(filtered.map((u) => u.id));
+      const [followCountsMap, creatorStatsMap] = await Promise.all([
+        getUserFollowCountsMap(eligibleIds),
+        loadCreatorContentStats(eligibleIds, nowMs),
+      ]);
 
-      const mutualIdsToLoad = new Set<number>();
       const mutualIdsByCandidate = new Map<number, number[]>();
       if (me) {
-        for (const u of filtered) {
+        for (const u of eligibleCandidates) {
           const theirFriends = friendsByUser.get(u.id) || new Set<number>();
           const mutualIds: number[] = [];
           for (const fid of theirFriends) {
             if (friendIds.has(fid)) mutualIds.push(fid);
           }
           mutualIdsByCandidate.set(u.id, mutualIds);
+        }
+      }
+
+      const rankedCreatorEntries = rankCreatorSuggestionsWithBreakdown(
+        eligibleCandidates.map((u) =>
+          buildCreatorCandidate(
+            {
+              id: u.id,
+              username: u.username,
+              fullName: `${u.firstName} ${u.lastName}`.trim() || u.username,
+              avatarUrl: u.avatarUrl,
+              bio: u.bio,
+              isVerified: u.isVerified,
+              lastSeenAt: u.lastSeenAt,
+              createdAt: u.createdAt,
+              mutualCount: (mutualIdsByCandidate.get(u.id) || []).length,
+              followerCount: followCountsMap.get(u.id)?.followerCount ?? 0,
+            },
+            creatorStatsMap.get(u.id)
+          )
+        ),
+        { viewerId: me?.id ?? null, nowMs, sessionSeed }
+      ).slice(0, 12);
+
+      const topForShelf = rankedCreatorEntries.slice(0, 3);
+      const shelfScore =
+        topForShelf.length > 0
+          ? Math.round((topForShelf.reduce((acc, e) => acc + e.score, 0) / topForShelf.length) * 100) / 100
+          : 0;
+
+      const candidateById = new Map(eligibleCandidates.map((u) => [u.id, u]));
+      const filtered = rankedCreatorEntries
+        .map((entry) => candidateById.get(entry.item.id))
+        .filter((u): u is (typeof eligibleCandidates)[number] => Boolean(u));
+
+      const mutualIdsToLoad = new Set<number>();
+      if (me) {
+        for (const u of filtered) {
+          const mutualIds = mutualIdsByCandidate.get(u.id) || [];
           for (const mid of mutualIds.slice(0, 2)) {
             mutualIdsToLoad.add(mid);
           }
@@ -169,7 +229,7 @@ export function registerSocialRoutes(app: Express) {
         };
       });
 
-      return res.json({ suggestions: results });
+      return res.json({ suggestions: results, shelfScore });
     } catch (err) {
       console.error('Suggestions query failed:', err);
       return res.status(500).json({ error: 'Failed to load friend suggestions' });
@@ -684,14 +744,26 @@ export function registerSocialRoutes(app: Express) {
     const viewer = req.currentUser || null;
     const filter = String(req.query.filter || 'home');
     const rawTag = String(req.query.tag || '').trim().replace(/^#/, '').toLowerCase();
+    const sessionSeed = normalizeSessionSeed(req.query.seed);
     const limit = Math.min(Math.max(Number(req.query.limit) || 15, 1), 40);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
 
+    const isRankedFilter =
+      filter === 'home' ||
+      filter === 'for_you' ||
+      filter === 'suggested' ||
+      filter === 'trending' ||
+      filter === 'videos';
+
     try {
-      const [friendIds, followingIds, blockedIds, hiddenRows, savedRows] =
+      const [friendIds, followingIds, blockedIds, hiddenRows, savedRows, interestProfile] =
         await Promise.all([
           viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
-          viewer && filter === 'following'
+          viewer &&
+          (filter === 'following' ||
+            filter === 'home' ||
+            filter === 'for_you' ||
+            filter === 'suggested')
             ? getFollowingIds(viewer.id)
             : Promise.resolve(new Set<number>()),
           viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
@@ -701,6 +773,14 @@ export function registerSocialRoutes(app: Express) {
           viewer
             ? db.select().from(savedPosts).where(eq(savedPosts.userId, viewer.id))
             : Promise.resolve([]),
+          viewer && isRankedFilter && filter !== 'trending'
+            ? loadViewerInterestProfile(viewer.id)
+            : Promise.resolve({
+                preferredTags: new Set<string>(),
+                engagedAuthorIds: new Set<number>(),
+                watchedPostIds: new Set<number>(),
+                watchedAuthorIds: new Set<number>(),
+              }),
         ]);
 
       const hiddenSet = new Set(hiddenRows.map((h) => h.postId));
@@ -715,13 +795,39 @@ export function registerSocialRoutes(app: Express) {
         baseConditions.push(eq(posts.postType, 'video'));
       }
 
-      const candidateLimit = filter === 'videos' ? Math.min(Math.max(offset + limit + 16, 40), 120) : 120;
-      const candidatePosts = await db
-        .select()
-        .from(posts)
-        .where(and(...baseConditions))
-        .orderBy(desc(posts.createdAt))
-        .limit(candidateLimit);
+      const candidateLimit =
+        filter === 'videos' ? Math.min(Math.max(offset + limit + 40, 80), 160) : 120;
+      let candidatePosts: Array<typeof posts.$inferSelect>;
+      if (isRankedFilter && filter !== 'trending' && sessionSeed) {
+        const sampleKey = `${viewer?.id ?? 'guest'}:${sessionSeed}`;
+        const [recentRows, sampledOlderRows] = await Promise.all([
+          db
+            .select()
+            .from(posts)
+            .where(and(...baseConditions))
+            .orderBy(desc(posts.createdAt))
+            .limit(80),
+          db
+            .select()
+            .from(posts)
+            .where(and(...baseConditions))
+            .orderBy(sql`md5(${posts.id}::text || ${sampleKey})`)
+            .limit(60),
+        ]);
+        const deduped = new Map<number, typeof posts.$inferSelect>();
+        for (const row of recentRows) deduped.set(row.id, row);
+        for (const row of sampledOlderRows) {
+          if (!deduped.has(row.id)) deduped.set(row.id, row);
+        }
+        candidatePosts = Array.from(deduped.values());
+      } else {
+        candidatePosts = await db
+          .select()
+          .from(posts)
+          .where(and(...baseConditions))
+          .orderBy(desc(posts.createdAt))
+          .limit(candidateLimit);
+      }
 
       const authorIds = Array.from(new Set(candidatePosts.map((p) => p.authorId)));
       const authorRows =
@@ -774,52 +880,75 @@ export function registerSocialRoutes(app: Express) {
 
       let paged;
       let totalCount = visible.length;
-      if (filter === 'home' || filter === 'for_you') {
-        const hydrated = await hydratePosts(visible, viewer?.id ?? null);
-        totalCount = hydrated.length;
-        // Scalable ranking: relationship + recency + engagement
-        const now = Date.now();
-        hydrated.sort((a, b) => {
-          const score = (post: (typeof hydrated)[number]) => {
-            const ageMs = now - new Date(post.createdAt).getTime();
-            const hoursOld = Math.max(0.1, ageMs / 3_600_000);
-            const recencyScore = 48 / (hoursOld + 2);
-            const isFreshSelfPost = Boolean(
-              viewer && post.authorId === viewer.id && ageMs <= 15 * 60_000
-            );
-            const relationScore = isFreshSelfPost
-              ? 10_000
-              : viewer && post.authorId === viewer.id
-                ? 10
-                : friendIds.has(post.authorId)
-                  ? 14
-                  : 2;
-            const engagementScore = post.totalReactions * 1.5 + post.commentCount * 2.5;
-            return relationScore + recencyScore + engagementScore;
-          };
-          return score(b) - score(a);
+      let itemScores: Record<number, number> | undefined;
+      if (filter === 'home' || filter === 'for_you' || filter === 'suggested') {
+        const nowMs = Date.now();
+        const [hydrated, signalsByPostId] = await Promise.all([
+          hydratePosts(visible, viewer?.id ?? null),
+          loadPostPerformanceSignals(
+            visible.map((p) => p.id),
+            nowMs
+          ),
+        ]);
+        const rankedEntries = rankFeedPostsWithBreakdown(hydrated, {
+          viewerId: viewer?.id ?? null,
+          friendIds,
+          followingIds,
+          engagedAuthorIds: interestProfile.engagedAuthorIds,
+          preferredTags: interestProfile.preferredTags,
+          signalsByPostId,
+          nowMs,
+          sessionSeed,
         });
-        paged = hydrated.slice(offset, offset + limit);
+        totalCount = rankedEntries.length;
+        const pageEntries = rankedEntries.slice(offset, offset + limit);
+        paged = pageEntries.map((e) => e.item);
+        itemScores = {};
+        for (const e of pageEntries) {
+          itemScores[e.item.id] = Math.round(e.score * 100) / 100;
+        }
       } else if (filter === 'trending') {
-        const hydrated = await hydratePosts(visible, viewer?.id ?? null);
-        totalCount = hydrated.length;
-        const now = Date.now();
-        hydrated.sort((a, b) => {
-          const velocityScore = (post: (typeof hydrated)[number]) => {
-            const ageMs = Math.max(0, now - new Date(post.createdAt).getTime());
-            const hoursOld = Math.max(0.25, ageMs / 3_600_000);
-            const engagementWeight =
-              post.totalReactions * 2.5 +
-              post.commentCount * 4 +
-              Math.log2(Math.max(1, (post.viewCount ?? 0) + 1)) * 1.5 +
-              1;
-            return engagementWeight / Math.pow(hoursOld + 2, 0.85);
-          };
-          return velocityScore(b) - velocityScore(a);
+        const nowMs = Date.now();
+        const [hydrated, signalsByPostId] = await Promise.all([
+          hydratePosts(visible, viewer?.id ?? null),
+          loadPostPerformanceSignals(
+            visible.map((p) => p.id),
+            nowMs
+          ),
+        ]);
+        const ranked = rankTrendingPosts(hydrated, { signalsByPostId, nowMs });
+        totalCount = ranked.length;
+        paged = ranked.slice(offset, offset + limit);
+      } else if (filter === 'videos') {
+        const nowMs = Date.now();
+        const [hydrated, signalsByPostId] = await Promise.all([
+          hydratePosts(visible, viewer?.id ?? null),
+          loadPostPerformanceSignals(
+            visible.map((p) => p.id),
+            nowMs
+          ),
+        ]);
+        const rankedEntries = rankRecommendedVideosWithBreakdown(hydrated, {
+          viewerId: viewer?.id ?? null,
+          friendIds,
+          watchedPostIds: interestProfile.watchedPostIds,
+          watchedAuthorIds: interestProfile.watchedAuthorIds,
+          preferredTags: interestProfile.preferredTags,
+          seedTags: new Set(),
+          seedAuthorId: null,
+          signalsByPostId,
+          nowMs,
+          sessionSeed,
         });
-        paged = hydrated.slice(offset, offset + limit);
+        totalCount = rankedEntries.length;
+        const pageEntries = rankedEntries.slice(offset, offset + limit);
+        paged = pageEntries.map((e) => e.item);
+        itemScores = {};
+        for (const e of pageEntries) {
+          itemScores[e.item.id] = Math.round(e.score * 100) / 100;
+        }
       } else {
-        // Chronological tabs (including following and videos) slice before hydrating related metadata
+        // Chronological tabs (following, friends, saved, memories) slice before hydrating related metadata
         const pageSlice = visible.slice(offset, offset + limit);
         paged = await hydratePosts(pageSlice, viewer?.id ?? null);
       }
@@ -845,6 +974,7 @@ export function registerSocialRoutes(app: Express) {
         posts: paged,
         hasMore: offset + limit < totalCount,
         nextOffset: offset + paged.length,
+        ...(itemScores ? { itemScores } : {}),
         ...(filter === 'following' ? { followingCreators } : {}),
       });
     } catch (err) {

@@ -41,8 +41,11 @@ const chunkLoaders: Partial<Record<NavSection, () => Promise<unknown>>> = {
 
 export const VIDEOS_FEED_QUERY_KEY = ['feed', 'videos'] as const;
 
-export function fetchVideosFeed<T = unknown>() {
-  return apiFetch<{ posts: T[]; hasMore: boolean }>('/api/posts/feed?filter=videos&limit=30');
+export function fetchVideosFeed<T = unknown>(seed?: string) {
+  const qs = seed ? `&seed=${encodeURIComponent(seed)}` : '';
+  return apiFetch<{ posts: T[]; hasMore: boolean; itemScores?: Record<number, number> }>(
+    `/api/posts/feed?filter=videos&limit=30${qs}`
+  );
 }
 
 interface MediaBearingPost {

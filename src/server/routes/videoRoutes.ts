@@ -15,78 +15,15 @@ import {
 import { optionalAuth, requireAuth, type AuthRequest } from '../auth.ts';
 import { hydratePosts, type HydratedPost } from '../helpers.ts';
 import { canViewPost, getBlockedUserIds, getFriendIds } from '../privacy.ts';
+import {
+  extractHashtags,
+  loadPostPerformanceSignals,
+  rankRecommendedVideos,
+  scoreRecommendedVideo,
+  type RecommendationContext,
+} from '../recommendations/index.ts';
 
-export function extractHashtags(text: string): string[] {
-  const matches = text.match(/#[a-zA-Z0-9_]{2,50}/g) || [];
-  return Array.from(new Set(matches.map((t) => t.toLowerCase())));
-}
-
-export interface RecommendationContext {
-  viewerId: number | null;
-  friendIds: Set<number>;
-  watchedPostIds: Set<number>;
-  watchedAuthorIds: Set<number>;
-  preferredTags: Set<string>;
-  seedTags: Set<string>;
-  seedAuthorId: number | null;
-  nowMs?: number;
-}
-
-/**
- * Pure ranking scorer for recommended videos:
- * combines related categories/tags, followed creators, watch history affinity,
- * trending/popularity (views + loves + comments), and recency.
- */
-export function scoreRecommendedVideo(post: HydratedPost, ctx: RecommendationContext): number {
-  const now = ctx.nowMs ?? Date.now();
-  const hoursOld = Math.max(0.25, (now - new Date(post.createdAt).getTime()) / 3_600_000);
-  const recencyScore = 36 / (hoursOld + 3);
-
-  const postTags = extractHashtags(post.content);
-  let seedTagMatches = 0;
-  let historyTagMatches = 0;
-  for (const tag of postTags) {
-    if (ctx.seedTags.has(tag)) seedTagMatches++;
-    if (ctx.preferredTags.has(tag)) historyTagMatches++;
-  }
-
-  const relatedCategoryScore = seedTagMatches * 18 + historyTagMatches * 9;
-  const sameCreatorScore = ctx.seedAuthorId && post.authorId === ctx.seedAuthorId ? 14 : 0;
-  const followedCreatorScore = ctx.friendIds.has(post.authorId) ? 20 : 0;
-  const historyCreatorScore = ctx.watchedAuthorIds.has(post.authorId) ? 8 : 0;
-  const popularScore =
-    Math.log10(1 + (post.viewCount || 0)) * 8 +
-    (post.totalReactions || 0) * 1.6 +
-    (post.commentCount || 0) * 2.2;
-  const alreadyWatchedPenalty = ctx.watchedPostIds.has(post.id) ? -12 : 0;
-
-  return (
-    recencyScore +
-    relatedCategoryScore +
-    sameCreatorScore +
-    followedCreatorScore +
-    historyCreatorScore +
-    popularScore +
-    alreadyWatchedPenalty
-  );
-}
-
-export function rankRecommendedVideos(
-  candidates: HydratedPost[],
-  ctx: RecommendationContext,
-  excludePostId?: number | null
-): HydratedPost[] {
-  const filtered = candidates.filter((p) => {
-    if (excludePostId && p.id === excludePostId) return false;
-    const hasVideo = p.media.some((m) => m.mediaType === 'video' && Boolean(m.url));
-    return hasVideo;
-  });
-
-  return filtered
-    .map((post) => ({ post, score: scoreRecommendedVideo(post, ctx) }))
-    .sort((a, b) => b.score - a.score)
-    .map((entry) => entry.post);
-}
+export { extractHashtags, rankRecommendedVideos, scoreRecommendedVideo, type RecommendationContext };
 
 async function verifyVideoAccess(postId: number, viewerId: number | null) {
   const postRows = await db
@@ -145,6 +82,8 @@ export function registerVideoRoutes(app: Express) {
   // ---------------- RECOMMENDED VIDEOS ----------------
   app.get('/api/videos/recommendations', optionalAuth, async (req: AuthRequest, res: Response) => {
     const viewer = req.currentUser || null;
+    const rawSeed = typeof req.query.seed === 'string' ? req.query.seed.trim().slice(0, 64) : '';
+    const sessionSeed = rawSeed.length > 0 ? rawSeed : null;
     const excludePostIdRaw = req.query.excludePostId ? Number(req.query.excludePostId) : null;
     const excludePostId =
       excludePostIdRaw && Number.isInteger(excludePostIdRaw) && excludePostIdRaw > 0
@@ -226,7 +165,14 @@ export function registerVideoRoutes(app: Express) {
         });
       });
 
-      const hydrated = await hydratePosts(visible, viewer?.id ?? null);
+      const nowMs = Date.now();
+      const [hydrated, signalsByPostId] = await Promise.all([
+        hydratePosts(visible, viewer?.id ?? null),
+        loadPostPerformanceSignals(
+          visible.map((p) => p.id),
+          nowMs
+        ),
+      ]);
 
       const watchedPostIds = new Set<number>();
       const watchedAuthorIds = new Set<number>();
@@ -252,6 +198,9 @@ export function registerVideoRoutes(app: Express) {
           preferredTags,
           seedTags,
           seedAuthorId: seedPost?.authorId ?? null,
+          signalsByPostId,
+          nowMs,
+          sessionSeed,
         },
         excludePostId
       );

@@ -35,6 +35,10 @@ function MobileBand() {
   return <div className="h-[2px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />;
 }
 
+function createRefreshSeed(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
 export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'video' }) {
   const user = useAppStore((s) => s.user);
   const navigate = useAppStore((s) => s.navigate);
@@ -51,6 +55,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   const [selectedTag, setSelectedTag] = useState<string>('');
   const [selectedCreatorId, setSelectedCreatorId] = useState<number | null>(null);
   const [limit, setLimit] = useState(15);
+  const [refreshSeed, setRefreshSeed] = useState<string>(() => createRefreshSeed());
   const [homeRefreshing, setHomeRefreshing] = useState(false);
   const [feedBarFaded, setFeedBarFaded] = useState(false);
   const [hiddenShelves, setHiddenShelves] = useState<Set<string>>(() => new Set());
@@ -80,12 +85,17 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
           ? 'videos'
           : filter;
 
+  const isRankedFeed = effectiveFilter === 'for_you' || effectiveFilter === 'videos';
+
   const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
-    queryKey: ['feed', effectiveFilter, selectedTag, limit],
+    queryKey: isRankedFeed
+      ? ['feed', effectiveFilter, selectedTag, limit, refreshSeed]
+      : ['feed', effectiveFilter, selectedTag, limit],
     queryFn: () =>
       apiFetch<{
         posts: PostItem[];
         hasMore: boolean;
+        itemScores?: Record<number, number>;
         followingCreators?: Array<{
           id: number;
           username: string;
@@ -96,14 +106,14 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       }>(
         `/api/posts/feed?filter=${encodeURIComponent(effectiveFilter)}&limit=${limit}${
           selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : ''
-        }`
+        }${isRankedFeed ? `&seed=${encodeURIComponent(refreshSeed)}` : ''}`
       ),
     placeholderData: keepPreviousData,
   });
 
   const shelfMediaQuery = useQuery({
-    queryKey: VIDEOS_FEED_QUERY_KEY,
-    queryFn: () => fetchVideosFeed<PostItem>(),
+    queryKey: [...VIDEOS_FEED_QUERY_KEY, refreshSeed],
+    queryFn: () => fetchVideosFeed<PostItem>(refreshSeed),
     enabled: showInlineMediaShelves,
     placeholderData: keepPreviousData,
     retry: 1,
@@ -111,8 +121,11 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   });
 
   const creatorSuggestionsQuery = useQuery({
-    queryKey: ['creator-suggestions', user?.id ?? 'guest'],
-    queryFn: () => apiFetch<{ suggestions: SuggestedCreator[] }>('/api/users/suggestions'),
+    queryKey: ['creator-suggestions', user?.id ?? 'guest', refreshSeed],
+    queryFn: () =>
+      apiFetch<{ suggestions: SuggestedCreator[]; shelfScore?: number }>(
+        `/api/users/suggestions?seed=${encodeURIComponent(refreshSeed)}`
+      ),
     enabled: showInlineMediaShelves,
     placeholderData: keepPreviousData,
   });
@@ -253,6 +266,8 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
 
   const handleRefresh = useCallback(async () => {
     const refreshLimit = 15;
+    const nextSeed = createRefreshSeed();
+    setRefreshSeed(nextSeed);
     if (mode === 'home') {
       setHiddenShelves(new Set());
       setDismissedShelfBanners(new Set());
@@ -263,11 +278,6 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       setLimit(refreshLimit);
     }
 
-    // Fire secondary shelf/stories/hashtags refreshes non-blocking so feed refresh settles immediately
-    if (showInlineMediaShelves) {
-      void shelfMediaQuery.refetch({ cancelRefetch: true });
-      void creatorSuggestionsQuery.refetch({ cancelRefetch: true });
-    }
     if (mode === 'home') {
       void queryClient.invalidateQueries({ queryKey: ['stories'] });
       void trendingTagsQuery.refetch({ cancelRefetch: true });
@@ -275,12 +285,21 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
 
     await queryClient.cancelQueries({ queryKey: ['feed', effectiveFilter, selectedTag] });
     try {
-      const fresh = await apiFetch<{ posts: PostItem[]; hasMore: boolean }>(
+      const fresh = await apiFetch<{
+        posts: PostItem[];
+        hasMore: boolean;
+        itemScores?: Record<number, number>;
+      }>(
         `/api/posts/feed?filter=${encodeURIComponent(effectiveFilter)}&limit=${refreshLimit}${
           selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : ''
-        }`
+        }${isRankedFeed ? `&seed=${encodeURIComponent(nextSeed)}` : ''}`
       );
-      queryClient.setQueryData(['feed', effectiveFilter, selectedTag, refreshLimit], fresh);
+      queryClient.setQueryData(
+        isRankedFeed
+          ? ['feed', effectiveFilter, selectedTag, refreshLimit, nextSeed]
+          : ['feed', effectiveFilter, selectedTag, refreshLimit],
+        fresh
+      );
     } catch {
       await refetch({ cancelRefetch: true });
     }
@@ -289,9 +308,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     limit,
     effectiveFilter,
     selectedTag,
-    showInlineMediaShelves,
-    shelfMediaQuery,
-    creatorSuggestionsQuery,
+    isRankedFeed,
     queryClient,
     trendingTagsQuery,
     refetch,
@@ -428,38 +445,26 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       }
     }
 
-    const baseTimeline = buildHomeFeedTimeline({
-      regularPosts,
-      reelPosts: Array.from(reelMap.values()),
-      videoPosts: Array.from(videoMap.values()),
-      hiddenShelves,
-      dismissedShelfBanners,
-    });
-
     const creatorsHidden = hiddenShelves.has('creators');
     const creatorsBannerDismissed = dismissedShelfBanners.has('creators');
     const shouldShowCreators =
       (!creatorsHidden && visibleCreators.length > 0) ||
       (creatorsHidden && !creatorsBannerDismissed);
 
-    if (!shouldShowCreators) {
-      return baseTimeline;
-    }
-
-    const creatorsEntry = {
-      type: 'creators' as const,
-      key: 'shelf-creators',
-      isHidden: creatorsHidden,
-    };
-    const firstPostIdx = baseTimeline.findIndex((item) => item.type === 'post');
-    if (firstPostIdx === -1) {
-      return [...baseTimeline, creatorsEntry];
-    }
-    return [
-      ...baseTimeline.slice(0, firstPostIdx + 1),
-      creatorsEntry,
-      ...baseTimeline.slice(firstPostIdx + 1),
-    ];
+    return buildHomeFeedTimeline({
+      regularPosts,
+      reelPosts: Array.from(reelMap.values()),
+      videoPosts: Array.from(videoMap.values()),
+      creatorsShelf: shouldShowCreators
+        ? { isHidden: creatorsHidden, score: creatorSuggestionsQuery.data?.shelfScore }
+        : null,
+      itemScores: data?.itemScores,
+      mediaScores: shelfMediaQuery.data?.itemScores,
+      hiddenShelves,
+      dismissedShelfBanners,
+      refreshSeed,
+      viewerId: user?.id ?? null,
+    });
   }, [
     showInlineMediaShelves,
     mode,
@@ -471,6 +476,11 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     hiddenShelves,
     dismissedShelfBanners,
     visibleCreators.length,
+    creatorSuggestionsQuery.data?.shelfScore,
+    data?.itemScores,
+    shelfMediaQuery.data?.itemScores,
+    refreshSeed,
+    user?.id,
   ]);
 
   useEffect(() => {

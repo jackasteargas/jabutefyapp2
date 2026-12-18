@@ -17,9 +17,22 @@ export type HomeMediaKind = 'reel' | 'video';
 
 export type HomeTimelineEntry =
   | { type: 'post'; key: string; post: PostItem }
-  | { type: 'shelf'; key: string; id: string; kind: HomeMediaKind; items: PostItem[]; isHidden: boolean };
+  | { type: 'shelf'; key: string; id: string; kind: HomeMediaKind; items: PostItem[]; isHidden: boolean }
+  | { type: 'creators'; key: string; isHidden: boolean };
 
-const MAX_CARDS_PER_SHELF = 8;
+function seededUnitFloat(seed: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return Math.min(1 - 1e-7, Math.max(1e-7, (h >>> 0) / 4294967296));
+}
 
 export function getPrimaryVideoMedia(post: PostItem) {
   return post.media.find((m) => m.mediaType === 'video' && Boolean(m.url)) || null;
@@ -49,74 +62,155 @@ function formatDurationClock(sec: number): string {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
-function chunkItems<T>(items: T[], size: number): T[][] {
+function chunkItemsLiquid<T>(items: T[], seedPrefix: string): T[][] {
   const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    out.push(items.slice(i, i + size));
+  let cursor = 0;
+  let idx = 0;
+  while (cursor < items.length) {
+    // Liquid shelf size between 4 and 8 cards driven by refresh seed (never a fixed constant)
+    const size = 4 + Math.floor(seededUnitFloat(`${seedPrefix}:size:${idx}`) * 5);
+    out.push(items.slice(cursor, cursor + size));
+    cursor += size;
+    idx += 1;
   }
   return out;
 }
 
-function shelfInsertAfterCount(shelfOrderIdx: number): number {
-  if (shelfOrderIdx === 0) return 2;
-  if (shelfOrderIdx === 1) return 4;
-  return 4 + (shelfOrderIdx - 1) * 3;
+function averageTopScore(items: PostItem[], scoreMap?: Record<number, number>, fallback = 50): number {
+  if (!scoreMap || items.length === 0) return fallback;
+  const top = items
+    .slice(0, 3)
+    .map((p) => scoreMap[p.id])
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  if (top.length === 0) return fallback;
+  return top.reduce((sum, v) => sum + v, 0) / top.length;
 }
 
+/**
+ * Fully liquid, recommendation-driven homepage timeline builder.
+ * No fixed positions (no hardcoded "after 2 posts, then 4, then creators after 1"):
+ * reel shelves, video shelves, and creator suggestions compete with posts based on
+ * recommendation score + per-viewer/per-refresh seed.
+ */
 export function buildHomeFeedTimeline({
   regularPosts,
   reelPosts,
   videoPosts,
+  creatorsShelf,
+  itemScores,
+  mediaScores,
   hiddenShelves,
   dismissedShelfBanners,
+  refreshSeed = 'default',
+  viewerId = null,
 }: {
   regularPosts: PostItem[];
   reelPosts: PostItem[];
   videoPosts: PostItem[];
+  creatorsShelf?: { isHidden: boolean; score?: number } | null;
+  itemScores?: Record<number, number>;
+  mediaScores?: Record<number, number>;
   hiddenShelves: Set<string>;
   dismissedShelfBanners: Set<string>;
+  refreshSeed?: string;
+  viewerId?: number | null;
 }): HomeTimelineEntry[] {
-  const reelChunks = chunkItems(reelPosts, MAX_CARDS_PER_SHELF);
-  const videoChunks = chunkItems(videoPosts, MAX_CARDS_PER_SHELF);
-  const maxPairs = Math.max(reelChunks.length, videoChunks.length);
+  const seedBase = `${viewerId ?? 'guest'}:${refreshSeed}`;
 
-  const shelves: Array<{ id: string; kind: HomeMediaKind; items: PostItem[]; isHidden: boolean }> = [];
-  for (let i = 0; i < maxPairs; i++) {
-    const reels = reelChunks[i];
-    if (reels && reels.length > 0) {
-      const id = `reels-${i}`;
-      const isHidden = hiddenShelves.has(id);
-      if (!isHidden || !dismissedShelfBanners.has(id)) {
-        shelves.push({ id, kind: 'reel', items: reels, isHidden });
-      }
-    }
-    const videos = videoChunks[i];
-    if (videos && videos.length > 0) {
-      const id = `videos-${i}`;
-      const isHidden = hiddenShelves.has(id);
-      if (!isHidden || !dismissedShelfBanners.has(id)) {
-        shelves.push({ id, kind: 'video', items: videos, isHidden });
-      }
-    }
-  }
+  const reelChunks = chunkItemsLiquid(reelPosts, `${seedBase}:reels`);
+  const videoChunks = chunkItemsLiquid(videoPosts, `${seedBase}:videos`);
 
-  const timeline: HomeTimelineEntry[] = [];
-  let nextShelfIdx = 0;
+  type ShelfCandidate = {
+    entry: HomeTimelineEntry;
+    id: string;
+    score: number;
+  };
 
-  regularPosts.forEach((post, idx) => {
-    timeline.push({ type: 'post', key: `post-${post.id}`, post });
-    const emittedPosts = idx + 1;
-    while (nextShelfIdx < shelves.length && emittedPosts >= shelfInsertAfterCount(nextShelfIdx)) {
-      const shelf = shelves[nextShelfIdx];
-      timeline.push({ type: 'shelf', key: `shelf-${shelf.id}`, ...shelf });
-      nextShelfIdx += 1;
-    }
+  const shelfCandidates: ShelfCandidate[] = [];
+
+  reelChunks.forEach((reels, i) => {
+    if (reels.length === 0) return;
+    const id = `reels-${i}`;
+    const isHidden = hiddenShelves.has(id);
+    if (isHidden && dismissedShelfBanners.has(id)) return;
+    shelfCandidates.push({
+      id,
+      score: averageTopScore(reels, mediaScores ?? itemScores, 48),
+      entry: { type: 'shelf', key: `shelf-${id}`, id, kind: 'reel', items: reels, isHidden },
+    });
   });
 
-  while (nextShelfIdx < shelves.length) {
-    const shelf = shelves[nextShelfIdx];
-    timeline.push({ type: 'shelf', key: `shelf-${shelf.id}`, ...shelf });
-    nextShelfIdx += 1;
+  videoChunks.forEach((videos, i) => {
+    if (videos.length === 0) return;
+    const id = `videos-${i}`;
+    const isHidden = hiddenShelves.has(id);
+    if (isHidden && dismissedShelfBanners.has(id)) return;
+    shelfCandidates.push({
+      id,
+      score: averageTopScore(videos, mediaScores ?? itemScores, 46),
+      entry: { type: 'shelf', key: `shelf-${id}`, id, kind: 'video', items: videos, isHidden },
+    });
+  });
+
+  if (creatorsShelf) {
+    shelfCandidates.push({
+      id: 'creators',
+      score: typeof creatorsShelf.score === 'number' && Number.isFinite(creatorsShelf.score)
+        ? creatorsShelf.score
+        : 44,
+      entry: { type: 'creators', key: 'shelf-creators', isHidden: creatorsShelf.isHidden },
+    });
+  }
+
+  // Weighted random ordering of shelves by recommendation strength + refresh seed
+  const maxShelfScore = shelfCandidates.reduce((m, s) => Math.max(m, s.score), 0);
+  const orderedShelves = shelfCandidates
+    .map((cand) => {
+      const shifted = Math.max(-4, Math.min(0, (cand.score - maxShelfScore) / 35));
+      const weight = Math.max(0.05, Math.exp(shifted));
+      const u = seededUnitFloat(`${seedBase}:shelf-order:${cand.id}`);
+      const priority = Math.log(u) / weight;
+      return { cand, priority };
+    })
+    .sort((a, b) => b.priority - a.priority || a.cand.id.localeCompare(b.cand.id))
+    .map((x) => x.cand);
+
+  // Average post score to calibrate liquid gaps between shelves (stronger shelf pulls closer)
+  const avgPostScore = averageTopScore(regularPosts.slice(0, 8), itemScores, 45);
+
+  const timeline: HomeTimelineEntry[] = [];
+  let postCursor = 0;
+  let shelfCursor = 0;
+
+  while (postCursor < regularPosts.length && shelfCursor < orderedShelves.length) {
+    const nextShelf = orderedShelves[shelfCursor];
+    const remainingPosts = regularPosts.length - postCursor;
+    const scoreBias = Math.max(-1.5, Math.min(1.5, (avgPostScore - nextShelf.score) / 25));
+    const draw = seededUnitFloat(`${seedBase}:gap:${shelfCursor}:${nextShelf.id}`);
+    // Liquid post run length between shelves: naturally 1 to 6 posts (e.g., 5 posts -> reel -> 2 posts -> video)
+    const rawGap = Math.round(1 + draw * 4 + scoreBias);
+    const gap = Math.max(1, Math.min(6, rawGap));
+    const emitCount = Math.min(gap, remainingPosts);
+
+    for (let k = 0; k < emitCount; k++) {
+      const post = regularPosts[postCursor];
+      timeline.push({ type: 'post', key: `post-${post.id}`, post });
+      postCursor += 1;
+    }
+
+    timeline.push(nextShelf.entry);
+    shelfCursor += 1;
+  }
+
+  while (postCursor < regularPosts.length) {
+    const post = regularPosts[postCursor];
+    timeline.push({ type: 'post', key: `post-${post.id}`, post });
+    postCursor += 1;
+  }
+
+  while (shelfCursor < orderedShelves.length) {
+    timeline.push(orderedShelves[shelfCursor].entry);
+    shelfCursor += 1;
   }
 
   return timeline;
