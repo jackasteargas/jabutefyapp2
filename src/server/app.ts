@@ -8,12 +8,14 @@ import { registerSocialRoutes } from './routes/socialRoutes.ts';
 import { registerVideoRoutes } from './routes/videoRoutes.ts';
 import { registerCommunityRoutes } from './routes/communityRoutes.ts';
 import { registerAdminRoutes } from './routes/adminRoutes.ts';
+import { primeSmartStudioCache, registerSmartStudioRoutes } from './smart-studio/index.ts';
 import { openApiSpec } from './openapi.ts';
 import { isDatabaseConfigured } from '../db/index.ts';
 import { isR2Configured } from './storage.ts';
 
 export async function createExpressApp(): Promise<Express> {
   await ensureAdminSchema();
+  await primeSmartStudioCache().catch(() => {});
 
   const app = express();
   app.set('trust proxy', true);
@@ -41,6 +43,48 @@ export async function createExpressApp(): Promise<Express> {
     });
   });
 
+  app.get('/robots.txt', (req, res) => {
+    const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    const rawProto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+    const proto = rawProto === 'http' ? 'http' : 'https';
+    const host = (req.get('x-forwarded-host') || req.get('host') || '')
+      .split(',')[0]
+      .trim()
+      .replace(/[^a-zA-Z0-9.:-]/g, '');
+    const origin = envUrl || (host ? `${proto}://${host}` : '');
+    const lines = [
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /api/',
+      ...(origin ? [`Sitemap: ${origin}/sitemap.xml`] : []),
+    ];
+    res.type('text/plain').send(`${lines.join('\n')}\n`);
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    const rawProto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+    const proto = rawProto === 'http' ? 'http' : 'https';
+    const host = (req.get('x-forwarded-host') || req.get('host') || '')
+      .split(',')[0]
+      .trim()
+      .replace(/[^a-zA-Z0-9.:-]/g, '');
+    const origin = envUrl || (host ? `${proto}://${host}` : 'https://jabutefy.com');
+    const lastmod = new Date().toISOString().split('T')[0];
+    const xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      '  <url>',
+      `    <loc>${origin}/</loc>`,
+      `    <lastmod>${lastmod}</lastmod>`,
+      '    <changefreq>daily</changefreq>',
+      '    <priority>1.0</priority>',
+      '  </url>',
+      '</urlset>',
+    ].join('\n');
+    res.type('application/xml').send(`${xml}\n`);
+  });
+
   app.get('/api/docs', (_req, res) => {
     res.json(openApiSpec);
   });
@@ -64,6 +108,7 @@ export async function createExpressApp(): Promise<Express> {
   registerVideoRoutes(app);
   registerCommunityRoutes(app);
   registerAdminRoutes(app);
+  registerSmartStudioRoutes(app);
 
   return app;
 }

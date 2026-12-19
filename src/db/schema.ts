@@ -163,6 +163,10 @@ export const posts = pgTable(
     viewCount: integer('view_count').notNull().default(0),
     moderationStatus: text('moderation_status').notNull().default('approved'), // approved | flagged | hidden | removed
     moderationReason: text('moderation_reason').notNull().default(''),
+    aiTopicsJson: text('ai_topics_json').notNull().default('[]'),
+    aiQualityScore: integer('ai_quality_score'),
+    aiModerationJson: text('ai_moderation_json').notNull().default('{}'),
+    aiScannedAt: timestamp('ai_scanned_at'),
     isDeleted: boolean('is_deleted').notNull().default(false),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),

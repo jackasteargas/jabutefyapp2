@@ -7,13 +7,135 @@
     <meta name="theme-color" content="#080C16" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>jabutefy</title>
-    <meta name="description" content="Connect with friends, watch videos and reels, and discover events on jabutefy." />
-    <meta property="og:title" content="jabutefy" />
-    <meta property="og:description" content="Connect with friends, watch videos and reels, and discover events on jabutefy." />
+    <title>jabutefy – Connect, Share Videos, Reels &amp; Events</title>
+    <meta
+      name="description"
+      content="Connect with friends, watch videos and reels, message in real time, and join local events on jabutefy. Founded by Jackson Nyaga (Jack Pottato)."
+    />
+    <meta name="author" content="Jackson Nyaga (Jack Pottato)" />
+    <meta name="creator" content="Jackson Nyaga" />
+    <meta name="robots" content="index, follow" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="jabutefy" />
+    <meta property="og:title" content="jabutefy – Connect, Share Videos, Reels &amp; Events" />
+    <meta
+      property="og:description"
+      content="Connect with friends, watch videos and reels, message in real time, and join local events on jabutefy. Founded by Jackson Nyaga (Jack Pottato)."
+    />
+    <meta property="og:url" content="" />
+    <meta property="og:image" content="/src/assets/images/jabutefy_share_banner_1797712450113.jpg" />
+    <meta property="og:image:alt" content="jabutefy social platform banner" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="jabutefy – Connect, Share Videos, Reels &amp; Events" />
+    <meta
+      name="twitter:description"
+      content="Connect with friends, watch videos and reels, message in real time, and join local events on jabutefy. Founded by Jackson Nyaga (Jack Pottato)."
+    />
+    <meta name="twitter:image" content="/src/assets/images/jabutefy_share_banner_1797712450113.jpg" />
+    <meta name="twitter:image:alt" content="jabutefy social platform banner" />
+    <script id="jabutefy-structured-data" type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "#organization",
+            "name": "jabutefy",
+            "alternateName": "Jabutefy",
+            "logo": "/src/assets/images/jabutefy_share_banner_1797712450113.jpg",
+            "founder": {
+              "@type": "Person",
+              "name": "Jackson Nyaga",
+              "alternateName": "Jack Pottato"
+            },
+            "contactPoint": [
+              {
+                "@type": "ContactPoint",
+                "contactType": "customer support",
+                "email": "support@jabutefy.com"
+              },
+              {
+                "@type": "ContactPoint",
+                "contactType": "privacy",
+                "email": "privacy@jabutefy.com"
+              }
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "#website",
+            "name": "jabutefy",
+            "publisher": {
+              "@id": "#organization"
+            }
+          },
+          {
+            "@type": "WebApplication",
+            "name": "jabutefy",
+            "applicationCategory": "SocialNetworkingApplication",
+            "operatingSystem": "All",
+            "description": "Connect with friends, watch videos and reels, message in real time, and join local events on jabutefy.",
+            "image": "/src/assets/images/jabutefy_share_banner_1797712450113.jpg",
+            "founder": {
+              "@type": "Person",
+              "name": "Jackson Nyaga",
+              "alternateName": "Jack Pottato"
+            },
+            "creator": {
+              "@type": "Person",
+              "name": "Jackson Nyaga",
+              "alternateName": "Jack Pottato"
+            },
+            "publisher": {
+              "@id": "#organization"
+            },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
+      }
+    </script>
     <script>
+      (function () {
+        try {
+          var origin = window.location.origin;
+          var currentUrl = origin + window.location.pathname;
+          var bannerUrl = origin + '/src/assets/images/jabutefy_share_banner_1797712450113.jpg';
+          var canonical = document.querySelector('link[rel="canonical"]');
+          if (!canonical) {
+            canonical = document.createElement('link');
+            canonical.setAttribute('rel', 'canonical');
+            document.head.appendChild(canonical);
+          }
+          canonical.setAttribute('href', currentUrl);
+          var ogUrl = document.querySelector('meta[property="og:url"]');
+          if (ogUrl) ogUrl.setAttribute('content', currentUrl);
+          var ogImg = document.querySelector('meta[property="og:image"]');
+          if (ogImg) ogImg.setAttribute('content', bannerUrl);
+          var twImg = document.querySelector('meta[name="twitter:image"]');
+          if (twImg) twImg.setAttribute('content', bannerUrl);
+          var ldEl = document.getElementById('jabutefy-structured-data');
+          if (ldEl && ldEl.textContent) {
+            var data = JSON.parse(ldEl.textContent);
+            if (Array.isArray(data['@graph'])) {
+              data['@graph'].forEach(function (entry) {
+                if (!entry || typeof entry !== 'object') return;
+                if (entry['@type'] === 'Organization') {
+                  entry.url = origin;
+                  entry.logo = bannerUrl;
+                } else if (entry['@type'] === 'WebSite' || entry['@type'] === 'WebApplication') {
+                  entry.url = origin;
+                  if (entry.image) entry.image = bannerUrl;
+                }
+              });
+              ldEl.textContent = JSON.stringify(data);
+            }
+          }
+        } catch (e) {}
+      })();
       (function () {
         try {
           var saved = localStorage.getItem('jabutefy_theme');

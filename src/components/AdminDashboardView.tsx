@@ -20,6 +20,7 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  Sliders,
   Sun,
   Trash2,
   Users,
@@ -32,6 +33,7 @@ import { VerifiedBadge, formatCompactCount, formatRelativeTime } from './ui/Prim
 import { AdminDataTable, type TableColumn } from './admin/AdminDataTable';
 import { AdminTeamManager } from './admin/AdminTeamManager';
 import { AdminAutoFilterPanel } from './admin/AdminAutoFilterPanel';
+import { SmartStudioWorkspace } from './admin/smart-studio';
 
 type AdminSection =
   | 'overview'
@@ -39,6 +41,7 @@ type AdminSection =
   | 'comments'
   | 'media'
   | 'filters'
+  | 'studio'
   | 'users'
   | 'reports'
   | 'team'
@@ -151,6 +154,12 @@ export function AdminDashboardView() {
           label: 'Auto-Filter & Queue',
           icon: Bot,
           perm: hasPerm('filters.manage') ? 'filters.manage' : 'moderation.manage',
+        },
+        {
+          id: 'studio' as const,
+          label: 'Safety & Ranking Studio',
+          icon: Sliders,
+          perm: hasPerm('filters.manage') ? 'filters.manage' : 'settings.manage',
         },
         { id: 'users' as const, label: 'Users', icon: Users, perm: 'users.view' },
         { id: 'reports' as const, label: 'Reports', icon: Flag, perm: 'reports.manage' },
@@ -1292,6 +1301,10 @@ export function AdminDashboardView() {
               canManageFilters={hasPerm('filters.manage')}
               canManageQueue={hasPerm('moderation.manage')}
             />
+          )}
+
+          {section === 'studio' && (
+            <SmartStudioWorkspace onJumpToRules={() => setSection('filters')} />
           )}
 
           {section === 'users' && (

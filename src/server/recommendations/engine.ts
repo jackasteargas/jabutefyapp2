@@ -1,5 +1,9 @@
 import { RECOMMENDATION_CONFIG } from './config.ts';
 import {
+  getCachedRuntimeStudioState,
+  mergeRecommendationConfig,
+} from '../smart-studio/index.ts';
+import {
   applyAuthorDiversity,
   applyWeightedSessionRotation,
   computeColdStartBoost,
@@ -21,6 +25,44 @@ import {
   type RecommendationContext,
   type ScoreBreakdown,
 } from './types.ts';
+
+type ActiveRecConfig = ReturnType<typeof mergeRecommendationConfig>;
+
+function resolveRuntimeRecConfig(configOverride?: ActiveRecConfig): {
+  config: ActiveRecConfig;
+  enrichmentActive: boolean;
+  semanticActive: boolean;
+  hasCustomWeights: boolean;
+} {
+  const runtime = getCachedRuntimeStudioState();
+  const enrichmentActive = Boolean(
+    runtime.settings.masterEnabled && runtime.settings.rankingEnrichmentEnabled
+  );
+  const semanticActive = Boolean(
+    runtime.settings.masterEnabled && runtime.settings.vectorSearchEnabled
+  );
+  const hasCustomWeights = Boolean(runtime.weights);
+  if (configOverride) {
+    return {
+      config: configOverride,
+      enrichmentActive: true,
+      semanticActive: true,
+      hasCustomWeights: true,
+    };
+  }
+  return {
+    config: mergeRecommendationConfig(runtime.weights),
+    enrichmentActive,
+    semanticActive,
+    hasCustomWeights,
+  };
+}
+
+function collectCombinedTags(content: string, aiTopics?: string[]): string[] {
+  const base = extractHashtags(content);
+  if (!aiTopics || aiTopics.length === 0) return base;
+  return Array.from(new Set([...base, ...aiTopics.map((t) => t.toLowerCase())]));
+}
 
 function getSignalsForPost(
   postId: number,
@@ -75,9 +117,13 @@ function sortDeterministic<T extends { id: number; createdAt: string | Date }>(
  */
 export function scoreFeedPostWithBreakdown(
   post: RankablePost,
-  ctx: FeedRecommendationContext
+  ctx: FeedRecommendationContext,
+  configOverride?: ActiveRecConfig
 ): ScoreBreakdown {
-  const cfg = RECOMMENDATION_CONFIG.feed;
+  const { config, enrichmentActive, semanticActive, hasCustomWeights } =
+    resolveRuntimeRecConfig(configOverride);
+  const cfg = config.feed;
+  const sigCfg = config.signals;
   const nowMs = ctx.nowMs ?? Date.now();
   const ageMs = Math.max(0, nowMs - (new Date(post.createdAt).getTime() || nowMs));
   const hoursOld = Math.max(0.1, ageMs / 3_600_000);
@@ -102,13 +148,25 @@ export function scoreFeedPostWithBreakdown(
 
   let topicAffinity = 0;
   if (ctx.preferredTags && ctx.preferredTags.size > 0) {
-    const tags = extractHashtags(post.content);
+    const tags = collectCombinedTags(post.content, signals.aiTopics);
     let matches = 0;
     for (const tag of tags) {
       if (ctx.preferredTags.has(tag)) matches++;
     }
     topicAffinity = Math.min(cfg.preferredTagBoostCap, matches * cfg.preferredTagBoostPerMatch);
   }
+  const semanticWeight = configOverride
+    ? cfg.semanticMatchWeight
+    : semanticActive
+      ? hasCustomWeights
+        ? cfg.semanticMatchWeight
+        : 18
+      : 0;
+  const semanticBoost =
+    semanticWeight > 0 && typeof signals.similarityScore === 'number' && signals.similarityScore > 0
+      ? signals.similarityScore * semanticWeight
+      : 0;
+  topicAffinity += semanticBoost;
 
   const views = Math.max(0, post.viewCount || 0);
   const weightedReactions = computeWeightedReactions(post.totalReactions || 0, post.reactionCounts);
@@ -148,6 +206,24 @@ export function scoreFeedPostWithBreakdown(
   const coldStart = isFreshSelfPost
     ? 0
     : computeColdStartBoost(hoursOld, views, cfg.coldStartMaxBoost);
+
+  const qualityMax = configOverride
+    ? cfg.aiQualityMaxBoost
+    : cfg.aiQualityMaxBoost > 0
+      ? cfg.aiQualityMaxBoost
+      : enrichmentActive
+        ? 8
+        : 0;
+  const newCreatorQuality =
+    !isFreshSelfPost &&
+    qualityMax > 0 &&
+    typeof signals.aiQualityScore === 'number' &&
+    signals.aiQualityScore >= 60 &&
+    views < sigCfg.coldStartViewThreshold * 3 &&
+    hoursOld < sigCfg.coldStartWindowHours * 3
+      ? ((signals.aiQualityScore - 50) / 50) * qualityMax
+      : 0;
+
   const negativeQuality = computeNegativeQualityPenalty(signals);
 
   return finalizeBreakdown(
@@ -159,24 +235,30 @@ export function scoreFeedPostWithBreakdown(
       engagementRate,
       velocity,
       videoRetention,
-      coldStart,
+      coldStart: coldStart + newCreatorQuality,
       negativeQuality,
     },
     { isPinned: isFreshSelfPost }
   );
 }
 
-export function scoreFeedPost(post: RankablePost, ctx: FeedRecommendationContext): number {
-  return scoreFeedPostWithBreakdown(post, ctx).total;
+export function scoreFeedPost(
+  post: RankablePost,
+  ctx: FeedRecommendationContext,
+  configOverride?: ActiveRecConfig
+): number {
+  return scoreFeedPostWithBreakdown(post, ctx, configOverride).total;
 }
 
 export function rankFeedPostsWithBreakdown(
   candidates: RankablePost[],
-  ctx: FeedRecommendationContext
+  ctx: FeedRecommendationContext,
+  configOverride?: ActiveRecConfig
 ): RankedItem<RankablePost>[] {
+  const { config } = resolveRuntimeRecConfig(configOverride);
   const scored = candidates.map((item) => ({
     item,
-    breakdown: scoreFeedPostWithBreakdown(item, ctx),
+    breakdown: scoreFeedPostWithBreakdown(item, ctx, configOverride),
   }));
 
   const hasSeed =
@@ -186,17 +268,17 @@ export function rankFeedPostsWithBreakdown(
         sessionSeed: ctx.sessionSeed!,
         viewerId: ctx.viewerId,
         surface: 'feed',
-        temperature: RECOMMENDATION_CONFIG.feed.sessionTemperature,
-        negativeWeightFloor: RECOMMENDATION_CONFIG.feed.negativeWeightFloor,
+        temperature: config.feed.sessionTemperature,
+        negativeWeightFloor: config.feed.negativeWeightFloor,
         applyDiversity: ctx.applyDiversity,
-        consecutiveAuthorDamping: RECOMMENDATION_CONFIG.feed.consecutiveAuthorDamping,
-        repeatAuthorDamping: RECOMMENDATION_CONFIG.feed.repeatAuthorDamping,
+        consecutiveAuthorDamping: config.feed.consecutiveAuthorDamping,
+        repeatAuthorDamping: config.feed.repeatAuthorDamping,
       })
     : ctx.applyDiversity === false
       ? sortDeterministic(scored)
       : applyAuthorDiversity(scored, {
-          consecutivePenalty: RECOMMENDATION_CONFIG.feed.consecutiveAuthorPenalty,
-          repeatPenalty: RECOMMENDATION_CONFIG.feed.repeatAuthorPenalty,
+          consecutivePenalty: config.feed.consecutiveAuthorPenalty,
+          repeatPenalty: config.feed.repeatAuthorPenalty,
         });
 
   return ordered.map((entry, idx) => ({
@@ -219,9 +301,11 @@ export function rankFeedPosts(
  */
 export function scoreTrendingPostWithBreakdown(
   post: RankablePost,
-  ctx: Pick<FeedRecommendationContext, 'signalsByPostId' | 'nowMs'> = {}
+  ctx: Pick<FeedRecommendationContext, 'signalsByPostId' | 'nowMs'> = {},
+  configOverride?: ActiveRecConfig
 ): ScoreBreakdown {
-  const cfg = RECOMMENDATION_CONFIG.trending;
+  const { config } = resolveRuntimeRecConfig(configOverride);
+  const cfg = config.trending;
   const nowMs = ctx.nowMs ?? Date.now();
   const hoursOld = computeHoursOld(post.createdAt, nowMs, 0.25);
   const signals = getSignalsForPost(post.id, ctx.signalsByPostId);
@@ -269,26 +353,29 @@ export function scoreTrendingPostWithBreakdown(
 
 export function scoreTrendingPost(
   post: RankablePost,
-  ctx: Pick<FeedRecommendationContext, 'signalsByPostId' | 'nowMs'> = {}
+  ctx: Pick<FeedRecommendationContext, 'signalsByPostId' | 'nowMs'> = {},
+  configOverride?: ActiveRecConfig
 ): number {
-  return scoreTrendingPostWithBreakdown(post, ctx).total;
+  return scoreTrendingPostWithBreakdown(post, ctx, configOverride).total;
 }
 
 export function rankTrendingPostsWithBreakdown(
   candidates: RankablePost[],
-  ctx: Pick<FeedRecommendationContext, 'signalsByPostId' | 'nowMs' | 'applyDiversity'> = {}
+  ctx: Pick<FeedRecommendationContext, 'signalsByPostId' | 'nowMs' | 'applyDiversity'> = {},
+  configOverride?: ActiveRecConfig
 ): RankedItem<RankablePost>[] {
+  const { config } = resolveRuntimeRecConfig(configOverride);
   const scored = candidates.map((item) => ({
     item,
-    breakdown: scoreTrendingPostWithBreakdown(item, ctx),
+    breakdown: scoreTrendingPostWithBreakdown(item, ctx, configOverride),
   }));
 
   const ordered =
     ctx.applyDiversity === false
       ? sortDeterministic(scored)
       : applyAuthorDiversity(scored, {
-          consecutivePenalty: RECOMMENDATION_CONFIG.trending.consecutiveAuthorPenalty,
-          repeatPenalty: RECOMMENDATION_CONFIG.trending.repeatAuthorPenalty,
+          consecutivePenalty: config.trending.consecutiveAuthorPenalty,
+          repeatPenalty: config.trending.repeatAuthorPenalty,
         });
 
   return ordered.map((entry, idx) => ({
@@ -312,26 +399,42 @@ export function rankTrendingPosts(
  */
 export function scoreRecommendedVideoWithBreakdown(
   post: RankablePost,
-  ctx: RecommendationContext
+  ctx: RecommendationContext,
+  configOverride?: ActiveRecConfig
 ): ScoreBreakdown {
-  const cfg = RECOMMENDATION_CONFIG.videos;
+  const { config, enrichmentActive, semanticActive, hasCustomWeights } =
+    resolveRuntimeRecConfig(configOverride);
+  const cfg = config.videos;
+  const sigCfg = config.signals;
   const nowMs = ctx.nowMs ?? Date.now();
   const hoursOld = computeHoursOld(post.createdAt, nowMs, 0.25);
   const signals = getSignalsForPost(post.id, ctx.signalsByPostId);
 
   const recency = cfg.recencyMax / (hoursOld + cfg.recencyOffsetHours);
 
-  const postTags = extractHashtags(post.content);
+  const postTags = collectCombinedTags(post.content, signals.aiTopics);
   let seedTagMatches = 0;
   let historyTagMatches = 0;
   for (const tag of postTags) {
     if (ctx.seedTags.has(tag)) seedTagMatches++;
     if (ctx.preferredTags.has(tag)) historyTagMatches++;
   }
-  const relatedTopics = Math.min(
-    cfg.tagMatchCap,
-    seedTagMatches * cfg.seedTagMatchWeight + historyTagMatches * cfg.historyTagMatchWeight
-  );
+  const semanticWeight = configOverride
+    ? cfg.semanticMatchWeight
+    : semanticActive
+      ? hasCustomWeights
+        ? cfg.semanticMatchWeight
+        : 18
+      : 0;
+  const semanticBoost =
+    semanticWeight > 0 && typeof signals.similarityScore === 'number' && signals.similarityScore > 0
+      ? signals.similarityScore * semanticWeight
+      : 0;
+  const relatedTopics =
+    Math.min(
+      cfg.tagMatchCap,
+      seedTagMatches * cfg.seedTagMatchWeight + historyTagMatches * cfg.historyTagMatchWeight
+    ) + semanticBoost;
 
   const creatorAffinity =
     (ctx.seedAuthorId && post.authorId === ctx.seedAuthorId ? cfg.sameCreatorBoost : 0) +
@@ -375,6 +478,22 @@ export function scoreRecommendedVideoWithBreakdown(
       : 0;
 
   const coldStart = computeColdStartBoost(hoursOld, views, cfg.coldStartMaxBoost);
+  const qualityMax = configOverride
+    ? cfg.aiQualityMaxBoost
+    : cfg.aiQualityMaxBoost > 0
+      ? cfg.aiQualityMaxBoost
+      : enrichmentActive
+        ? 8
+        : 0;
+  const newCreatorQuality =
+    qualityMax > 0 &&
+    typeof signals.aiQualityScore === 'number' &&
+    signals.aiQualityScore >= 60 &&
+    views < sigCfg.coldStartViewThreshold * 3 &&
+    hoursOld < sigCfg.coldStartWindowHours * 3
+      ? ((signals.aiQualityScore - 50) / 50) * qualityMax
+      : 0;
+
   const alreadyWatched = ctx.watchedPostIds.has(post.id) ? -cfg.alreadyWatchedPenalty : 0;
   const negativeQuality = computeNegativeQualityPenalty(signals);
 
@@ -386,21 +505,27 @@ export function scoreRecommendedVideoWithBreakdown(
     engagementRate,
     retention,
     velocity,
-    coldStart,
+    coldStart: coldStart + newCreatorQuality,
     alreadyWatched,
     negativeQuality,
   });
 }
 
-export function scoreRecommendedVideo(post: RankablePost, ctx: RecommendationContext): number {
-  return scoreRecommendedVideoWithBreakdown(post, ctx).total;
+export function scoreRecommendedVideo(
+  post: RankablePost,
+  ctx: RecommendationContext,
+  configOverride?: ActiveRecConfig
+): number {
+  return scoreRecommendedVideoWithBreakdown(post, ctx, configOverride).total;
 }
 
 export function rankRecommendedVideosWithBreakdown(
   candidates: RankablePost[],
   ctx: RecommendationContext,
-  excludePostId?: number | null
+  excludePostId?: number | null,
+  configOverride?: ActiveRecConfig
 ): RankedItem<RankablePost>[] {
+  const { config } = resolveRuntimeRecConfig(configOverride);
   const filtered = candidates.filter((p) => {
     if (excludePostId && p.id === excludePostId) return false;
     return p.media.some((m) => m.mediaType === 'video' && Boolean(m.url));
@@ -408,7 +533,7 @@ export function rankRecommendedVideosWithBreakdown(
 
   const scored = filtered.map((item) => ({
     item,
-    breakdown: scoreRecommendedVideoWithBreakdown(item, ctx),
+    breakdown: scoreRecommendedVideoWithBreakdown(item, ctx, configOverride),
   }));
 
   const hasSeed =
@@ -418,17 +543,17 @@ export function rankRecommendedVideosWithBreakdown(
         sessionSeed: ctx.sessionSeed!,
         viewerId: ctx.viewerId,
         surface: 'videos',
-        temperature: RECOMMENDATION_CONFIG.videos.sessionTemperature,
-        negativeWeightFloor: RECOMMENDATION_CONFIG.videos.negativeWeightFloor,
+        temperature: config.videos.sessionTemperature,
+        negativeWeightFloor: config.videos.negativeWeightFloor,
         applyDiversity: ctx.applyDiversity,
-        consecutiveAuthorDamping: RECOMMENDATION_CONFIG.videos.consecutiveAuthorDamping,
-        repeatAuthorDamping: RECOMMENDATION_CONFIG.videos.repeatAuthorDamping,
+        consecutiveAuthorDamping: config.videos.consecutiveAuthorDamping,
+        repeatAuthorDamping: config.videos.repeatAuthorDamping,
       })
     : ctx.applyDiversity === false
       ? sortDeterministic(scored)
       : applyAuthorDiversity(scored, {
-          consecutivePenalty: RECOMMENDATION_CONFIG.videos.consecutiveAuthorPenalty,
-          repeatPenalty: RECOMMENDATION_CONFIG.videos.repeatAuthorPenalty,
+          consecutivePenalty: config.videos.consecutiveAuthorPenalty,
+          repeatPenalty: config.videos.repeatAuthorPenalty,
         });
 
   return ordered.map((entry, idx) => ({
@@ -453,9 +578,11 @@ export function rankRecommendedVideos(
  */
 export function scoreCreatorSuggestionWithBreakdown(
   creator: CreatorCandidate,
-  ctx: CreatorRecommendationContext = { viewerId: null }
+  ctx: CreatorRecommendationContext = { viewerId: null },
+  configOverride?: ActiveRecConfig
 ): ScoreBreakdown {
-  const cfg = RECOMMENDATION_CONFIG.creators;
+  const { config } = resolveRuntimeRecConfig(configOverride);
+  const cfg = config.creators;
   const nowMs = ctx.nowMs ?? Date.now();
 
   const mutualFriends = Math.min(
@@ -524,20 +651,23 @@ export function scoreCreatorSuggestionWithBreakdown(
 
 export function scoreCreatorSuggestion(
   creator: CreatorCandidate,
-  ctx: CreatorRecommendationContext = { viewerId: null }
+  ctx: CreatorRecommendationContext = { viewerId: null },
+  configOverride?: ActiveRecConfig
 ): number {
-  return scoreCreatorSuggestionWithBreakdown(creator, ctx).total;
+  return scoreCreatorSuggestionWithBreakdown(creator, ctx, configOverride).total;
 }
 
 export function rankCreatorSuggestionsWithBreakdown(
   candidates: CreatorCandidate[],
-  ctx: CreatorRecommendationContext = { viewerId: null }
+  ctx: CreatorRecommendationContext = { viewerId: null },
+  configOverride?: ActiveRecConfig
 ): RankedItem<CreatorCandidate>[] {
+  const { config } = resolveRuntimeRecConfig(configOverride);
   const rawScored = candidates
     .filter((c) => !(ctx.viewerId && c.id === ctx.viewerId))
     .map((item) => ({
       item,
-      breakdown: scoreCreatorSuggestionWithBreakdown(item, ctx),
+      breakdown: scoreCreatorSuggestionWithBreakdown(item, ctx, configOverride),
     }));
 
   const hasSeed =
@@ -547,7 +677,7 @@ export function rankCreatorSuggestionsWithBreakdown(
         sessionSeed: ctx.sessionSeed!,
         viewerId: ctx.viewerId,
         surface: 'creators',
-        temperature: RECOMMENDATION_CONFIG.creators.sessionTemperature,
+        temperature: config.creators.sessionTemperature,
         applyDiversity: false,
       })
     : rawScored

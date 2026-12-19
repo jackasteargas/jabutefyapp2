@@ -49,6 +49,11 @@ import {
   rankRecommendedVideosWithBreakdown,
   rankTrendingPosts,
 } from '../recommendations/index.ts';
+import {
+  evaluatePostWithSmartStudio,
+  maybeIndexNewPostVector,
+  recordSmartStudioModerationHit,
+} from '../smart-studio/index.ts';
 
 function normalizeSessionSeed(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -891,7 +896,8 @@ export function registerSocialRoutes(app: Express) {
           hydratePosts(visible, viewer?.id ?? null),
           loadPostPerformanceSignals(
             visible.map((p) => p.id),
-            nowMs
+            nowMs,
+            viewer?.id ?? null
           ),
         ]);
         const rankedEntries = rankFeedPostsWithBreakdown(hydrated, {
@@ -917,7 +923,8 @@ export function registerSocialRoutes(app: Express) {
           hydratePosts(visible, viewer?.id ?? null),
           loadPostPerformanceSignals(
             visible.map((p) => p.id),
-            nowMs
+            nowMs,
+            viewer?.id ?? null
           ),
         ]);
         const ranked = rankTrendingPosts(hydrated, { signalsByPostId, nowMs });
@@ -929,7 +936,8 @@ export function registerSocialRoutes(app: Express) {
           hydratePosts(visible, viewer?.id ?? null),
           loadPostPerformanceSignals(
             visible.map((p) => p.id),
-            nowMs
+            nowMs,
+            viewer?.id ?? null
           ),
         ]);
         const formatFiltered = mediaFormat
@@ -1229,6 +1237,30 @@ export function registerSocialRoutes(app: Express) {
         });
       }
 
+      const smartOutcome = await evaluatePostWithSmartStudio({
+        targetType: filterTargetType,
+        content: data.content.trim(),
+        linkUrl: data.linkUrl.trim(),
+        linkTitle: data.linkTitle.trim(),
+        media: data.media.map((m) => ({
+          url: m.url,
+          thumbnailUrl: m.thumbnailUrl,
+          mediaType: m.mediaType,
+        })),
+      });
+
+      let finalModerationStatus = evaluation.moderationStatus;
+      let finalModerationReason = evaluation.reason;
+      if (smartOutcome.decision === 'auto_hide' && evaluation.moderationStatus !== 'removed') {
+        finalModerationStatus = 'hidden';
+        finalModerationReason = [evaluation.reason, smartOutcome.reason].filter(Boolean).join('; ');
+      } else if (smartOutcome.decision === 'flag_for_review') {
+        if (finalModerationStatus === 'approved') {
+          finalModerationStatus = 'flagged';
+        }
+        finalModerationReason = [evaluation.reason, smartOutcome.reason].filter(Boolean).join('; ');
+      }
+
       const [created] = await db
         .insert(posts)
         .values({
@@ -1241,8 +1273,20 @@ export function registerSocialRoutes(app: Express) {
           linkTitle: data.linkTitle.trim(),
           location: data.location.trim(),
           audience: data.audience,
-          moderationStatus: evaluation.moderationStatus,
-          moderationReason: evaluation.reason,
+          moderationStatus: finalModerationStatus,
+          moderationReason: finalModerationReason,
+          ...(smartOutcome.bypassed
+            ? {}
+            : {
+                aiTopicsJson: JSON.stringify(smartOutcome.topics),
+                aiQualityScore: smartOutcome.qualityScore,
+                aiModerationJson: JSON.stringify({
+                  decision: smartOutcome.decision,
+                  confidence: smartOutcome.confidence,
+                  categories: smartOutcome.categories,
+                }),
+                aiScannedAt: new Date(),
+              }),
           isDeleted: evaluation.decision === 'auto_delete',
         })
         .returning();
@@ -1256,12 +1300,35 @@ export function registerSocialRoutes(app: Express) {
         });
       }
 
+      if (smartOutcome.decision !== 'allow') {
+        await recordSmartStudioModerationHit({
+          targetType: filterTargetType,
+          targetId: created.id,
+          authorId: me.id,
+          outcome: smartOutcome,
+        });
+      }
+
       broadcastToAdmins('admin:content_created', {
         id: created.id,
         targetType: filterTargetType,
         authorId: me.id,
-        moderationStatus: evaluation.moderationStatus,
+        moderationStatus: finalModerationStatus,
       });
+
+      if (evaluation.decision !== 'auto_delete' && smartOutcome.decision !== 'auto_hide') {
+        void maybeIndexNewPostVector({
+          postId: created.id,
+          content: data.content.trim(),
+          linkTitle: data.linkTitle.trim(),
+          linkUrl: data.linkUrl.trim(),
+          media: data.media.map((m) => ({
+            url: m.url,
+            thumbnailUrl: m.thumbnailUrl,
+            mediaType: m.mediaType,
+          })),
+        });
+      }
 
       if (data.media.length > 0) {
         await db.insert(postMedia).values(

@@ -45,11 +45,37 @@ async function startServer() {
         },
       })
     );
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
       const indexFile = path.resolve(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
         applyNoCacheHeaders(res);
-        res.sendFile(indexFile);
+        const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+        const rawProto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+        const proto = rawProto === 'http' ? 'http' : 'https';
+        const host = (req.get('x-forwarded-host') || req.get('host') || '')
+          .split(',')[0]
+          .trim()
+          .replace(/[^a-zA-Z0-9.:-]/g, '');
+        const origin = envUrl || (host ? `${proto}://${host}` : '');
+        if (!origin) {
+          res.sendFile(indexFile);
+          return;
+        }
+        const rawHtml = fs.readFileSync(indexFile, 'utf8');
+        let currentUrl = `${origin}/`;
+        try {
+          const parsedUrl = new URL(req.path || '/', origin);
+          currentUrl = `${origin}${parsedUrl.pathname}`;
+        } catch {
+          currentUrl = `${origin}/`;
+        }
+        const bannerUrl = `${origin}/src/assets/images/jabutefy_share_banner_1797712450113.jpg`;
+        const resolvedHtml = rawHtml
+          .replace('</head>', `<link rel="canonical" href="${currentUrl}" />\n  </head>`)
+          .replace('<meta property="og:url" content="" />', `<meta property="og:url" content="${currentUrl}" />`)
+          .replaceAll('content="/src/assets/images/jabutefy_share_banner_1797712450113.jpg"', `content="${bannerUrl}"`)
+          .replaceAll('"/src/assets/images/jabutefy_share_banner_1797712450113.jpg"', `"${bannerUrl}"`);
+        res.type('text/html').send(resolvedHtml);
       } else {
         res.status(404).send('Build not found');
       }

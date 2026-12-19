@@ -163,10 +163,15 @@ export function PrivacyCenterModal() {
             </nav>
 
             <div className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] p-3 text-[0.75rem] leading-relaxed text-[var(--fb-ink-muted)]">
-              <p className="font-semibold text-[var(--fb-ink)]">Need help with your data?</p>
+              <p className="font-semibold text-[var(--fb-ink)]">About jabutefy</p>
               <p className="mt-1">
-                Reach our privacy team anytime at{' '}
-                <span className="font-medium text-[var(--fb-ink)]">privacy@jabutefy.com</span>.
+                Founded by{' '}
+                <span className="font-semibold text-[var(--fb-ink)]">Jackson Nyaga</span> (Jack
+                Pottato).
+              </p>
+              <p className="mt-1.5">
+                Privacy inquiries:{' '}
+                <span className="font-medium text-[var(--fb-ink)]">privacy@jabutefy.com</span>
               </p>
             </div>
           </aside>
@@ -250,6 +255,20 @@ export function PrivacyCenterModal() {
                     <span>{user ? 'Open Privacy Controls' : 'Sign in for Controls'}</span>
                     <ExternalLink className="h-3.5 w-3.5" />
                   </button>
+                </div>
+
+                <div className="rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface-alt)]/45 p-4">
+                  <h4 className="text-[0.9375rem] font-bold text-[var(--fb-ink)]">
+                    About &amp; Founder
+                  </h4>
+                  <p className="mt-1 text-[0.875rem] leading-[1.55] text-[var(--fb-ink-muted)]">
+                    jabutefy was founded by{' '}
+                    <span className="font-semibold text-[var(--fb-ink)]">Jackson Nyaga</span> (known
+                    on social media as{' '}
+                    <span className="font-semibold text-[var(--fb-ink)]">Jack Pottato</span>) to
+                    give friends and creators a fast, respectful home for posts, videos, reels,
+                    messaging, and community events.
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap gap-4 border-t border-[var(--fb-border)] pt-4 text-[0.875rem]">
@@ -572,9 +591,11 @@ export function PrivacyCenterModal() {
 
         {/* Footer */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--fb-border)] bg-[var(--fb-surface)] px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2 text-[0.75rem] text-[var(--fb-ink-muted)]">
+          <div className="flex min-w-0 items-center gap-2 text-[0.75rem] text-[var(--fb-ink-muted)]">
             <FileText className="h-3.5 w-3.5 shrink-0" />
-            <span>jabutefy Privacy &amp; Safety Center</span>
+            <span className="truncate">
+              jabutefy Privacy &amp; Safety Center · Founded by Jackson Nyaga (Jack Pottato)
+            </span>
           </div>
           <button
             type="button"

@@ -112,6 +112,10 @@ async function runSchemaBootstrap(): Promise<void> {
       view_count integer NOT NULL DEFAULT 0,
       moderation_status text NOT NULL DEFAULT 'approved',
       moderation_reason text NOT NULL DEFAULT '',
+      ai_topics_json text NOT NULL DEFAULT '[]',
+      ai_quality_score integer,
+      ai_moderation_json text NOT NULL DEFAULT '{}',
+      ai_scanned_at timestamp,
       is_deleted boolean NOT NULL DEFAULT false,
       created_at timestamp NOT NULL DEFAULT now(),
       updated_at timestamp NOT NULL DEFAULT now()
@@ -417,7 +421,11 @@ async function runSchemaBootstrap(): Promise<void> {
     ALTER TABLE posts
       ADD COLUMN IF NOT EXISTS view_count integer NOT NULL DEFAULT 0,
       ADD COLUMN IF NOT EXISTS moderation_status text NOT NULL DEFAULT 'approved',
-      ADD COLUMN IF NOT EXISTS moderation_reason text NOT NULL DEFAULT '';
+      ADD COLUMN IF NOT EXISTS moderation_reason text NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS ai_topics_json text NOT NULL DEFAULT '[]',
+      ADD COLUMN IF NOT EXISTS ai_quality_score integer,
+      ADD COLUMN IF NOT EXISTS ai_moderation_json text NOT NULL DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS ai_scanned_at timestamp;
 
     ALTER TABLE post_media
       ADD COLUMN IF NOT EXISTS thumbnail_url text NOT NULL DEFAULT '',

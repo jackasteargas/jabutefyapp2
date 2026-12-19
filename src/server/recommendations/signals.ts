@@ -9,6 +9,11 @@ import {
   savedPosts,
   videoWatchHistory,
 } from '../../db/schema.ts';
+import {
+  getSmartStudioSettings,
+  loadPostEnrichmentMap,
+  loadViewerSemanticScores,
+} from '../smart-studio/index.ts';
 import { RECOMMENDATION_CONFIG } from './config.ts';
 import {
   EMPTY_POST_SIGNALS,
@@ -285,23 +290,28 @@ export async function loadViewerInterestProfile(
   };
   if (!viewerId || !isDatabaseConfigured) return empty;
 
+  const studioSettings = await getSmartStudioSettings().catch(() => null);
+  const enrichEnabled = Boolean(
+    studioSettings?.masterEnabled && studioSettings?.rankingEnrichmentEnabled
+  );
+
   const [reactionRows, commentRows, saveRows, watchRows] = await Promise.all([
     db
-      .select({ authorId: posts.authorId, content: posts.content })
+      .select({ authorId: posts.authorId, content: posts.content, aiTopicsJson: posts.aiTopicsJson })
       .from(postReactions)
       .innerJoin(posts, eq(postReactions.postId, posts.id))
       .where(eq(postReactions.userId, viewerId))
       .orderBy(desc(postReactions.createdAt))
       .limit(40),
     db
-      .select({ authorId: posts.authorId, content: posts.content })
+      .select({ authorId: posts.authorId, content: posts.content, aiTopicsJson: posts.aiTopicsJson })
       .from(comments)
       .innerJoin(posts, eq(comments.postId, posts.id))
       .where(and(eq(comments.authorId, viewerId), eq(comments.isDeleted, false)))
       .orderBy(desc(comments.createdAt))
       .limit(40),
     db
-      .select({ authorId: posts.authorId, content: posts.content })
+      .select({ authorId: posts.authorId, content: posts.content, aiTopicsJson: posts.aiTopicsJson })
       .from(savedPosts)
       .innerJoin(posts, eq(savedPosts.postId, posts.id))
       .where(eq(savedPosts.userId, viewerId))
@@ -312,6 +322,7 @@ export async function loadViewerInterestProfile(
         postId: videoWatchHistory.postId,
         authorId: posts.authorId,
         content: posts.content,
+        aiTopicsJson: posts.aiTopicsJson,
       })
       .from(videoWatchHistory)
       .innerJoin(posts, eq(videoWatchHistory.postId, posts.id))
@@ -325,17 +336,34 @@ export async function loadViewerInterestProfile(
   const watchedPostIds = new Set<number>();
   const watchedAuthorIds = new Set<number>();
 
+  const addAiTopics = (rawJson: string | null | undefined) => {
+    if (!enrichEnabled || !rawJson) return;
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (Array.isArray(parsed)) {
+        for (const t of parsed) {
+          if (typeof t === 'string' && t) preferredTags.add(t.toLowerCase());
+        }
+      }
+    } catch {
+      // Ignore malformed JSON
+    }
+  };
+
   for (const row of reactionRows) {
     if (row.authorId !== viewerId) engagedAuthorIds.add(row.authorId);
     for (const tag of extractHashtags(row.content)) preferredTags.add(tag);
+    addAiTopics(row.aiTopicsJson);
   }
   for (const row of commentRows) {
     if (row.authorId !== viewerId) engagedAuthorIds.add(row.authorId);
     for (const tag of extractHashtags(row.content)) preferredTags.add(tag);
+    addAiTopics(row.aiTopicsJson);
   }
   for (const row of saveRows) {
     if (row.authorId !== viewerId) engagedAuthorIds.add(row.authorId);
     for (const tag of extractHashtags(row.content)) preferredTags.add(tag);
+    addAiTopics(row.aiTopicsJson);
   }
   for (const row of watchRows) {
     watchedPostIds.add(row.postId);
@@ -344,6 +372,7 @@ export async function loadViewerInterestProfile(
       engagedAuthorIds.add(row.authorId);
     }
     for (const tag of extractHashtags(row.content)) preferredTags.add(tag);
+    addAiTopics(row.aiTopicsJson);
   }
 
   return { preferredTags, engagedAuthorIds, watchedPostIds, watchedAuthorIds };
@@ -435,7 +464,8 @@ export function applyAuthorDiversity<T extends { id: number; authorId: number; c
  */
 export async function loadPostPerformanceSignals(
   postIds: number[],
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  viewerId: number | null = null
 ): Promise<Map<number, PostPerformanceSignals>> {
   const uniqueIds = Array.from(new Set(postIds.filter((id) => Number.isInteger(id) && id > 0)));
   const result = new Map<number, PostPerformanceSignals>();
@@ -603,6 +633,31 @@ export async function loadPostPerformanceSignals(
     if (row.postId === null) continue;
     const entry = result.get(row.postId);
     if (entry) entry.recentInteractions24h += row.count * w.share;
+  }
+
+  const studioSettings = await getSmartStudioSettings().catch(() => null);
+  if (studioSettings?.masterEnabled) {
+    const [enrichMap, semanticMap] = await Promise.all([
+      studioSettings.rankingEnrichmentEnabled
+        ? loadPostEnrichmentMap(uniqueIds)
+        : Promise.resolve(new Map()),
+      studioSettings.vectorSearchEnabled && viewerId
+        ? loadViewerSemanticScores(viewerId, uniqueIds)
+        : Promise.resolve(new Map<number, number>()),
+    ]);
+    for (const [postId, enrich] of enrichMap.entries()) {
+      const entry = result.get(postId);
+      if (entry) {
+        entry.aiTopics = enrich.aiTopics;
+        entry.aiQualityScore = enrich.aiQualityScore;
+      }
+    }
+    for (const [postId, sim] of semanticMap.entries()) {
+      const entry = result.get(postId);
+      if (entry) {
+        entry.similarityScore = sim;
+      }
+    }
   }
 
   return result;

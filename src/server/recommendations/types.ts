@@ -19,6 +19,12 @@ export interface PostPerformanceSignals {
   watchSampleCount: number;
   /** Total viewers who completed watching this video. */
   completedWatches: number;
+  /** Server-internal topic tags when ranking enrichment is active. */
+  aiTopics?: string[];
+  /** Server-internal content quality score (0-100) for new creator discovery. */
+  aiQualityScore?: number | null;
+  /** Server-internal cosine similarity [0..1] to viewer taste vector. */
+  similarityScore?: number;
 }
 
 export const EMPTY_POST_SIGNALS: PostPerformanceSignals = {

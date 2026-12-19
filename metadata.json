@@ -1,6 +1,6 @@
 {
   "name": "jabutefy",
-  "description": "Connect with friends, watch videos and reels, and join communities, groups, and events on jabutefy.",
+  "description": "Connect with friends, watch videos and reels, message in real time, and join local events on jabutefy. Founded by Jackson Nyaga (Jack Pottato).",
   "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

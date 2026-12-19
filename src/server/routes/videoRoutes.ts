@@ -170,7 +170,8 @@ export function registerVideoRoutes(app: Express) {
         hydratePosts(visible, viewer?.id ?? null),
         loadPostPerformanceSignals(
           visible.map((p) => p.id),
-          nowMs
+          nowMs,
+          viewer?.id ?? null
         ),
       ]);
 

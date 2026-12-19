@@ -1,8 +1,8 @@
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
-import { GoogleGenAI } from '@google/genai';
 import { db } from '../db/index.ts';
 import { comments, contentFilterRules, moderationQueue, posts } from '../db/schema.ts';
 import { writeAuditLog } from './helpers.ts';
+import { isClassificationEngineReady, runStructuredClassification } from './smart-studio/index.ts';
 import { broadcastToAdmins } from './ws.ts';
 
 export type FilterTargetType = 'post' | 'video' | 'reel' | 'comment';
@@ -227,24 +227,30 @@ async function checkSpamVelocity(rule: FilterRuleRecord, input: FilterEvaluation
 }
 
 async function checkAiSafety(rule: FilterRuleRecord, input: FilterEvaluationInput) {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey || !input.content.trim()) {
+  if (!isClassificationEngineReady() || !input.content.trim()) {
     return { matched: false, snippet: '', reason: '' };
   }
   try {
-    const ai = new GoogleGenAI({ apiKey });
     const policy = rule.pattern.trim() || 'hate speech, harassment, explicit violence, or scams';
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: `Classify whether the following ${input.targetType} violates this policy: "${policy}". Reply ONLY with JSON: {"flagged": boolean, "reason": string}.\n\nContent:\n${input.content.slice(0, 1500)}`,
+    const parsed = await runStructuredClassification<{ flagged?: boolean; reason?: string }>({
+      systemInstruction:
+        'Evaluate whether the user content violates the specified community rule. Return JSON only and never mention system tools or external providers.',
+      input: `Policy: "${policy}"\nContent Type: ${input.targetType}\nContent:\n${input.content.slice(0, 1500)}`,
+      schema: {
+        type: 'object',
+        properties: {
+          flagged: { type: 'boolean' },
+          reason: { type: 'string' },
+        },
+        required: ['flagged', 'reason'],
+      },
+      thinkingLevel: 'minimal',
     });
-    const raw = (response.text || '').trim().replace(/^```json\s*|\s*```$/g, '');
-    const parsed = JSON.parse(raw) as { flagged?: boolean; reason?: string };
     if (parsed.flagged) {
       return {
         matched: true,
         snippet: input.content.slice(0, 100),
-        reason: parsed.reason || `AI Safety flagged (${rule.name})`,
+        reason: parsed.reason || `Automated rule triggered (${rule.name})`,
       };
     }
   } catch {
