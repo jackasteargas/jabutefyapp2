@@ -1,10 +1,26 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, KeyRound, PauseCircle, ShieldAlert, Sliders, Trash2, Type, UserX } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  HardDrive,
+  KeyRound,
+  Lock,
+  PauseCircle,
+  Scale,
+  Shield,
+  ShieldAlert,
+  Sliders,
+  SlidersHorizontal,
+  Trash2,
+  Type,
+  UserX,
+} from 'lucide-react';
 import { getOrCreateSupabaseClient } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
 import { UI_SCALE_OPTIONS } from '../lib/mobileRuntime';
-import { useAppStore, type SelfUser } from '../store/useAppStore';
+import { useAppStore, type PrivacySectionId, type SelfUser } from '../store/useAppStore';
 import { Card, Modal } from './ui/Primitives';
 
 interface UserPreferencesData {
@@ -18,6 +34,7 @@ export function SettingsView() {
   const setUser = useAppStore((s) => s.setUser);
   const uiScale = useAppStore((s) => s.uiScale);
   const setUiScale = useAppStore((s) => s.setUiScale);
+  const openPrivacyCenter = useAppStore((s) => s.openPrivacyCenter);
   const signOutState = useAppStore((s) => s.signOutState);
   const queryClient = useQueryClient();
 
@@ -247,7 +264,12 @@ export function SettingsView() {
       </Card>
 
       <Card className="space-y-4 p-5">
-        <h2 className="text-base font-bold text-[var(--fb-ink)]">Privacy Controls</h2>
+        <div>
+          <h2 className="text-base font-bold text-[var(--fb-ink)]">Privacy Controls</h2>
+          <p className="mt-0.5 text-xs text-[var(--fb-ink-muted)]">
+            Your choices apply immediately across feeds and search. jabutefy never sells your personal data.
+          </p>
+        </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
@@ -327,6 +349,85 @@ export function SettingsView() {
             />
           </label>
         </div>
+      </Card>
+
+      <Card className="overflow-hidden p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]">
+              <Shield className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-[var(--fb-ink)]">
+                Privacy Center &amp; Legal Notes
+              </h2>
+              <p className="text-xs text-[var(--fb-ink-muted)]">
+                Plain-language policies on your data, visibility, local storage, and safety.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 divide-y divide-[var(--fb-border)] rounded-xl border border-[var(--fb-border)]">
+          {(
+            [
+              {
+                tab: 'summary' as PrivacySectionId,
+                title: 'Privacy at a Glance',
+                subtitle: 'What jabutefy collects, what stays private, and what we never sell',
+                icon: Shield,
+              },
+              {
+                tab: 'privacy' as PrivacySectionId,
+                title: 'Privacy Policy',
+                subtitle: 'Full policy on account data, posts, messages, retention, and your rights',
+                icon: Lock,
+              },
+              {
+                tab: 'controls' as PrivacySectionId,
+                title: 'How Your Data & Controls Work',
+                subtitle: 'Guide to post audiences, search discovery, blocking, and insights',
+                icon: SlidersHorizontal,
+              },
+              {
+                tab: 'storage' as PrivacySectionId,
+                title: 'Cookies, Local Storage & Offline Media',
+                subtitle: 'Essential login sessions, theme preferences, and downloaded videos',
+                icon: HardDrive,
+              },
+              {
+                tab: 'terms' as PrivacySectionId,
+                title: 'Terms of Use & Community Safety',
+                subtitle: 'Content ownership, community standards, reporting, and support',
+                icon: Scale,
+              },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.tab}
+                type="button"
+                onClick={() => openPrivacyCenter(item.tab)}
+                className="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--fb-surface-alt)]/70"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <Icon className="h-4.5 w-4.5 shrink-0 text-[var(--fb-blue)]" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[var(--fb-ink)]">{item.title}</p>
+                    <p className="truncate text-xs text-[var(--fb-ink-muted)]">{item.subtitle}</p>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fb-ink-muted)]" />
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="mt-3 text-xs leading-relaxed text-[var(--fb-ink-muted)]">
+          Questions about your account data or privacy rights? Contact{' '}
+          <span className="font-semibold text-[var(--fb-ink)]">privacy@jabutefy.com</span>.
+        </p>
       </Card>
 
       <Card className="space-y-3 p-5">

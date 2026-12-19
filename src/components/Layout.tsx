@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Shield,
   Sun,
   Trash2,
   Type,
@@ -110,6 +111,7 @@ export function MobileMenuView() {
   const setUiScale = useAppStore((s) => s.setUiScale);
   const navigate = useAppStore((s) => s.navigate);
   const openAuthModal = useAppStore((s) => s.openAuthModal);
+  const openPrivacyCenter = useAppStore((s) => s.openPrivacyCenter);
   const signOutState = useAppStore((s) => s.signOutState);
   const queryClient = useQueryClient();
 
@@ -279,7 +281,7 @@ export function MobileMenuView() {
         )}
       </div>
 
-      {/* Settings, Appearance & Log Out */}
+      {/* Settings, Privacy, Appearance & Log Out */}
       <div className="mt-4 space-y-2.5 border-t border-[var(--fb-border)] pt-3">
         <button
           type="button"
@@ -288,6 +290,18 @@ export function MobileMenuView() {
         >
           <Settings className="h-5 w-5 text-[var(--fb-ink-muted)]" />
           <span>Settings &amp; privacy</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openPrivacyCenter('summary')}
+          className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl bg-[var(--fb-surface)] px-3.5 py-3 text-left text-[length:var(--apk-menu-text-size)] font-semibold text-[var(--fb-ink)] fb-card-shadow hover:bg-[var(--fb-surface-alt)]"
+        >
+          <span className="flex items-center gap-3">
+            <Shield className="h-5 w-5 text-[var(--fb-blue)]" />
+            <span>Privacy Center &amp; Legal</span>
+          </span>
+          <span className="text-xs font-medium text-[var(--fb-ink-muted)]">Policy &amp; Terms</span>
         </button>
 
         <button
@@ -358,6 +372,34 @@ export function MobileMenuView() {
             <span>Sign in</span>
           </button>
         )}
+
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-2 text-[0.75rem] text-[var(--fb-ink-muted)]">
+          <button
+            type="button"
+            onClick={() => openPrivacyCenter('privacy')}
+            className="hover:text-[var(--fb-ink)] hover:underline"
+          >
+            Privacy Policy
+          </button>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => openPrivacyCenter('terms')}
+            className="hover:text-[var(--fb-ink)] hover:underline"
+          >
+            Terms
+          </button>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => openPrivacyCenter('storage')}
+            className="hover:text-[var(--fb-ink)] hover:underline"
+          >
+            Storage
+          </button>
+          <span aria-hidden="true">·</span>
+          <span>jabutefy © {new Date().getFullYear()}</span>
+        </div>
       </div>
     </div>
   );
@@ -576,6 +618,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const triggerHomeTap = useAppStore((s) => s.triggerHomeTap);
   const openCreate = useAppStore((s) => s.openCreate);
   const openAuthModal = useAppStore((s) => s.openAuthModal);
+  const openPrivacyCenter = useAppStore((s) => s.openPrivacyCenter);
   const toggleMobileMenu = useAppStore((s) => s.toggleMobileMenu);
   const signOutState = useAppStore((s) => s.signOutState);
   const uiScale = useAppStore((s) => s.uiScale);
@@ -1704,6 +1747,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
                     <button
                       type="button"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        openPrivacyCenter('summary');
+                      }}
+                      className="flex w-full items-center gap-3 rounded-lg p-2 text-[0.9375rem] font-semibold hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
+                    >
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]">
+                        <Shield className="h-5 w-5" />
+                      </span>
+                      <span>Privacy Center &amp; Legal</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onPointerEnter={() => warmRoute('dashboard')}
                       onPointerDown={accountDashboardPress.onPointerDown}
                       onPointerUp={accountDashboardPress.onPointerUp}
@@ -1902,9 +1959,41 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </button>
 
             {leftNavExpanded && (
-              <p className="px-3 pt-4 text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
-                Privacy · Terms · jabutefy © {new Date().getFullYear()}
-              </p>
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-3 pt-4 text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
+                <button
+                  type="button"
+                  onClick={() => openPrivacyCenter('privacy')}
+                  className="hover:text-[var(--fb-ink)] hover:underline"
+                >
+                  Privacy
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => openPrivacyCenter('terms')}
+                  className="hover:text-[var(--fb-ink)] hover:underline"
+                >
+                  Terms
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => openPrivacyCenter('storage')}
+                  className="hover:text-[var(--fb-ink)] hover:underline"
+                >
+                  Storage
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => openPrivacyCenter('controls')}
+                  className="hover:text-[var(--fb-ink)] hover:underline"
+                >
+                  Your Data
+                </button>
+                <span aria-hidden="true">·</span>
+                <span>jabutefy © {new Date().getFullYear()}</span>
+              </div>
             )}
           </div>
         </aside>

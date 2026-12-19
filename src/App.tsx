@@ -22,6 +22,7 @@ import { DownloadsView } from './components/DownloadsView';
 import { Layout, MobileMenuView, MobileNotificationsView } from './components/Layout';
 import { FeedView } from './components/FeedView';
 import { PostCard, type PostItem } from './components/PostCard';
+import { PrivacyCenterModal } from './components/PrivacyCenter';
 import { RouteFallback } from './components/ui/Primitives';
 
 const ReelsView = lazy(loadReelsView);
@@ -319,6 +320,7 @@ function AuthenticatedShell() {
         </Suspense>
         <PostInspectorModal />
         <AuthModal />
+        <PrivacyCenterModal />
       </>
     );
   }
@@ -351,6 +353,7 @@ function AuthenticatedShell() {
       <PostInspectorModal />
       <AuthModal />
       <CompleteNewAccountModal />
+      <PrivacyCenterModal />
     </Layout>
   );
 }

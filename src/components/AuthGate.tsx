@@ -111,6 +111,7 @@ export function AuthGate({
 } = {}) {
   const setSession = useAppStore((s) => s.setSession);
   const darkMode = useAppStore((s) => s.darkMode);
+  const openPrivacyCenter = useAppStore((s) => s.openPrivacyCenter);
   const queryClient = useQueryClient();
   const [registerOpen, setRegisterOpen] = useState(false);
   const [autoSignupBanner, setAutoSignupBanner] = useState<string | null>(null);
@@ -587,8 +588,32 @@ export function AuthGate({
               </div>
             </div>
 
-            <p className="mt-6 text-center text-[0.8125rem] text-[var(--fb-ink-muted)]">
-              Share moments, message friends in real time, and join local communities.
+            <p className="mt-5 text-center text-[0.78125rem] leading-relaxed text-[var(--fb-ink-muted)]">
+              By signing in, you agree to jabutefy&apos;s{' '}
+              <button
+                type="button"
+                onClick={() => openPrivacyCenter('terms')}
+                className="font-semibold text-[var(--fb-ink)] underline-offset-2 hover:underline"
+              >
+                Terms of Use
+              </button>{' '}
+              and acknowledge our{' '}
+              <button
+                type="button"
+                onClick={() => openPrivacyCenter('privacy')}
+                className="font-semibold text-[var(--fb-ink)] underline-offset-2 hover:underline"
+              >
+                Privacy Policy
+              </button>{' '}
+              and{' '}
+              <button
+                type="button"
+                onClick={() => openPrivacyCenter('storage')}
+                className="font-semibold text-[var(--fb-ink)] underline-offset-2 hover:underline"
+              >
+                Storage Notice
+              </button>
+              .
             </p>
           </div>
         </div>
@@ -764,7 +789,35 @@ export function AuthGate({
                 />
               </div>
 
-              <div className="flex justify-center pt-2">
+              <p className="pt-1 text-[0.75rem] leading-relaxed text-[var(--fb-ink-muted)]">
+                By tapping Create Account, you agree to our{' '}
+                <button
+                  type="button"
+                  onClick={() => openPrivacyCenter('terms')}
+                  className="font-semibold text-[var(--fb-blue)] hover:underline"
+                >
+                  Terms of Use
+                </button>{' '}
+                and acknowledge our{' '}
+                <button
+                  type="button"
+                  onClick={() => openPrivacyCenter('privacy')}
+                  className="font-semibold text-[var(--fb-blue)] hover:underline"
+                >
+                  Privacy Policy
+                </button>{' '}
+                and{' '}
+                <button
+                  type="button"
+                  onClick={() => openPrivacyCenter('storage')}
+                  className="font-semibold text-[var(--fb-blue)] hover:underline"
+                >
+                  Cookies &amp; Storage Notice
+                </button>
+                .
+              </p>
+
+              <div className="flex justify-center pt-1.5">
                 <button
                   type="submit"
                   disabled={regForm.formState.isSubmitting || usernameStatus === 'taken'}

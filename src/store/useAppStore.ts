@@ -63,6 +63,8 @@ export type NavSection =
 
 export type HomeFeedFilter = 'for_you' | 'trending' | 'following';
 
+export type PrivacySectionId = 'summary' | 'privacy' | 'controls' | 'storage' | 'terms';
+
 export type CreateMode = 'post' | 'video' | 'reel';
 
 export interface CreateContext {
@@ -155,6 +157,8 @@ interface AppState {
   pendingPostId: number | null;
   pendingPostOpenComments: boolean;
   inspectPostId: number | null;
+  privacyModalOpen: boolean;
+  privacyTab: PrivacySectionId;
   toasts: LiveToast[];
   adminEvents: Array<{ id: string; event: string; summary: string; severity: 'info' | 'warning' | 'danger'; createdAt: number }>;
   videoQueue: Array<{ postId: number; mediaId: number; mediaUrl: string; thumbnailUrl?: string; title: string; authorName: string; durationSec?: number }>;
@@ -165,6 +169,9 @@ interface AppState {
   setAuthReady: (ready: boolean) => void;
   openAuthModal: (reason?: string) => void;
   closeAuthModal: () => void;
+  openPrivacyCenter: (tab?: PrivacySectionId) => void;
+  setPrivacyTab: (tab: PrivacySectionId) => void;
+  closePrivacyCenter: () => void;
   setOnboardingNewUser: (open: boolean) => void;
   toggleDarkMode: () => void;
   setUiScale: (scale: UiScalePreset) => void;
@@ -328,6 +335,8 @@ export const useAppStore = create<AppState>((set) => ({
   pendingPostId: null,
   pendingPostOpenComments: false,
   inspectPostId: null,
+  privacyModalOpen: false,
+  privacyTab: 'summary',
   toasts: [],
   videoQueue: [],
   queueIndex: 0,
@@ -352,6 +361,16 @@ export const useAppStore = create<AppState>((set) => ({
     set({
       authModalOpen: false,
       authPromptReason: null,
+    }),
+  openPrivacyCenter: (tab = 'summary') =>
+    set({
+      privacyModalOpen: true,
+      privacyTab: tab,
+    }),
+  setPrivacyTab: (privacyTab) => set({ privacyTab }),
+  closePrivacyCenter: () =>
+    set({
+      privacyModalOpen: false,
     }),
   setOnboardingNewUser: (onboardingNewUser) => set({ onboardingNewUser }),
   toggleDarkMode: () =>
