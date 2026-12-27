@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { triggerHapticLight } from '../../lib/haptics';
 
 const TRIGGER_PX = 62;
 const MAX_PULL_PX = 94;
@@ -41,7 +42,7 @@ export function PullToRefresh({
   const [dragging, setDragging] = useState(false);
   const [internalRefreshing, setInternalRefreshing] = useState(false);
 
-  const startRef = useRef<{ x: number; y: number; locked: 'none' | 'pull' | 'reject' } | null>(null);
+  const startRef = useRef<{ x: number; y: number; locked: 'none' | 'pull' | 'reject'; thresholdHaptic?: boolean } | null>(null);
   const pullRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const refreshing = internalRefreshing || externalRefreshing;
@@ -101,7 +102,12 @@ export function PullToRefresh({
       dy <= TRIGGER_PX * 2
         ? dy * 0.48
         : TRIGGER_PX * 0.96 + (dy - TRIGGER_PX * 2) * 0.18;
-    schedulePullUpdate(Math.min(MAX_PULL_PX, damped));
+    const clamped = Math.min(MAX_PULL_PX, damped);
+    if (clamped >= TRIGGER_PX && !start.thresholdHaptic) {
+      start.thresholdHaptic = true;
+      triggerHapticLight();
+    }
+    schedulePullUpdate(clamped);
   };
 
   const finishDrag = async () => {

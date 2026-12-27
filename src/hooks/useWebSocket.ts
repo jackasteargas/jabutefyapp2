@@ -146,6 +146,36 @@ export function useWebSocket(
               totalReactions: typeof totalReactions === 'number' ? totalReactions : p.totalReactions,
               ...(me && actorId === me.id ? { myReaction: myReaction ?? null } : {}),
             }));
+          } else if (msg.event === 'post:rating' && msg.data?.postId) {
+            const { postId, actorId, myRating, ratingCount, averageRating } = msg.data as {
+              postId: number;
+              actorId?: number;
+              myRating?: number | null;
+              ratingCount?: number;
+              averageRating?: number;
+            };
+            patchPostInCaches(queryClient, Number(postId), (p) => ({
+              ...p,
+              ratingCount: typeof ratingCount === 'number' ? ratingCount : p.ratingCount,
+              averageRating: typeof averageRating === 'number' ? averageRating : p.averageRating,
+              ...(me && actorId === me.id && (typeof myRating === 'number' || myRating === null)
+                ? { myRating }
+                : {}),
+            }));
+          } else if (msg.event === 'post:repost' && msg.data?.postId) {
+            const { postId, actorId, reposted, repostCount } = msg.data as {
+              postId: number;
+              actorId?: number;
+              reposted?: boolean;
+              repostCount?: number;
+            };
+            patchPostInCaches(queryClient, Number(postId), (p) => ({
+              ...p,
+              repostCount: typeof repostCount === 'number' ? repostCount : p.repostCount,
+              ...(me && actorId === me.id && typeof reposted === 'boolean'
+                ? { isReposted: reposted }
+                : {}),
+            }));
           } else if (msg.event === 'post:comment_count' && msg.data?.postId && typeof msg.data?.commentCount === 'number') {
             const { postId, commentCount } = msg.data as { postId: number; commentCount: number };
             patchPostInCaches(queryClient, Number(postId), (p) => ({ ...p, commentCount }));

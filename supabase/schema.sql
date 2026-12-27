@@ -153,6 +153,8 @@ CREATE TABLE IF NOT EXISTS public.posts (
   content text NOT NULL DEFAULT '',
   link_url text NOT NULL DEFAULT '',
   link_title text NOT NULL DEFAULT '',
+  link_description text NOT NULL DEFAULT '',
+  link_image text NOT NULL DEFAULT '',
   location text NOT NULL DEFAULT '',
   audience text NOT NULL DEFAULT 'public',
   view_count integer NOT NULL DEFAULT 0,
@@ -176,6 +178,7 @@ CREATE TABLE IF NOT EXISTS public.post_media (
   height integer NOT NULL DEFAULT 0,
   allow_downloads boolean NOT NULL DEFAULT true,
   subtitles_json text NOT NULL DEFAULT '[]',
+  blur_data_url text NOT NULL DEFAULT '',
   sort_order integer NOT NULL DEFAULT 0
 );
 
@@ -186,6 +189,112 @@ CREATE TABLE IF NOT EXISTS public.post_reactions (
   type text NOT NULL DEFAULT 'like',
   created_at timestamp NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS public.post_ratings (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_id integer NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
+  user_id integer NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  rating integer NOT NULL CHECK (rating >= 1 AND rating <= 5),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT post_ratings_post_user_unique UNIQUE (post_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS post_ratings_post_id_idx ON public.post_ratings(post_id);
+CREATE INDEX IF NOT EXISTS post_ratings_user_id_idx ON public.post_ratings(user_id);
+CREATE INDEX IF NOT EXISTS posts_shared_post_id_idx
+  ON public.posts(shared_post_id)
+  WHERE shared_post_id IS NOT NULL AND is_deleted = false;
+
+CREATE OR REPLACE FUNCTION public.set_post_ratings_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_post_ratings_updated_at ON public.post_ratings;
+CREATE TRIGGER trg_post_ratings_updated_at
+  BEFORE UPDATE ON public.post_ratings
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_post_ratings_updated_at();
+
+ALTER TABLE public.post_ratings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view their own post ratings" ON public.post_ratings;
+CREATE POLICY "Users can view their own post ratings"
+  ON public.post_ratings
+  FOR SELECT
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = post_ratings.user_id
+        AND u.uid = (select auth.uid())::text
+    )
+  );
+
+DROP POLICY IF EXISTS "Users can rate other users posts" ON public.post_ratings;
+CREATE POLICY "Users can rate other users posts"
+  ON public.post_ratings
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = post_ratings.user_id
+        AND u.uid = (select auth.uid())::text
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.posts p
+      WHERE p.id = post_ratings.post_id
+        AND p.author_id <> post_ratings.user_id
+        AND p.is_deleted = false
+    )
+  );
+
+DROP POLICY IF EXISTS "Users can update their own post ratings" ON public.post_ratings;
+CREATE POLICY "Users can update their own post ratings"
+  ON public.post_ratings
+  FOR UPDATE
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = post_ratings.user_id
+        AND u.uid = (select auth.uid())::text
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = post_ratings.user_id
+        AND u.uid = (select auth.uid())::text
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.posts p
+      WHERE p.id = post_ratings.post_id
+        AND p.author_id <> post_ratings.user_id
+        AND p.is_deleted = false
+    )
+  );
+
+DROP POLICY IF EXISTS "Users can delete their own post ratings" ON public.post_ratings;
+CREATE POLICY "Users can delete their own post ratings"
+  ON public.post_ratings
+  FOR DELETE
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = post_ratings.user_id
+        AND u.uid = (select auth.uid())::text
+    )
+  );
 
 CREATE TABLE IF NOT EXISTS public.comments (
   id serial PRIMARY KEY,
@@ -457,6 +566,19 @@ CREATE TABLE IF NOT EXISTS public.moderation_queue (
   created_at timestamp NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS public.push_subscriptions (
+  id serial PRIMARY KEY,
+  user_id integer NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  platform text NOT NULL DEFAULT 'web',
+  endpoint text NOT NULL,
+  p256dh text NOT NULL DEFAULT '',
+  auth text NOT NULL DEFAULT '',
+  fcm_token text NOT NULL DEFAULT '',
+  user_agent text NOT NULL DEFAULT '',
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now()
+);
+
 -- Indexes & Unique Constraints
 CREATE INDEX IF NOT EXISTS users_username_idx ON public.users(username);
 CREATE INDEX IF NOT EXISTS users_status_idx ON public.users(status);
@@ -503,3 +625,5 @@ CREATE INDEX IF NOT EXISTS admin_permissions_user_idx ON public.admin_permission
 CREATE INDEX IF NOT EXISTS content_filter_rules_enabled_idx ON public.content_filter_rules(enabled);
 CREATE INDEX IF NOT EXISTS moderation_queue_status_idx ON public.moderation_queue(status, created_at);
 CREATE INDEX IF NOT EXISTS moderation_queue_target_idx ON public.moderation_queue(target_type, target_id);
+CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_user_endpoint_unique ON public.push_subscriptions(user_id, endpoint);
+CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON public.push_subscriptions(user_id);

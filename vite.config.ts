@@ -19,13 +19,11 @@ function normalizeLiveServerUrl(raw?: string): string {
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const liveServerUrl =
-    normalizeLiveServerUrl(env.CAPACITOR_SERVER_URL) ||
-    normalizeLiveServerUrl(env.VITE_API_BASE_URL);
+  const liveServerUrl = normalizeLiveServerUrl(env.CAPACITOR_SERVER_URL);
   const appBuildId =
     (
-      process.env.VERCEL_GIT_COMMIT_SHA ||
       process.env.VERCEL_DEPLOYMENT_ID ||
+      process.env.VERCEL_GIT_COMMIT_SHA ||
       `build-${Date.now()}`
     ).trim();
 
@@ -45,8 +43,9 @@ export default defineConfig(({mode}) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const rootDir = import.meta.dirname;
+          const distDir = path.resolve(rootDir, 'dist');
+          const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -71,9 +70,44 @@ export default defineConfig(({mode}) => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-vendor',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'supabase-vendor',
+                test: /node_modules[\\/]@supabase[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'query-vendor',
+                test: /node_modules[\\/]@tanstack[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'icons-vendor',
+                test: /node_modules[\\/]lucide-react[\\/]/,
+                priority: 15,
+              },
+              {
+                name: 'motion-vendor',
+                test: /node_modules[\\/](motion|framer-motion)[\\/]/,
+                priority: 15,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

@@ -85,12 +85,13 @@ describe('Real-Time Follow Cache Sync, Text Size Scaling & Groups/Pages Removal'
     expect(insights.followerCount).toBe(11);
   });
 
-  it('enables fullscreen StatusBar overlay, wide text-size scaling presets, and valid CSS variables', () => {
+  it('enables fullscreen StatusBar overlay, 1:1 website font sizing, wide text-size scaling presets, and valid CSS variables', () => {
     expect(capacitorConfig.plugins?.StatusBar?.overlaysWebView).toBe(true);
 
     const css = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
     expect(css).toContain('html.capacitor-android');
-    expect(css).toContain('font-size: calc(20.5px * var(--ui-scale));');
+    expect(css).not.toContain('font-size: calc(20.5px * var(--ui-scale));');
+    expect(css).toContain('font-size: calc(17.5px * var(--ui-scale));');
     expect(css).toContain('--ui-scale: 0.85;');
     expect(css).toContain('--ui-scale: 1.2;');
     expect(css).toContain('--ui-scale: 1.4;');

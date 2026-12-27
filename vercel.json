@@ -4,7 +4,8 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.ts": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "dist/index.html"
     }
   },
   "headers": [
@@ -41,6 +42,13 @@
       ]
     },
     {
+      "source": "/manifest.webmanifest",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Content-Type", "value": "application/manifest+json; charset=utf-8" }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
@@ -48,6 +56,34 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/.well-known/assetlinks.json",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/post/:id",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/reels/:id",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/watch/:id",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/videos/:id",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/u/:username",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/@:username",
+      "destination": "/api/index"
+    },
     {
       "source": "/api/(.*)",
       "destination": "/api/index"

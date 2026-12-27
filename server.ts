@@ -5,6 +5,7 @@ import path from 'path';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { createExpressApp } from './src/server/app.ts';
+import { registerSeoRoutes } from './src/server/seoAndLinks.ts';
 import { setupWebSocketServer } from './src/server/ws.ts';
 
 async function startServer() {
@@ -20,8 +21,13 @@ async function startServer() {
       server: { middlewareMode: true, hmr: false },
       appType: 'spa',
     });
+    registerSeoRoutes(app, {
+      isDevMode: true,
+      transformDevHtml: (url, html) => vite.transformIndexHtml(url, html),
+    });
     app.use(vite.middlewares);
   } else {
+    registerSeoRoutes(app);
     const distDir = path.resolve(process.cwd(), 'dist');
     const applyNoCacheHeaders = (res: express.Response) => {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import {recoverFromStaleChunk} from './lib/liveUpdater';
 import {registerMediaServiceWorker} from './lib/mediaCache';
 import {
   isBundledCapacitorOrigin,
@@ -11,6 +12,13 @@ import {
 
 syncNativeRootClasses();
 syncUiScaleAttribute();
+
+if (typeof window !== 'undefined' && import.meta.env.PROD) {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    void recoverFromStaleChunk();
+  });
+}
 
 if (isNativeMobileApp() && isBundledCapacitorOrigin()) {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {

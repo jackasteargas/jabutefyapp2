@@ -5,9 +5,12 @@ import {
   integer,
   boolean,
   timestamp,
+  uuid,
   uniqueIndex,
   index,
+  check,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 export const users = pgTable(
   'users',
@@ -158,6 +161,8 @@ export const posts = pgTable(
     content: text('content').notNull().default(''),
     linkUrl: text('link_url').notNull().default(''),
     linkTitle: text('link_title').notNull().default(''),
+    linkDescription: text('link_description').notNull().default(''),
+    linkImage: text('link_image').notNull().default(''),
     location: text('location').notNull().default(''),
     audience: text('audience').notNull().default('public'), // public | friends | only_me
     viewCount: integer('view_count').notNull().default(0),
@@ -194,6 +199,7 @@ export const postMedia = pgTable(
     height: integer('height').notNull().default(0),
     allowDownloads: boolean('allow_downloads').notNull().default(true),
     subtitlesJson: text('subtitles_json').notNull().default('[]'),
+    blurDataUrl: text('blur_data_url').notNull().default(''),
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (table) => [index('post_media_post_idx').on(table.postId)]
@@ -213,6 +219,28 @@ export const postReactions = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [uniqueIndex('post_reactions_unique').on(table.postId, table.userId)]
+);
+
+export const postRatings = pgTable(
+  'post_ratings',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    postId: integer('post_id')
+      .references(() => posts.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    rating: integer('rating').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('post_ratings_post_user_unique').on(table.postId, table.userId),
+    index('post_ratings_post_id_idx').on(table.postId),
+    index('post_ratings_user_id_idx').on(table.userId),
+    check('post_ratings_rating_check', sql`${table.rating} >= 1 AND ${table.rating} <= 5`),
+  ]
 );
 
 export const comments = pgTable(
@@ -648,5 +676,27 @@ export const moderationQueue = pgTable(
   (table) => [
     index('moderation_queue_status_idx').on(table.status, table.createdAt),
     index('moderation_queue_target_idx').on(table.targetType, table.targetId),
+  ]
+);
+
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    platform: text('platform').notNull().default('web'), // web | android | ios
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull().default(''),
+    auth: text('auth').notNull().default(''),
+    fcmToken: text('fcm_token').notNull().default(''),
+    userAgent: text('user_agent').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('push_subscriptions_user_endpoint_unique').on(table.userId, table.endpoint),
+    index('push_subscriptions_user_idx').on(table.userId),
   ]
 );

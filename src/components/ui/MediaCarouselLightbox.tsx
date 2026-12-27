@@ -25,6 +25,7 @@ export interface MediaSlideItem {
   caption: string;
   width?: number;
   height?: number;
+  blurDataUrl?: string;
 }
 
 export interface HeartBurstPoint {
@@ -42,7 +43,7 @@ export function DoubleTapHeartOverlay({ bursts }: { bursts: HeartBurstPoint[] })
         <React.Fragment key={b.id}>
           <span
             style={{ left: `${b.xPct}%`, top: `${b.yPct}%` }}
-            className="animate-heart-burst-ring absolute h-16 w-16 rounded-full border-[3px] border-[#F33E58]/80"
+            className="animate-heart-burst-ring absolute h-16 w-16 rounded-full border-[3px] border-[#A78BFA]/85"
             aria-hidden="true"
           />
           <span
@@ -53,10 +54,24 @@ export function DoubleTapHeartOverlay({ bursts }: { bursts: HeartBurstPoint[] })
                 '--burst-rot': `${b.rotDeg}deg`,
               } as React.CSSProperties
             }
-            className="animate-heart-burst absolute drop-shadow-[0_6px_20px_rgba(243,62,88,0.58)]"
+            className="animate-heart-burst absolute drop-shadow-[0_6px_22px_rgba(139,92,246,0.68)]"
           >
-            <svg className="h-[82px] w-[82px] text-[#F33E58]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+            <svg className="h-[82px] w-[82px]" viewBox="0 0 24 24" aria-hidden="true">
+              <defs>
+                <linearGradient id={`star-burst-grad-${b.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#C4B5FD" />
+                  <stop offset="50%" stopColor="#8B5CF6" />
+                  <stop offset="100%" stopColor="#60A5FA" />
+                </linearGradient>
+              </defs>
+              <path
+                fill={`url(#star-burst-grad-${b.id})`}
+                stroke="#FFFFFF"
+                strokeOpacity="0.45"
+                strokeWidth="0.6"
+                strokeLinejoin="round"
+                d="M12 2.4l2.9 5.88 6.49.94-4.7 4.58 1.11 6.46L12 17.21l-5.8 3.05 1.11-6.46-4.7-4.58 6.49-.94L12 2.4z"
+              />
             </svg>
           </span>
         </React.Fragment>
@@ -332,6 +347,7 @@ export function FeedMediaCarousel({
       >
         <SmoothImage
           src={item.url}
+          blurDataUrl={item.blurDataUrl}
           alt={item.caption || 'Post photo'}
           onDimensions={handleSingleDimensions}
           wrapperStyle={
@@ -421,6 +437,7 @@ export function FeedMediaCarousel({
               >
                 <SmoothImage
                   src={m.url}
+                  blurDataUrl={m.blurDataUrl}
                   alt={m.caption || `Photo ${idx + 1}`}
                   wrapperClassName="h-full bg-black"
                   className="h-full w-full object-cover"

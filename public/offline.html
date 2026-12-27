@@ -207,8 +207,29 @@
           retryBtn.addEventListener('click', goLive);
         }
 
+        var lastProbeAt = 0;
+        function probeAndReconnect() {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+          var now = Date.now();
+          if (now - lastProbeAt < 3000) return;
+          lastProbeAt = now;
+          var probeTarget = liveUrl ? liveUrl + '/version.json?t=' + now : './version.json?t=' + now;
+          fetch(probeTarget, { method: 'GET', mode: 'no-cors', cache: 'no-store' })
+            .then(function () {
+              goLive();
+            })
+            .catch(function () {});
+        }
+
         window.addEventListener('online', function () {
           setTimeout(goLive, 350);
+        });
+
+        window.addEventListener('focus', probeAndReconnect);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') {
+            probeAndReconnect();
+          }
         });
       })();
     </script>

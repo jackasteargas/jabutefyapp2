@@ -10,6 +10,7 @@ import {
   mediaAssets,
   postDrafts,
   postMedia,
+  postRatings,
   postReactions,
   posts,
   savedPosts,
@@ -17,7 +18,7 @@ import {
   userBlocks,
   users,
 } from '../../db/schema.ts';
-import { optionalAuth, requireAuth, type AuthRequest } from '../auth.ts';
+import { optionalAuth, rateLimit, requireAuth, type AuthRequest } from '../auth.ts';
 import {
   canCommentOnAuthorPost,
   canViewFriendsList,
@@ -32,7 +33,9 @@ import {
   getUserFollowCountsMap,
   hydratePosts,
   isSafeMediaOrHttpUrl,
+  notifyMentionedUsers,
 } from '../helpers.ts';
+import { fetchSafeLinkPreview } from '../linkPreview.ts';
 import { broadcastAll, broadcastToAdmins, broadcastToUser, getOnlineUserIds } from '../ws.ts';
 import {
   classifyPostTargetType,
@@ -236,6 +239,65 @@ export function registerSocialRoutes(app: Express) {
     } catch (err) {
       console.error('Suggestions query failed:', err);
       return res.status(500).json({ error: 'Failed to load friend suggestions' });
+    }
+  });
+
+  app.get('/api/users/mention-search', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser || null;
+    const rawQuery = String(req.query.q || '').trim().replace(/^@+/, '').toLowerCase();
+    try {
+      const [friendIds, blockedIds] = await Promise.all([
+        me ? getFriendIds(me.id) : Promise.resolve(new Set<number>()),
+        me ? getBlockedUserIds(me.id) : Promise.resolve(new Set<number>()),
+      ]);
+
+      const candidates = await db
+        .select()
+        .from(users)
+        .where(eq(users.status, 'active'))
+        .orderBy(desc(users.lastSeenAt))
+        .limit(120);
+
+      const onlineSet = getOnlineUserIds();
+      const filtered = candidates
+        .filter((u) => {
+          if (blockedIds.has(u.id)) return false;
+          if (!u.privacySearchable && !friendIds.has(u.id) && u.id !== me?.id) return false;
+          if (!rawQuery) return friendIds.has(u.id) || u.id !== me?.id;
+          const full = `${u.firstName} ${u.lastName}`.toLowerCase();
+          return (
+            u.username.toLowerCase().includes(rawQuery) ||
+            full.includes(rawQuery)
+          );
+        })
+        .sort((a, b) => {
+          const aFriend = friendIds.has(a.id) ? 1 : 0;
+          const bFriend = friendIds.has(b.id) ? 1 : 0;
+          if (aFriend !== bFriend) return bFriend - aFriend;
+          const aPrefix = rawQuery && a.username.toLowerCase().startsWith(rawQuery) ? 1 : 0;
+          const bPrefix = rawQuery && b.username.toLowerCase().startsWith(rawQuery) ? 1 : 0;
+          if (aPrefix !== bPrefix) return bPrefix - aPrefix;
+          return 0;
+        })
+        .slice(0, 6)
+        .map((u) => sanitizeUserPublic(u, onlineSet));
+
+      return res.json({ users: filtered });
+    } catch {
+      return res.status(500).json({ error: 'Failed to search users' });
+    }
+  });
+
+  app.get('/api/links/preview', requireAuth, rateLimit(20, 60_000), async (req: AuthRequest, res: Response) => {
+    const rawUrl = String(req.query.url || '').trim();
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+      return res.status(400).json({ error: 'Valid http:// or https:// URL is required' });
+    }
+    try {
+      const preview = await fetchSafeLinkPreview(rawUrl);
+      return res.json({ preview });
+    } catch (err: any) {
+      return res.status(422).json({ error: err?.message || 'Unable to preview link' });
     }
   });
 
@@ -992,9 +1054,12 @@ export function registerSocialRoutes(app: Express) {
           .map((u) => sanitizeUserPublic(u, onlineSet));
       }
 
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Vary', 'Authorization, Cookie');
+
       return res.json({
         posts: paged,
-        hasMore: offset + limit < totalCount,
+        hasMore: offset + paged.length < totalCount,
         nextOffset: offset + paged.length,
         ...(itemScores ? { itemScores } : {}),
         ...(filter === 'following' ? { followingCreators } : {}),
@@ -1142,6 +1207,13 @@ export function registerSocialRoutes(app: Express) {
     location: z.string().max(120).optional().default(''),
     linkUrl: z.string().max(500).optional().default(''),
     linkTitle: z.string().max(200).optional().default(''),
+    linkDescription: z.string().max(320).optional().default(''),
+    linkImage: z
+      .string()
+      .max(500)
+      .refine(isSafeMediaOrHttpUrl, 'Link image URL must be a valid http(s) URL')
+      .optional()
+      .default(''),
     eventId: z.number().int().positive().nullable().optional(),
     sharedPostId: z.number().int().positive().nullable().optional(),
     media: z
@@ -1165,6 +1237,12 @@ export function registerSocialRoutes(app: Express) {
           width: z.number().int().min(0).max(16384).optional().default(0),
           height: z.number().int().min(0).max(16384).optional().default(0),
           allowDownloads: z.boolean().optional().default(true),
+          blurDataUrl: z
+            .string()
+            .max(2000)
+            .regex(/^(?:data:image\/(?:jpeg|webp|png);base64,[A-Za-z0-9+/=]+)?$/)
+            .optional()
+            .default(''),
           subtitles: z
             .array(
               z.object({
@@ -1271,6 +1349,8 @@ export function registerSocialRoutes(app: Express) {
           content: data.content.trim(),
           linkUrl: data.linkUrl.trim(),
           linkTitle: data.linkTitle.trim(),
+          linkDescription: data.linkDescription.trim(),
+          linkImage: data.linkImage.trim(),
           location: data.location.trim(),
           audience: data.audience,
           moderationStatus: finalModerationStatus,
@@ -1344,6 +1424,7 @@ export function registerSocialRoutes(app: Express) {
             height: m.height ?? 0,
             allowDownloads: m.allowDownloads ?? true,
             subtitlesJson: JSON.stringify(m.subtitles ?? []),
+            blurDataUrl: m.blurDataUrl || '',
             sortOrder: idx,
           }))
         );
@@ -1375,6 +1456,22 @@ export function registerSocialRoutes(app: Express) {
             dedupeKey: `share_${me.id}_${created.id}`,
           });
         }
+      }
+
+      if (
+        created.audience !== 'only_me' &&
+        !created.isDeleted &&
+        created.moderationStatus !== 'hidden' &&
+        created.moderationStatus !== 'removed'
+      ) {
+        await notifyMentionedUsers({
+          text: created.content,
+          actorId: me.id,
+          actorName: me.firstName || me.username,
+          postId: created.id,
+          dedupePrefix: `mention_post_${created.id}`,
+          sourceLabel: 'post',
+        });
       }
 
       const [hydrated] = await hydratePosts([created], me.id);
@@ -1504,6 +1601,432 @@ export function registerSocialRoutes(app: Express) {
       return res.json({ viewCount: updated.viewCount });
     } catch {
       return res.status(500).json({ error: 'Failed to record view' });
+    }
+  });
+
+  // ---------------- STAR RATINGS ----------------
+  app.get('/api/posts/:id/rating', optionalAuth, async (req: AuthRequest, res: Response) => {
+    const viewer = req.currentUser || null;
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId) || postId <= 0) {
+      return res.status(400).json({ error: 'Invalid post ID' });
+    }
+
+    try {
+      const postRows = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.id, postId), eq(posts.isDeleted, false)))
+        .limit(1);
+      const targetPost = postRows[0];
+      if (!targetPost) {
+        return res.status(404).json({ error: 'Post not found' });
+      }
+
+      if (targetPost.audience !== 'public') {
+        const [authorRows, friendIds, blockedIds] = await Promise.all([
+          db.select().from(users).where(eq(users.id, targetPost.authorId)).limit(1),
+          viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+          viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+        ]);
+        const allowed = canViewPost({
+          viewerId: viewer?.id ?? null,
+          authorId: targetPost.authorId,
+          audience: targetPost.audience,
+          authorPrivacyPosts: authorRows[0]?.privacyPosts || 'friends',
+          friendIds,
+          blockedIds,
+        });
+        if (!allowed) {
+          return res.status(403).json({ error: 'You do not have access to this post' });
+        }
+      }
+
+      const [distRows, myRows] = await Promise.all([
+        db
+          .select({
+            rating: postRatings.rating,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(postRatings)
+          .where(eq(postRatings.postId, postId))
+          .groupBy(postRatings.rating),
+        viewer
+          ? db
+              .select({ rating: postRatings.rating })
+              .from(postRatings)
+              .where(and(eq(postRatings.postId, postId), eq(postRatings.userId, viewer.id)))
+              .limit(1)
+          : Promise.resolve([]),
+      ]);
+
+      const distribution: Record<1 | 2 | 3 | 4 | 5, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+      let ratingCount = 0;
+      let weightedSum = 0;
+      for (const row of distRows) {
+        const star = Number(row.rating) as 1 | 2 | 3 | 4 | 5;
+        const cnt = Number(row.count) || 0;
+        if (star >= 1 && star <= 5) {
+          distribution[star] = cnt;
+          ratingCount += cnt;
+          weightedSum += star * cnt;
+        }
+      }
+      const averageRating = ratingCount > 0 ? Math.round((weightedSum / ratingCount) * 100) / 100 : 0;
+      const myRating = myRows[0] ? Number(myRows[0].rating) : null;
+
+      return res.json({
+        postId,
+        ratingCount,
+        averageRating,
+        distribution,
+        myRating,
+        canRate: Boolean(viewer && viewer.id !== targetPost.authorId),
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to load rating summary' });
+    }
+  });
+
+  app.post('/api/posts/:id/rating', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const postId = Number(req.params.id);
+    const schema = z.object({
+      rating: z.number().int().min(1).max(5),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!Number.isInteger(postId) || postId <= 0 || !parsed.success) {
+      return res.status(400).json({ error: 'Rating must be an integer between 1 and 5' });
+    }
+
+    try {
+      const postRows = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.id, postId), eq(posts.isDeleted, false)))
+        .limit(1);
+      const targetPost = postRows[0];
+      if (!targetPost) {
+        return res.status(404).json({ error: 'Post not found' });
+      }
+
+      if (targetPost.authorId === me.id) {
+        return res.status(403).json({ error: 'You cannot rate your own post' });
+      }
+
+      if (targetPost.audience !== 'public') {
+        const [authorRows, friendIds, blockedIds] = await Promise.all([
+          db.select().from(users).where(eq(users.id, targetPost.authorId)).limit(1),
+          getFriendIds(me.id),
+          getBlockedUserIds(me.id),
+        ]);
+        const allowed = canViewPost({
+          viewerId: me.id,
+          authorId: targetPost.authorId,
+          audience: targetPost.audience,
+          authorPrivacyPosts: authorRows[0]?.privacyPosts || 'friends',
+          friendIds,
+          blockedIds,
+        });
+        if (!allowed) {
+          return res.status(403).json({ error: 'You do not have access to rate this post' });
+        }
+      }
+
+      await db
+        .insert(postRatings)
+        .values({
+          postId,
+          userId: me.id,
+          rating: parsed.data.rating,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [postRatings.postId, postRatings.userId],
+          set: {
+            rating: parsed.data.rating,
+            updatedAt: new Date(),
+          },
+        });
+
+      const distRows = await db
+        .select({
+          rating: postRatings.rating,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(postRatings)
+        .where(eq(postRatings.postId, postId))
+        .groupBy(postRatings.rating);
+
+      const distribution: Record<1 | 2 | 3 | 4 | 5, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+      let ratingCount = 0;
+      let weightedSum = 0;
+      for (const row of distRows) {
+        const star = Number(row.rating) as 1 | 2 | 3 | 4 | 5;
+        const cnt = Number(row.count) || 0;
+        if (star >= 1 && star <= 5) {
+          distribution[star] = cnt;
+          ratingCount += cnt;
+          weightedSum += star * cnt;
+        }
+      }
+      const averageRating = ratingCount > 0 ? Math.round((weightedSum / ratingCount) * 100) / 100 : 0;
+
+      const payload = {
+        postId,
+        actorId: me.id,
+        myRating: parsed.data.rating,
+        ratingCount,
+        averageRating,
+      };
+      if (targetPost.audience === 'only_me') {
+        broadcastToUser(me.id, 'post:rating', payload);
+      } else {
+        broadcastAll('post:rating', payload);
+      }
+
+      return res.json({
+        postId,
+        myRating: parsed.data.rating,
+        ratingCount,
+        averageRating,
+        distribution,
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to submit rating' });
+    }
+  });
+
+  app.delete('/api/posts/:id/rating', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId) || postId <= 0) {
+      return res.status(400).json({ error: 'Invalid post ID' });
+    }
+
+    try {
+      const postRows = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.id, postId), eq(posts.isDeleted, false)))
+        .limit(1);
+      const targetPost = postRows[0];
+      if (!targetPost) {
+        return res.status(404).json({ error: 'Post not found' });
+      }
+
+      await db
+        .delete(postRatings)
+        .where(and(eq(postRatings.postId, postId), eq(postRatings.userId, me.id)));
+
+      const distRows = await db
+        .select({
+          rating: postRatings.rating,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(postRatings)
+        .where(eq(postRatings.postId, postId))
+        .groupBy(postRatings.rating);
+
+      const distribution: Record<1 | 2 | 3 | 4 | 5, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+      let ratingCount = 0;
+      let weightedSum = 0;
+      for (const row of distRows) {
+        const star = Number(row.rating) as 1 | 2 | 3 | 4 | 5;
+        const cnt = Number(row.count) || 0;
+        if (star >= 1 && star <= 5) {
+          distribution[star] = cnt;
+          ratingCount += cnt;
+          weightedSum += star * cnt;
+        }
+      }
+      const averageRating = ratingCount > 0 ? Math.round((weightedSum / ratingCount) * 100) / 100 : 0;
+
+      const payload = {
+        postId,
+        actorId: me.id,
+        myRating: null as number | null,
+        ratingCount,
+        averageRating,
+      };
+      if (targetPost.audience === 'only_me') {
+        broadcastToUser(me.id, 'post:rating', payload);
+      } else {
+        broadcastAll('post:rating', payload);
+      }
+
+      return res.json({
+        postId,
+        myRating: null,
+        ratingCount,
+        averageRating,
+        distribution,
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to remove rating' });
+    }
+  });
+
+  // ---------------- REPOST TOGGLE ----------------
+  app.post('/api/posts/:id/repost', requireAuth, async (req: AuthRequest, res: Response) => {
+    const me = req.currentUser!;
+    const rawPostId = Number(req.params.id);
+    if (!Number.isInteger(rawPostId) || rawPostId <= 0) {
+      return res.status(400).json({ error: 'Invalid post ID' });
+    }
+
+    try {
+      const postRows = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.id, rawPostId), eq(posts.isDeleted, false)))
+        .limit(1);
+      const sourcePost = postRows[0];
+      if (!sourcePost) {
+        return res.status(404).json({ error: 'Post not found' });
+      }
+
+      const originalPostId = sourcePost.sharedPostId || sourcePost.id;
+      const originalRows =
+        originalPostId === sourcePost.id
+          ? [sourcePost]
+          : await db
+              .select()
+              .from(posts)
+              .where(and(eq(posts.id, originalPostId), eq(posts.isDeleted, false)))
+              .limit(1);
+      const originalPost = originalRows[0];
+      if (!originalPost) {
+        return res.status(404).json({ error: 'Original post not found' });
+      }
+
+      if (originalPost.audience !== 'public') {
+        const [authorRows, friendIds, blockedIds] = await Promise.all([
+          db.select().from(users).where(eq(users.id, originalPost.authorId)).limit(1),
+          getFriendIds(me.id),
+          getBlockedUserIds(me.id),
+        ]);
+        const allowed = canViewPost({
+          viewerId: me.id,
+          authorId: originalPost.authorId,
+          audience: originalPost.audience,
+          authorPrivacyPosts: authorRows[0]?.privacyPosts || 'friends',
+          friendIds,
+          blockedIds,
+        });
+        if (!allowed) {
+          return res.status(403).json({ error: 'You do not have access to repost this post' });
+        }
+      }
+
+      const existing = await db
+        .select()
+        .from(posts)
+        .where(
+          and(
+            eq(posts.authorId, me.id),
+            eq(posts.sharedPostId, originalPost.id),
+            eq(posts.isDeleted, false),
+            eq(posts.content, '')
+          )
+        )
+        .limit(1);
+
+      if (existing.length > 0) {
+        const removed = existing[0];
+        await db
+          .update(posts)
+          .set({ isDeleted: true, updatedAt: new Date() })
+          .where(eq(posts.id, removed.id));
+
+        const [countRow] = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(posts)
+          .where(
+            and(
+              eq(posts.sharedPostId, originalPost.id),
+              eq(posts.isDeleted, false),
+              sql`${posts.moderationStatus} NOT IN ('hidden', 'removed')`
+            )
+          );
+        const repostCount = Number(countRow?.count) || 0;
+
+        broadcastAll('post:deleted', { postId: removed.id });
+        broadcastAll('post:repost', {
+          postId: originalPost.id,
+          actorId: me.id,
+          reposted: false,
+          repostCount,
+        });
+
+        return res.json({
+          reposted: false,
+          repostCount,
+          removedPostId: removed.id,
+          originalPostId: originalPost.id,
+        });
+      }
+
+      if (originalPost.authorId === me.id) {
+        return res.status(403).json({ error: 'You cannot repost your own post' });
+      }
+
+      const [created] = await db
+        .insert(posts)
+        .values({
+          authorId: me.id,
+          sharedPostId: originalPost.id,
+          postType: 'shared',
+          content: '',
+          audience: 'public',
+          moderationStatus: 'approved',
+          isDeleted: false,
+        })
+        .returning();
+
+      await createNotification({
+        recipientId: originalPost.authorId,
+        actorId: me.id,
+        type: 'share',
+        entityType: 'post',
+        entityId: created.id,
+        message: `${me.firstName || me.username} reposted your post`,
+        dedupeKey: `repost_${me.id}_${originalPost.id}`,
+      });
+
+      const [countRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(posts)
+        .where(
+          and(
+            eq(posts.sharedPostId, originalPost.id),
+            eq(posts.isDeleted, false),
+            sql`${posts.moderationStatus} NOT IN ('hidden', 'removed')`
+          )
+        );
+      const repostCount = Number(countRow?.count) || 0;
+
+      const [hydrated] = await hydratePosts([created], me.id);
+      if (hydrated) {
+        broadcastAll('post:created', {
+          post: { ...hydrated, myReaction: null, myRating: null, isReposted: false, isSaved: false },
+        });
+      }
+      broadcastAll('post:repost', {
+        postId: originalPost.id,
+        actorId: me.id,
+        reposted: true,
+        repostCount,
+      });
+
+      return res.status(201).json({
+        reposted: true,
+        repostCount,
+        originalPostId: originalPost.id,
+        post: hydrated,
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to toggle repost' });
     }
   });
 
@@ -1781,12 +2304,16 @@ export function registerSocialRoutes(app: Express) {
         dedupeKey: `comment_${created.id}`,
       });
 
+      let parentAuthorId: number | null = null;
       if (parsed.data.parentId) {
         const parentRows = await db
           .select()
           .from(comments)
           .where(eq(comments.id, parsed.data.parentId))
           .limit(1);
+        if (parentRows[0]) {
+          parentAuthorId = parentRows[0].authorId;
+        }
         if (parentRows[0] && parentRows[0].authorId !== post.authorId) {
           await createNotification({
             recipientId: parentRows[0].authorId,
@@ -1798,6 +2325,23 @@ export function registerSocialRoutes(app: Express) {
             dedupeKey: `reply_${created.id}`,
           });
         }
+      }
+
+      if (
+        post.audience !== 'only_me' &&
+        !created.isDeleted &&
+        created.moderationStatus !== 'hidden' &&
+        created.moderationStatus !== 'removed'
+      ) {
+        await notifyMentionedUsers({
+          text: cleanContent,
+          actorId: me.id,
+          actorName: me.firstName || me.username,
+          postId: post.id,
+          dedupePrefix: `mention_comment_${created.id}`,
+          sourceLabel: 'comment',
+          excludeUserIds: [post.authorId, ...(parentAuthorId ? [parentAuthorId] : [])],
+        });
       }
 
       const commentPayload = {

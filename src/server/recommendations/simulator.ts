@@ -212,6 +212,11 @@ function makeFixturePost(
     reactionCounts: opts.reactionCounts ?? {},
     totalReactions: opts.totalReactions ?? 0,
     myReaction: null,
+    ratingCount: 0,
+    averageRating: 0,
+    myRating: null,
+    repostCount: 0,
+    isReposted: false,
     commentCount: opts.commentCount ?? 0,
     isSaved: false,
   };

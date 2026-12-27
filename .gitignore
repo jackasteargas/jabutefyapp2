@@ -13,4 +13,6 @@ uploads/
 *.jks
 *.keystore
 android/app/build/
+android/build/
 android/.gradle/
+android/local.properties

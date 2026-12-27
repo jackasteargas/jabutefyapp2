@@ -10,9 +10,50 @@ import {
 const CACHE_NAME = 'jabutefy-media-v1';
 const MAX_CACHEABLE_BYTES = 35 * 1024 * 1024; // 35MB cap per video for safe mobile RAM/disk usage
 const MAX_BLOB_ENTRIES = 12;
+const MAX_CONCURRENT_PREFETCHES = 2;
 
 const blobUrlCache = new Map<string, string>();
 const inFlightPrefetches = new Map<string, Promise<string | null>>();
+let activePrefetchCount = 0;
+const prefetchWaiters: Array<() => void> = [];
+
+function shouldSkipBackgroundPrefetch(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const conn = (navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  }).connection;
+  if (!conn) return false;
+  if (conn.saveData) return true;
+  return conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g';
+}
+
+async function acquirePrefetchSlot(): Promise<void> {
+  if (activePrefetchCount < MAX_CONCURRENT_PREFETCHES) {
+    activePrefetchCount += 1;
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    prefetchWaiters.push(resolve);
+  });
+  activePrefetchCount += 1;
+}
+
+function releasePrefetchSlot(): void {
+  activePrefetchCount = Math.max(0, activePrefetchCount - 1);
+  const next = prefetchWaiters.shift();
+  if (next) next();
+}
+
+export function clearMediaMemoryCache(): void {
+  for (const blobUrl of blobUrlCache.values()) {
+    try {
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      // Ignore revoke errors
+    }
+  }
+  blobUrlCache.clear();
+}
 
 function supportsCacheStorage(): boolean {
   return typeof window !== 'undefined' && 'caches' in window;
@@ -84,7 +125,7 @@ export async function getCachedMediaUrl(url: string): Promise<string | null> {
 
 /** Background warm-up: downloads eligible video into persistent Cache Storage + RAM blob URL */
 export function prefetchMediaToCache(url: string): Promise<string | null> {
-  if (typeof window === 'undefined' || !isCacheableUrl(url)) {
+  if (typeof window === 'undefined' || !isCacheableUrl(url) || shouldSkipBackgroundPrefetch()) {
     return Promise.resolve(null);
   }
   const mem = getMemoryCachedUrl(url);
@@ -94,6 +135,7 @@ export function prefetchMediaToCache(url: string): Promise<string | null> {
   if (pending) return pending;
 
   const task = (async (): Promise<string | null> => {
+    await acquirePrefetchSlot();
     try {
       // Check persistent Cache Storage first
       const existing = await getCachedMediaUrl(url);
@@ -135,6 +177,7 @@ export function prefetchMediaToCache(url: string): Promise<string | null> {
     } catch {
       return null;
     } finally {
+      releasePrefetchSlot();
       inFlightPrefetches.delete(url);
     }
   })();

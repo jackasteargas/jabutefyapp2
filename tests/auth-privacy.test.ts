@@ -289,12 +289,13 @@ describe('Production Backend, Storage & Schema Safety', () => {
     }
   });
 
-  it('includes all 41 PostgreSQL tables in supabase/schema.sql', async () => {
+  it('includes all 42 PostgreSQL tables in supabase/schema.sql', async () => {
     const fs = await import('fs');
     const path = await import('path');
     const sqlText = fs.readFileSync(path.resolve(process.cwd(), 'supabase/schema.sql'), 'utf8');
     const tables = sqlText.match(/CREATE TABLE IF NOT EXISTS public\./g) || [];
-    expect(tables.length).toBe(41);
+    expect(tables.length).toBe(42);
+    expect(sqlText).toContain('CREATE TABLE IF NOT EXISTS public.push_subscriptions');
   });
 
   it('reports accurate health and enforces real database mode without mock fallback under VERCEL=1', async () => {

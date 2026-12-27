@@ -9,6 +9,8 @@ import { registerVideoRoutes } from './routes/videoRoutes.ts';
 import { registerCommunityRoutes } from './routes/communityRoutes.ts';
 import { registerAdminRoutes } from './routes/adminRoutes.ts';
 import { primeSmartStudioCache, registerSmartStudioRoutes } from './smart-studio/index.ts';
+import { registerPushRoutes } from './routes/pushRoutes.ts';
+import { registerWellKnownRoutes } from './seoAndLinks.ts';
 import { openApiSpec } from './openapi.ts';
 import { isDatabaseConfigured } from '../db/index.ts';
 import { isR2Configured } from './storage.ts';
@@ -109,6 +111,8 @@ export async function createExpressApp(): Promise<Express> {
   registerCommunityRoutes(app);
   registerAdminRoutes(app);
   registerSmartStudioRoutes(app);
+  registerPushRoutes(app);
+  registerWellKnownRoutes(app);
 
   return app;
 }

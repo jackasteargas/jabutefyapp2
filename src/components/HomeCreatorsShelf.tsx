@@ -321,7 +321,7 @@ export function HomeCreatorsShelf({
         <div
           ref={railRef}
           onScroll={updateScrollEdges}
-          className="flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-[var(--apk-card-px)] no-scrollbar sm:gap-2.5 sm:px-4"
+          className="flex snap-x snap-mandatory gap-2 overflow-x-auto scroll-smooth px-[var(--apk-card-px)] no-scrollbar sm:gap-2 sm:px-4"
         >
           {creators.map((creator) => {
             const status: FollowState =
@@ -334,10 +334,10 @@ export function HomeCreatorsShelf({
             return (
               <article
                 key={creator.id}
-                className="group relative flex w-[11.25rem] shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.06)] sm:w-[11.75rem]"
+                className="group relative flex w-[7.75rem] shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.06)] sm:w-[8.25rem]"
               >
                 {/* Top Photo + Dismiss X */}
-                <div className="relative aspect-square w-full overflow-hidden bg-[var(--fb-surface-alt)]">
+                <div className="relative h-[6.75rem] w-full overflow-hidden bg-[var(--fb-surface-alt)] sm:h-[7.25rem]">
                   <button
                     type="button"
                     onClick={() => onOpenProfile(creator.username)}
@@ -351,25 +351,25 @@ export function HomeCreatorsShelf({
                     type="button"
                     onClick={() => onDismissCreator(creator.id)}
                     aria-label={`Remove ${creator.fullName} from suggestions`}
-                    className="absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-[2px] transition-colors hover:bg-black/75 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                    className="absolute right-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-[2px] transition-colors hover:bg-black/75 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                   >
-                    <X className="h-4 w-4 stroke-[2.4]" />
+                    <X className="h-3.5 w-3.5 stroke-[2.4]" />
                   </button>
                 </div>
 
                 {/* Details + Follow Button */}
-                <div className="flex flex-1 flex-col justify-between p-3 sm:p-2.5">
+                <div className="flex flex-1 flex-col justify-between p-2">
                   <div className="min-w-0">
                     <button
                       type="button"
                       onClick={() => onOpenProfile(creator.username)}
-                      className="inline-flex w-full items-center gap-1 truncate text-left text-[length:var(--apk-post-author-sm-size)] font-bold leading-snug text-[var(--fb-ink)] hover:underline focus-visible:outline-none"
+                      className="inline-flex w-full items-center gap-0.5 truncate text-left text-[0.78rem] font-bold leading-tight text-[var(--fb-ink)] hover:underline focus-visible:outline-none"
                     >
                       <span className="truncate">{creator.fullName}</span>
                       {creator.isVerified && <VerifiedBadge size="xs" />}
                     </button>
 
-                    <div className="mt-0.5 flex min-h-[1.375rem] items-center gap-1.5 text-[length:var(--apk-post-meta-sm-size)] text-[var(--fb-ink-muted)]">
+                    <div className="mt-0.5 flex min-h-[1rem] items-center gap-1 text-[0.68rem] text-[var(--fb-ink-muted)]">
                       {creator.mutualCount && creator.mutualCount > 0 ? (
                         <>
                           {mutualAvatar?.avatarUrl ? (
@@ -377,16 +377,15 @@ export function HomeCreatorsShelf({
                               src={mutualAvatar.avatarUrl}
                               alt=""
                               referrerPolicy="no-referrer"
-                              className="h-4 w-4 shrink-0 rounded-full object-cover"
+                              className="h-3.5 w-3.5 shrink-0 rounded-full object-cover"
                             />
                           ) : (
-                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--fb-blue-soft)] text-[0.6875rem] font-bold text-[var(--fb-blue)]">
+                            <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[var(--fb-blue-soft)] text-[0.6rem] font-bold text-[var(--fb-blue)]">
                               {(mutualAvatar?.fullName || 'M')[0]}
                             </span>
                           )}
                           <span className="truncate font-mono-tabular">
-                            {creator.mutualCount} mutual{' '}
-                            {creator.mutualCount === 1 ? 'friend' : 'friends'}
+                            {creator.mutualCount} mutual
                           </span>
                         </>
                       ) : followerCount > 0 ? (
@@ -409,7 +408,7 @@ export function HomeCreatorsShelf({
                       }
                       followMutation.mutate({ creatorId: creator.id, current: status });
                     }}
-                    className={`mt-3 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[length:var(--apk-post-meta-md-size)] font-semibold whitespace-nowrap transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:mt-2.5 sm:min-h-[36px] sm:py-1.5 ${
+                    className={`mt-2 flex min-h-[30px] w-full items-center justify-center gap-1 rounded-lg px-2 py-1 text-[0.72rem] font-semibold whitespace-nowrap transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] ${
                       isFollowing
                         ? 'bg-[var(--fb-button)] text-[var(--fb-ink-muted)] hover:bg-[var(--fb-button-hover)]'
                         : 'bg-[#E7F3FF] text-[#0866FF] hover:bg-[#D8EBFF] dark:bg-[#263951] dark:text-[#5AA7FF] dark:hover:bg-[#2F4663]'
@@ -417,12 +416,12 @@ export function HomeCreatorsShelf({
                   >
                     {isFollowing ? (
                       <>
-                        <Check className="h-4 w-4 shrink-0" />
+                        <Check className="h-3 w-3 shrink-0" />
                         <span>Following</span>
                       </>
                     ) : (
                       <>
-                        <UserPlus className="h-4 w-4 shrink-0" />
+                        <UserPlus className="h-3 w-3 shrink-0" />
                         <span>{status === 'incoming' ? 'Follow back' : 'Follow'}</span>
                       </>
                     )}
@@ -439,13 +438,13 @@ export function HomeCreatorsShelf({
           aria-label="Scroll creators left"
           tabIndex={canScrollLeft ? 0 : -1}
           onClick={() => scrollRail(-1)}
-          className={`absolute left-2.5 top-[96px] z-20 hidden h-11 w-11 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#65676B] shadow-md transition-[opacity,transform] duration-200 ease-out hover:bg-[#F5F6F7] hover:text-[#050505] active:[transform:translate3d(0,-50%,0)_scale(0.94)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] motion-reduce:transition-none dark:border-white/[0.12] dark:bg-[#2F3031] dark:text-[#E4E6EB] dark:hover:bg-[#3E4042] sm:flex ${
+          className={`absolute left-2 top-[58px] z-20 hidden h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#65676B] shadow-md transition-[opacity,transform] duration-200 ease-out hover:bg-[#F5F6F7] hover:text-[#050505] active:[transform:translate3d(0,-50%,0)_scale(0.94)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] motion-reduce:transition-none dark:border-white/[0.12] dark:bg-[#2F3031] dark:text-[#E4E6EB] dark:hover:bg-[#3E4042] sm:flex ${
             canScrollLeft
               ? 'opacity-100 [transform:translate3d(0,-50%,0)_scale(1)]'
               : 'pointer-events-none opacity-0 [transform:translate3d(0,-50%,0)_scale(0.9)]'
           }`}
         >
-          <ChevronLeft className="h-5 w-5 stroke-[2.2]" />
+          <ChevronLeft className="h-4 w-4 stroke-[2.2]" />
         </button>
 
         <button
@@ -453,13 +452,13 @@ export function HomeCreatorsShelf({
           aria-label="Scroll creators right"
           tabIndex={canScrollRight ? 0 : -1}
           onClick={() => scrollRail(1)}
-          className={`absolute right-2.5 top-[96px] z-20 hidden h-11 w-11 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#65676B] shadow-md transition-[opacity,transform] duration-200 ease-out hover:bg-[#F5F6F7] hover:text-[#050505] active:[transform:translate3d(0,-50%,0)_scale(0.94)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] motion-reduce:transition-none dark:border-white/[0.12] dark:bg-[#2F3031] dark:text-[#E4E6EB] dark:hover:bg-[#3E4042] sm:flex ${
+          className={`absolute right-2 top-[58px] z-20 hidden h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#65676B] shadow-md transition-[opacity,transform] duration-200 ease-out hover:bg-[#F5F6F7] hover:text-[#050505] active:[transform:translate3d(0,-50%,0)_scale(0.94)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF] motion-reduce:transition-none dark:border-white/[0.12] dark:bg-[#2F3031] dark:text-[#E4E6EB] dark:hover:bg-[#3E4042] sm:flex ${
             canScrollRight
               ? 'opacity-100 [transform:translate3d(0,-50%,0)_scale(1)]'
               : 'pointer-events-none opacity-0 [transform:translate3d(0,-50%,0)_scale(0.9)]'
           }`}
         >
-          <ChevronRight className="h-5 w-5 stroke-[2.2]" />
+          <ChevronRight className="h-4 w-4 stroke-[2.2]" />
         </button>
       </div>
     </Card>

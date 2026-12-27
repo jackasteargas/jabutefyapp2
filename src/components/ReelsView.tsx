@@ -26,6 +26,9 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { buildShareReelUrl } from '../lib/appRoutes';
+import { triggerHapticLight } from '../lib/haptics';
+import { shareContentNativeOrWeb } from '../lib/nativeShare';
 import {
   patchAuthorFollowInCaches,
   patchCommentReactionInCache,
@@ -587,6 +590,7 @@ function YouTubeWatchView({
       setLocalReaction(nextReaction);
       setLocalTotal(nextTotal);
       if (!wasLoved) {
+        triggerHapticLight();
         setLoveBurstKey((k) => k + 1);
       }
       patchPostInCaches(queryClient, post.id, (p) => ({
@@ -745,21 +749,15 @@ function YouTubeWatchView({
   const topPreviewComment = commentsList[0];
 
   const handleShare = async () => {
-    const shareUrl = `${window.location.origin}/?post=${post.id}`;
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: titleText, url: shareUrl });
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(shareUrl);
+    const shareUrl = buildShareReelUrl(post.id);
+    const result = await shareContentNativeOrWeb({
+      title: titleText,
+      text: description ? description.slice(0, 140) : titleText,
+      url: shareUrl,
+    });
+    if (result === 'copied') {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard blocked
     }
   };
 
@@ -1578,6 +1576,7 @@ function ReelSlide({
       setLocalReaction(nextReaction);
       setLocalTotal(nextTotal);
       if (!wasLoved) {
+        triggerHapticLight();
         setLoveBurstKey((k) => k + 1);
       }
       patchPostInCaches(queryClient, post.id, (p) => ({

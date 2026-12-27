@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 
 export const NATIVE_OAUTH_CALLBACK_URL = 'com.jabutefy.app://auth';
 const NATIVE_SESSION_STORAGE_KEY = 'jabutefy_native_session_token';
+const NATIVE_USER_STORAGE_KEY = 'jabutefy_native_session_user';
 const NATIVE_API_OVERRIDE_KEY = 'jabutefy_native_api_base_url';
 
 export function normalizeApiBaseUrl(raw?: string | null): string {
@@ -116,10 +117,11 @@ export function saveUiScalePreset(
 export function loadNativeApiBaseUrlOverride(native = isNativeMobileApp()): string {
   if (!native || typeof window === 'undefined') return '';
   try {
-    return normalizeApiBaseUrl(window.localStorage.getItem(NATIVE_API_OVERRIDE_KEY));
+    window.localStorage.removeItem(NATIVE_API_OVERRIDE_KEY);
   } catch {
-    return '';
+    // Ignore storage cleanup errors
   }
+  return '';
 }
 
 export function saveNativeApiBaseUrlOverride(
@@ -167,9 +169,9 @@ export function getBuildTimeLiveServerUrl(): string {
   try {
     const defined =
       typeof __CAPACITOR_SERVER_URL__ !== 'undefined' ? __CAPACITOR_SERVER_URL__ : '';
-    return normalizeApiBaseUrl(defined) || getBuildTimeApiBaseUrl();
+    return normalizeApiBaseUrl(defined);
   } catch {
-    return getBuildTimeApiBaseUrl();
+    return '';
   }
 }
 
@@ -352,6 +354,33 @@ export function saveNativeSessionToken(
       window.localStorage.setItem(NATIVE_SESSION_STORAGE_KEY, token.trim());
     } else {
       window.localStorage.removeItem(NATIVE_SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore native storage write errors
+  }
+}
+
+export function loadNativeCachedUser<T>(native = isNativeMobileApp()): T | null {
+  if (!native || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(NATIVE_USER_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function saveNativeCachedUser<T>(
+  user: T | null,
+  native = isNativeMobileApp()
+): void {
+  if (!native || typeof window === 'undefined') return;
+  try {
+    if (user) {
+      window.localStorage.setItem(NATIVE_USER_STORAGE_KEY, JSON.stringify(user));
+    } else {
+      window.localStorage.removeItem(NATIVE_USER_STORAGE_KEY);
     }
   } catch {
     // Ignore native storage write errors

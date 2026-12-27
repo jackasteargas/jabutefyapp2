@@ -7,6 +7,7 @@ import {
   loadAdminDashboardView,
   loadCreateView,
   loadCreatorDashboardView,
+  loadDownloadsView,
   loadEventsView,
   loadMessagingView,
   loadProfileView,
@@ -14,15 +15,19 @@ import {
   loadSearchResultsView,
   loadSettingsView,
 } from './lib/routePrefetch';
+import { initPushNotificationListeners, syncGrantedPushSubscription } from './lib/pushClient';
 import { useAppStore, type SelfUser } from './store/useAppStore';
 import { useCapacitorNative } from './hooks/useCapacitorNative';
+import { useLiveAppUpdater } from './hooks/useLiveAppUpdater';
+import { useUrlSync } from './hooks/useUrlSync';
 import { useWebSocket } from './hooks/useWebSocket';
 import { AuthModal, CompleteNewAccountModal, KithWordmark } from './components/AuthGate';
-import { DownloadsView } from './components/DownloadsView';
 import { Layout, MobileMenuView, MobileNotificationsView } from './components/Layout';
 import { FeedView } from './components/FeedView';
 import { PostCard, type PostItem } from './components/PostCard';
 import { PrivacyCenterModal } from './components/PrivacyCenter';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { LiveUpdateBanner } from './components/ui/LiveUpdateBanner';
 import { RouteFallback } from './components/ui/Primitives';
 
 const ReelsView = lazy(loadReelsView);
@@ -32,6 +37,7 @@ const MessagingView = lazy(loadMessagingView);
 const EventsView = lazy(loadEventsView);
 const SearchResultsView = lazy(loadSearchResultsView);
 const SettingsView = lazy(loadSettingsView);
+const DownloadsView = lazy(loadDownloadsView);
 const CreatorDashboardView = lazy(loadCreatorDashboardView);
 const AdminDashboardView = lazy(loadAdminDashboardView);
 
@@ -94,7 +100,7 @@ function PostInspectorModal() {
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 2 * 60_000,
+      staleTime: 60_000,
       gcTime: 30 * 60_000,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
@@ -119,6 +125,18 @@ function AuthenticatedShell() {
   const openAuthModal = useAppStore((s) => s.openAuthModal);
 
   useCapacitorNative();
+  useUrlSync();
+  const { updateReadyBuildId, applyPendingUpdate, dismissPendingUpdate } = useLiveAppUpdater();
+
+  useEffect(() => {
+    initPushNotificationListeners();
+  }, []);
+
+  useEffect(() => {
+    if (authReady && user) {
+      void syncGrantedPushSubscription();
+    }
+  }, [authReady, user]);
 
   const [typingUsers, setTypingUsers] = useState<Record<number, number[]>>({});
 
@@ -207,56 +225,75 @@ function AuthenticatedShell() {
     };
 
     const initAuth = async () => {
-      let client = getOrCreateSupabaseClient();
+      const hasOAuthParams =
+        window.location.search.includes('code=') ||
+        window.location.hash.includes('access_token=');
+      const hasStoredToken = Boolean(useAppStore.getState().token);
+      const hasCachedUser = Boolean(useAppStore.getState().user);
 
-      const [, resolvedClient] = await Promise.all([
-        restoreCookieSession(),
-        client
-          ? Promise.resolve(client)
-          : apiFetch<{
-              supabaseUrl?: string;
-              supabaseAnonKey?: string;
-            }>('/api/auth/providers', { timeoutMs: 5000 })
-              .then((providers) =>
-                getOrCreateSupabaseClient(providers.supabaseUrl, providers.supabaseAnonKey)
-              )
-              .catch(() => null),
-      ]);
-      client = resolvedClient;
+      // Start session restore immediately; don't block first paint waiting on OAuth provider metadata
+      const sessionPromise = hasStoredToken || !hasOAuthParams ? restoreCookieSession() : Promise.resolve();
 
-      if (client && active) {
-        const {
-          data: { subscription },
-        } = client.auth.onAuthStateChange((event, session) => {
-          if (event === 'SIGNED_OUT') {
-            lastSyncedToken = null;
-            fetch(resolveApiUrl('/api/auth/logout'), {
-              method: 'POST',
-              credentials: getFetchCredentials(),
-              headers: { 'X-Requested-With': 'XMLHttpRequest' },
-            }).catch(() => {});
-            signOutState();
-            queryClient.clear();
-            return;
-          }
-          if (session?.access_token) {
-            void syncSupabaseSession(session.access_token);
-          }
-          if (active) setAuthReady(true);
-        });
-        authSubscription = subscription;
-
-        try {
-          const { data } = await client.auth.getSession();
-          if (data.session?.access_token) {
-            await syncSupabaseSession(data.session.access_token);
-          }
-        } catch {
-          // Ignore Supabase session fetch errors
-        }
+      if (!hasOAuthParams && (!hasStoredToken || hasCachedUser) && active) {
+        setAuthReady(true);
       }
 
-      if (active) setAuthReady(true);
+      const supabaseSetup = async () => {
+        let client = getOrCreateSupabaseClient();
+        if (!client) {
+          client = await apiFetch<{
+            supabaseUrl?: string;
+            supabaseAnonKey?: string;
+          }>('/api/auth/providers', { timeoutMs: 4000 })
+            .then((providers) =>
+              getOrCreateSupabaseClient(providers.supabaseUrl, providers.supabaseAnonKey)
+            )
+            .catch(() => null);
+        }
+
+        if (client && active) {
+          const {
+            data: { subscription },
+          } = client.auth.onAuthStateChange((event, session) => {
+            if (event === 'SIGNED_OUT') {
+              lastSyncedToken = null;
+              fetch(resolveApiUrl('/api/auth/logout'), {
+                method: 'POST',
+                credentials: getFetchCredentials(),
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+              }).catch(() => { });
+              signOutState();
+              queryClient.clear();
+              return;
+            }
+            if (session?.access_token) {
+              void syncSupabaseSession(session.access_token);
+            }
+            if (active) setAuthReady(true);
+          });
+          authSubscription = subscription;
+
+          try {
+            const { data } = await client.auth.getSession();
+            if (data.session?.access_token) {
+              await syncSupabaseSession(data.session.access_token);
+            }
+          } catch {
+            // Ignore Supabase session fetch errors
+          }
+        }
+      };
+
+      const supabasePromise = supabaseSetup();
+
+      if (hasOAuthParams) {
+        await Promise.all([sessionPromise, supabasePromise]);
+        if (active) setAuthReady(true);
+      } else {
+        await sessionPromise;
+        if (active) setAuthReady(true);
+        void supabasePromise;
+      }
     };
 
     const handleOnlineRecover = () => {
@@ -278,6 +315,23 @@ function AuthenticatedShell() {
       authSubscription?.unsubscribe();
     };
   }, [setSession, setAuthReady, signOutState, openAuthModal]);
+
+  const requiresAuthRoute =
+    !user &&
+    (activeNav === 'messages' ||
+      activeNav === 'saved' ||
+      activeNav === 'notifications' ||
+      activeNav === 'settings' ||
+      activeNav === 'create' ||
+      activeNav === 'dashboard' ||
+      activeNav === 'admin' ||
+      (activeNav === 'profile' && !profileUsername));
+
+  useEffect(() => {
+    if (authReady && requiresAuthRoute) {
+      openAuthModal('Sign in to continue');
+    }
+  }, [authReady, requiresAuthRoute, openAuthModal]);
 
   if (!authReady) {
     return (
@@ -303,9 +357,8 @@ function AuthenticatedShell() {
         : activeNav === 'profile'
           ? 'profile'
           : activeNav === 'messages' ||
-              activeNav === 'events' ||
-              activeNav === 'settings' ||
-              activeNav === 'downloads'
+            activeNav === 'settings' ||
+            activeNav === 'downloads'
             ? 'list'
             : 'feed';
 
@@ -321,47 +374,58 @@ function AuthenticatedShell() {
         <PostInspectorModal />
         <AuthModal />
         <PrivacyCenterModal />
+        <LiveUpdateBanner
+          buildId={updateReadyBuildId}
+          onApply={applyPendingUpdate}
+          onDismiss={dismissPendingUpdate}
+        />
       </>
     );
   }
 
   return (
     <Layout>
-      {activeNav === 'home' && <FeedView mode="home" />}
-      {activeNav === 'saved' && <FeedView mode="saved" />}
-      {activeNav === 'memories' && <FeedView mode="memories" />}
+      {(activeNav === 'home' || requiresAuthRoute) && <FeedView mode="home" />}
+      {!requiresAuthRoute && activeNav === 'saved' && <FeedView mode="saved" />}
       {activeNav === 'menu' && <MobileMenuView />}
-      {activeNav === 'notifications' && <MobileNotificationsView />}
+      {!requiresAuthRoute && activeNav === 'notifications' && <MobileNotificationsView />}
       <Suspense fallback={<RouteFallback variant={fallbackVariant} />}>
         {activeNav === 'video' && <ReelsView key="videos" section="videos" />}
         {activeNav === 'reels' && <ReelsView key="reels" section="reels" />}
-        {activeNav === 'profile' && (
+        {!requiresAuthRoute && activeNav === 'profile' && (
           <ProfileView username={profileUsername || user?.username || ''} />
         )}
-        {activeNav === 'messages' && (
+        {!requiresAuthRoute && activeNav === 'messages' && (
           <MessagingView typingUsers={typingUsers} sendTyping={sendTyping} />
         )}
-        {activeNav === 'events' && <EventsView />}
         {activeNav === 'search' && <SearchResultsView />}
-        {activeNav === 'settings' && <SettingsView />}
+        {!requiresAuthRoute && activeNav === 'settings' && <SettingsView />}
         {activeNav === 'downloads' && <DownloadsView />}
-        {(activeNav === 'dashboard' || (activeNav === 'admin' && !canAccessAdmin)) && (
-          <CreatorDashboardView />
-        )}
-        {activeNav === 'create' && <CreateView />}
+        {!requiresAuthRoute &&
+          (activeNav === 'dashboard' || (activeNav === 'admin' && !canAccessAdmin)) && (
+            <CreatorDashboardView />
+          )}
+        {!requiresAuthRoute && activeNav === 'create' && <CreateView />}
       </Suspense>
       <PostInspectorModal />
       <AuthModal />
       <CompleteNewAccountModal />
       <PrivacyCenterModal />
+      <LiveUpdateBanner
+        buildId={updateReadyBuildId}
+        onApply={applyPendingUpdate}
+        onDismiss={dismissPendingUpdate}
+      />
     </Layout>
   );
 }
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthenticatedShell />
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <AuthenticatedShell />
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }

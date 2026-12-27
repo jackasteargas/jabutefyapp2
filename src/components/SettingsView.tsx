@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Bell,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -20,6 +21,12 @@ import {
 import { getOrCreateSupabaseClient } from '../lib/supabase';
 import { apiFetch } from '../lib/api';
 import { UI_SCALE_OPTIONS } from '../lib/mobileRuntime';
+import {
+  disablePushNotifications,
+  enablePushNotifications,
+  getPushStatus,
+  type PushSupportState,
+} from '../lib/pushClient';
 import { useAppStore, type PrivacySectionId, type SelfUser } from '../store/useAppStore';
 import { Card, Modal } from './ui/Primitives';
 
@@ -40,6 +47,46 @@ export function SettingsView() {
 
   const [savedBanner, setSavedBanner] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [pushStatus, setPushStatus] = useState<{
+    state: PushSupportState;
+    subscribed: boolean;
+    platform: 'web' | 'android' | 'ios';
+  } | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getPushStatus().then((status) => {
+      if (active) setPushStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleTogglePush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      if (pushStatus?.subscribed) {
+        await disablePushNotifications();
+        setPushFeedback('Device push notifications turned off.');
+      } else {
+        const res = await enablePushNotifications();
+        if (!res.ok) {
+          setPushFeedback(res.reason || 'Unable to enable push notifications.');
+        } else {
+          setPushFeedback('Device push notifications enabled.');
+        }
+      }
+      const next = await getPushStatus();
+      setPushStatus(next);
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   // Change password state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -431,7 +478,48 @@ export function SettingsView() {
       </Card>
 
       <Card className="space-y-3 p-5">
-        <h2 className="text-base font-bold text-[var(--fb-ink)]">Notification Preferences</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--fb-border)] pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]">
+              <Bell className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-[var(--fb-ink)]">Push &amp; Alert Preferences</h2>
+              <p className="text-xs text-[var(--fb-ink-muted)]">
+                {pushStatus?.state === 'granted' && pushStatus.subscribed
+                  ? 'Device alerts are active even when the app is closed.'
+                  : pushStatus?.state === 'denied'
+                    ? 'Notifications are blocked in device or browser settings.'
+                    : pushStatus?.state === 'unconfigured'
+                      ? 'Device push keys are not configured on this server yet.'
+                      : pushStatus?.state === 'unsupported'
+                        ? 'Background push is not supported in this browser.'
+                        : 'Get real-time background alerts for messages, replies, and reactions.'}
+              </p>
+            </div>
+          </div>
+          {pushStatus && pushStatus.state !== 'unsupported' && pushStatus.state !== 'unconfigured' && (
+            <button
+              type="button"
+              disabled={pushBusy || pushStatus.state === 'denied'}
+              onClick={() => void handleTogglePush()}
+              className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                pushStatus.subscribed
+                  ? 'bg-[var(--fb-button)] text-[var(--fb-ink)] hover:bg-[var(--fb-button-hover)]'
+                  : 'bg-[var(--fb-blue)] text-white hover:bg-[var(--fb-blue-hover)]'
+              }`}
+            >
+              {pushBusy
+                ? 'Updating...'
+                : pushStatus.subscribed
+                  ? 'Turn off device push'
+                  : 'Enable device push'}
+            </button>
+          )}
+        </div>
+        {pushFeedback && (
+          <p className="text-xs font-medium text-[var(--fb-blue)]">{pushFeedback}</p>
+        )}
         {(
           [
             ['notifyLikes', 'Post reactions'],

@@ -38,10 +38,12 @@ import { VIDEOS_FEED_QUERY_KEY, fetchVideosFeed } from '../lib/routePrefetch';
 import { consumePendingCreateFiles } from '../lib/createHandoff';
 import {
   IMAGE_FILTER_CSS,
-  processImageFile,
+  prepareImageForUpload,
+  processImageFileWithMeta,
   type ImageCropPreset,
   type ImageFilterPreset,
 } from '../lib/imageEdit';
+import { triggerHapticSuccess } from '../lib/haptics';
 import { formatBytes } from '../lib/offlineDownloads';
 import { detectVideoFormat } from '../lib/videoFormat';
 import {
@@ -52,7 +54,7 @@ import {
 import { useAppStore, type CreateMode } from '../store/useAppStore';
 import type { PostItem, SubtitleTrackItem } from './PostCard';
 import { Avatar, WatchVideoIcon, formatRelativeTime } from './ui/Primitives';
-import { HashtagTextarea, RichText } from './ui/RichText';
+import { HashtagTextarea, RichText, extractFirstHttpUrl } from './ui/RichText';
 
 type Audience = 'public' | 'friends' | 'only_me';
 type OptionalPanel = 'hashtags' | 'feeling' | 'location' | 'link' | 'subtitles' | 'sounds' | null;
@@ -69,6 +71,7 @@ interface DraftMediaItem {
   durationSec?: number;
   width?: number;
   height?: number;
+  blurDataUrl?: string;
   sizeBytes?: number;
   fileName?: string;
   status: 'uploading' | 'ready' | 'error';
@@ -111,6 +114,7 @@ interface StoredDraft {
     durationSec?: number;
     width?: number;
     height?: number;
+    blurDataUrl?: string;
     sizeBytes?: number;
     fileName?: string;
   }>;
@@ -203,6 +207,10 @@ export function CreateView() {
   const [location, setLocation] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [linkTitle, setLinkTitle] = useState('');
+  const [linkDescription, setLinkDescription] = useState('');
+  const [linkImage, setLinkImage] = useState('');
+  const [linkPreviewLoading, setLinkPreviewLoading] = useState(false);
+  const [dismissedPreviewUrl, setDismissedPreviewUrl] = useState('');
   const [allowDownloads, setAllowDownloads] = useState(true);
   const [subtitles, setSubtitles] = useState<SubtitleTrackItem[]>([]);
   const [subtitleUploading, setSubtitleUploading] = useState(false);
@@ -232,6 +240,53 @@ export function CreateView() {
   const localUrlsRef = useRef<Set<string>>(new Set());
   const filmstripRef = useRef<VideoFilmstripFrame[]>([]);
   const initializedRef = useRef(false);
+
+  // Auto-detect pasted/typed URL in post text (when no media attached) or fetch metadata for explicit linkUrl
+  useEffect(() => {
+    if (mode !== 'post') return;
+    const explicit = linkUrl.trim();
+    if (!explicit && media.length === 0) {
+      const detected = extractFirstHttpUrl(content);
+      if (detected && detected !== dismissedPreviewUrl) {
+        const timer = window.setTimeout(() => {
+          setLinkUrl(detected);
+        }, 450);
+        return () => window.clearTimeout(timer);
+      }
+      return;
+    }
+
+    if (!explicit || !/^https?:\/\//i.test(explicit)) return;
+
+    let cancelled = false;
+    setLinkPreviewLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await apiFetch<{
+          preview?: {
+            url: string;
+            title: string;
+            description: string;
+            image: string;
+          };
+        }>(`/api/links/preview?url=${encodeURIComponent(explicit)}`);
+        if (!cancelled && res.preview) {
+          setLinkTitle((prev) => prev.trim() || res.preview!.title || '');
+          setLinkDescription(res.preview.description || '');
+          setLinkImage(res.preview.image || '');
+        }
+      } catch {
+        // Non-fatal link preview fallback
+      } finally {
+        if (!cancelled) setLinkPreviewLoading(false);
+      }
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mode, content, linkUrl, media.length, dismissedPreviewUrl]);
 
   const clearFilmstrip = useCallback(() => {
     filmstripRef.current.forEach((f) => URL.revokeObjectURL(f.previewUrl));
@@ -452,34 +507,56 @@ export function CreateView() {
           file.type.startsWith('video/') ||
           /\.(mp4|mov|webm|m4v|3gp|3g2|mkv|ogv)$/i.test(file.name || '');
         const id = makeItemId();
-        const localUrl = registerLocalUrl(URL.createObjectURL(file));
-        const detected = isVideo ? await detectVideoFormat(file) : null;
-        prepared.push({
-          file,
-          item: {
-            id,
-            localUrl,
-            mediaType: isVideo ? 'video' : 'image',
-            caption: isVideo ? detected?.format || 'video' : '',
-            ratioLabel: detected?.ratioLabel,
-            durationSec: detected?.durationSec,
-            width: detected?.width,
-            height: detected?.height,
-            sizeBytes: file.size,
-            fileName: file.name,
-            status: 'uploading',
-            progress: 0,
-            rawFile: file,
-            rotateDeg: 0,
-            flipX: false,
-            filter: 'original',
-            crop: 'original',
-            draftRotateDeg: 0,
-            draftFlipX: false,
-            draftFilter: 'original',
-            draftCrop: 'original',
-          },
-        });
+        if (isVideo) {
+          const localUrl = registerLocalUrl(URL.createObjectURL(file));
+          const detected = await detectVideoFormat(file);
+          prepared.push({
+            file,
+            item: {
+              id,
+              localUrl,
+              mediaType: 'video',
+              caption: detected?.format || 'video',
+              ratioLabel: detected?.ratioLabel,
+              durationSec: detected?.durationSec,
+              width: detected?.width,
+              height: detected?.height,
+              sizeBytes: file.size,
+              fileName: file.name,
+              status: 'uploading',
+              progress: 0,
+              rawFile: file,
+            },
+          });
+        } else {
+          const optimized = await prepareImageForUpload(file);
+          const localUrl = registerLocalUrl(URL.createObjectURL(optimized.file));
+          prepared.push({
+            file: optimized.file,
+            item: {
+              id,
+              localUrl,
+              mediaType: 'image',
+              caption: '',
+              width: optimized.width,
+              height: optimized.height,
+              blurDataUrl: optimized.blurDataUrl,
+              sizeBytes: optimized.file.size,
+              fileName: optimized.file.name,
+              status: 'uploading',
+              progress: 0,
+              rawFile: file,
+              rotateDeg: 0,
+              flipX: false,
+              filter: 'original',
+              crop: 'original',
+              draftRotateDeg: 0,
+              draftFlipX: false,
+              draftFilter: 'original',
+              draftCrop: 'original',
+            },
+          });
+        }
       }
 
       setMedia((prev) => [...prev, ...prepared.map((p) => p.item)]);
@@ -605,14 +682,14 @@ export function CreateView() {
     setMedia((prev) => prev.map((m) => (m.id === id ? { ...m, processing: true } : m)));
     setErrorMsg(null);
     try {
-      const processed = await processImageFile(target.rawFile, {
+      const processed = await processImageFileWithMeta(target.rawFile, {
         rotateDeg: nextRotate,
         flipX: nextFlipX,
         filter: nextFilter,
         crop: nextCrop,
       });
-      const res = await uploadMediaWithProgress(processed);
-      const nextLocalUrl = registerLocalUrl(URL.createObjectURL(processed));
+      const res = await uploadMediaWithProgress(processed.file);
+      const nextLocalUrl = registerLocalUrl(URL.createObjectURL(processed.file));
       revokeLocalUrl(target.localUrl);
       setMedia((prev) =>
         prev.map((m) =>
@@ -622,6 +699,9 @@ export function CreateView() {
                 mediaId: res.id,
                 url: res.url,
                 localUrl: nextLocalUrl,
+                width: processed.width,
+                height: processed.height,
+                blurDataUrl: processed.blurDataUrl,
                 rotateDeg: nextRotate,
                 flipX: nextFlipX,
                 filter: nextFilter,
@@ -729,6 +809,7 @@ export function CreateView() {
           durationSec: m.durationSec,
           width: m.width,
           height: m.height,
+          blurDataUrl: m.blurDataUrl,
           sizeBytes: m.sizeBytes,
           fileName: m.fileName,
         })),
@@ -778,6 +859,8 @@ export function CreateView() {
     setLocation(draft.location || '');
     setLinkUrl(draft.linkUrl || '');
     setLinkTitle(draft.linkTitle || '');
+    setLinkDescription('');
+    setLinkImage('');
     setAllowDownloads(draft.allowDownloads ?? true);
     setSubtitles(draft.subtitles || []);
     setMedia(
@@ -849,6 +932,8 @@ export function CreateView() {
           location: location.trim(),
           linkUrl: linkUrl.trim(),
           linkTitle: linkTitle.trim(),
+          linkDescription: linkDescription.trim(),
+          linkImage: linkImage.trim(),
           eventId: ctx.eventId ?? null,
           media: readyMedia.map((m) => ({
             mediaId: m.mediaId,
@@ -859,12 +944,14 @@ export function CreateView() {
             durationSec: m.durationSec || 0,
             width: m.width || 0,
             height: m.height || 0,
+            blurDataUrl: m.blurDataUrl || '',
             allowDownloads: m.mediaType === 'video' ? allowDownloads : true,
           })),
         }),
       });
     },
     onSuccess: () => {
+      triggerHapticSuccess();
       if (user) {
         try {
           localStorage.removeItem(getDraftKey(user.id));
@@ -1504,12 +1591,53 @@ export function CreateView() {
                     )}
 
                     <div className="mt-2 flex items-center justify-between text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
-                      <span>Tip: type # to highlight hashtags or paste an image</span>
+                      <span>Tip: type @ to mention, # for hashtags, or paste a link/image</span>
                       {content.length > 0 && (
                         <span className="font-mono-tabular">{content.length}</span>
                       )}
                     </div>
                   </div>
+
+                  {linkUrl.trim() && media.length === 0 && (
+                    <div className="relative overflow-hidden rounded-xl border border-black/[0.1] bg-[#F8FAFC] dark:border-white/[0.12] dark:bg-[#242526]">
+                      <button
+                        type="button"
+                        aria-label="Remove link preview"
+                        onClick={() => {
+                          setDismissedPreviewUrl(linkUrl.trim());
+                          setLinkUrl('');
+                          setLinkTitle('');
+                          setLinkDescription('');
+                          setLinkImage('');
+                        }}
+                        className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white hover:bg-black/85"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                      {linkImage && (
+                        <img
+                          src={linkImage}
+                          alt={linkTitle || linkUrl}
+                          className="max-h-48 w-full object-cover"
+                        />
+                      )}
+                      <div className="p-3 pr-10">
+                        <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
+                          {linkPreviewLoading ? 'Loading link preview...' : linkUrl}
+                        </p>
+                        {(linkTitle || linkUrl) && (
+                          <p className="truncate text-[0.9375rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
+                            {linkTitle || linkUrl}
+                          </p>
+                        )}
+                        {linkDescription && (
+                          <p className="mt-0.5 line-clamp-2 text-[0.8125rem] text-[#65676B] dark:text-[#B0B3B8]">
+                            {linkDescription}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Attached media carousel editor */}
                   {media.length > 0 ? (
@@ -2529,17 +2657,46 @@ export function CreateView() {
                           placeholder="Optional link label"
                           className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-2 text-[0.875rem] focus:border-[#0866FF] focus:outline-none dark:border-white/[0.14] dark:bg-[#242526]"
                         />
-                        {(linkUrl || linkTitle) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLinkUrl('');
-                              setLinkTitle('');
-                            }}
-                            className="text-[0.8125rem] font-medium text-[#65676B] hover:text-[#E41E3F]"
-                          >
-                            Remove link
-                          </button>
+                        {(linkUrl || linkTitle || linkDescription || linkImage) && (
+                          <div className="space-y-2">
+                            {(linkPreviewLoading || linkImage || linkDescription || linkTitle) && (
+                              <div className="overflow-hidden rounded-xl border border-black/[0.1] bg-[#F8FAFC] dark:border-white/[0.12] dark:bg-[#242526]">
+                                {linkImage && (
+                                  <img
+                                    src={linkImage}
+                                    alt={linkTitle || linkUrl}
+                                    className="max-h-40 w-full object-cover"
+                                  />
+                                )}
+                                <div className="p-2.5">
+                                  <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
+                                    {linkPreviewLoading ? 'Fetching link preview...' : linkUrl}
+                                  </p>
+                                  {linkTitle && (
+                                    <p className="truncate text-[0.875rem] font-bold">{linkTitle}</p>
+                                  )}
+                                  {linkDescription && (
+                                    <p className="mt-0.5 line-clamp-2 text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">
+                                      {linkDescription}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDismissedPreviewUrl(linkUrl.trim());
+                                setLinkUrl('');
+                                setLinkTitle('');
+                                setLinkDescription('');
+                                setLinkImage('');
+                              }}
+                              className="text-[0.8125rem] font-medium text-[#65676B] hover:text-[#E41E3F]"
+                            >
+                              Remove link
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}

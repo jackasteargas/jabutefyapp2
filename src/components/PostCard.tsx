@@ -16,6 +16,7 @@ import {
   PenLine,
   Pencil,
   Repeat2,
+  Share2,
   Trash2,
   Users,
   Volume2,
@@ -23,6 +24,9 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { buildSharePostUrl } from '../lib/appRoutes';
+import { triggerHapticLight } from '../lib/haptics';
+import { shareContentNativeOrWeb } from '../lib/nativeShare';
 import {
   patchAuthorFollowInCaches,
   patchCommentReactionInCache,
@@ -37,22 +41,20 @@ import {
 } from '../lib/realtimeCache';
 import { useAppStore } from '../store/useAppStore';
 import {
-  AnimatedHeartIcon,
   Avatar,
   Card,
   Modal,
   ReactionBadge,
-  SocialBookmarkIcon,
-  SocialCommentIcon,
-  SocialShareIcon,
   VerifiedBadge,
   formatCompactCount,
   formatRelativeTime,
 } from './ui/Primitives';
 import { AutoPlayVideo } from './ui/AutoPlayVideo';
 import { CommentThread, type CommentMediaPayload, type ThreadComment } from './ui/CommentThread';
-import { FeedMediaCarousel, MediaLightboxModal } from './ui/MediaCarouselLightbox';
+import { FeedMediaCarousel, MediaLightboxModal, DoubleTapHeartOverlay } from './ui/MediaCarouselLightbox';
 import { HashtagTextarea, RichText } from './ui/RichText';
+import { PostActionBar } from './PostActionBar';
+import { PostRatingSheet } from './PostRatingSheet';
 
 export interface SubtitleTrackItem {
   lang: string;
@@ -80,6 +82,8 @@ export interface PostItem {
   content: string;
   linkUrl: string;
   linkTitle: string;
+  linkDescription?: string;
+  linkImage?: string;
   location: string;
   audience: string;
   viewCount?: number;
@@ -94,15 +98,79 @@ export interface PostItem {
     width?: number;
     height?: number;
     allowDownloads?: boolean;
+    blurDataUrl?: string;
     subtitles?: SubtitleTrackItem[];
   }>;
   reactionCounts: Record<string, number>;
   totalReactions: number;
   myReaction: string | null;
+  ratingCount?: number;
+  averageRating?: number;
+  myRating?: number | null;
+  repostCount?: number;
+  isReposted?: boolean;
   commentCount: number;
   isSaved: boolean;
 }
 
+
+function LinkPreviewCard({
+  url,
+  title,
+  description,
+  image,
+  className = '',
+}: {
+  url: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  className?: string;
+}) {
+  let host = url;
+  try {
+    host = new URL(url).hostname.replace(/^www\./i, '');
+  } catch {
+    host = url;
+  }
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`block overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] transition-colors hover:bg-[var(--fb-button)] ${className}`}
+    >
+      {image && (
+        <div className="max-h-60 w-full overflow-hidden bg-black/5 dark:bg-white/5">
+          <img
+            src={image}
+            alt={title || host}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className="h-full max-h-60 w-full object-cover"
+          />
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[0.75rem] font-medium uppercase tracking-wide text-[var(--fb-ink-muted)]">
+            {host}
+          </p>
+          <p className="truncate text-[0.9375rem] font-bold text-[var(--fb-ink)]">
+            {title || url}
+          </p>
+          {description && (
+            <p className="mt-0.5 line-clamp-2 text-[0.8125rem] text-[var(--fb-ink-muted)]">
+              {description}
+            </p>
+          )}
+        </div>
+        <ExternalLink className="h-4 w-4 shrink-0 text-[var(--fb-ink-muted)]" />
+      </div>
+    </a>
+  );
+}
 
 const viewedPostIdsInSession = new Set<number>();
 
@@ -230,7 +298,6 @@ export function PostCard({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
 
   React.useEffect(() => {
     if (!menuOpen) return;
@@ -264,13 +331,14 @@ export function PostCard({
 
   React.useEffect(() => {
     if (!detailOpen) return;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverscroll = document.documentElement.style.overscrollBehaviorY;
     document.body.style.overflow = 'hidden';
     document.documentElement.style.overscrollBehaviorY = 'none';
     return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overscrollBehaviorY = prevHtmlOverscroll;
+      const stillHasModal = document.querySelector('[role="dialog"][aria-modal="true"]');
+      if (!stillHasModal) {
+        document.body.style.overflow = '';
+        document.documentElement.style.overscrollBehaviorY = '';
+      }
     };
   }, [detailOpen]);
 
@@ -280,6 +348,7 @@ export function PostCard({
 
   const [shareOpen, setShareOpen] = useState(false);
   const [shareText, setShareText] = useState('');
+  const [ratingSheetOpen, setRatingSheetOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('Spam or misleading');
   const [reportDetails, setReportDetails] = useState('');
@@ -290,6 +359,50 @@ export function PostCard({
   const [localCounts, setLocalCounts] = useState(post.reactionCounts);
   const [localSaved, setLocalSaved] = useState(post.isSaved);
   const [localViews, setLocalViews] = useState(post.viewCount ?? 0);
+  const [localRatingCount, setLocalRatingCount] = useState(post.ratingCount ?? 0);
+  const [localAverageRating, setLocalAverageRating] = useState(post.averageRating ?? 0);
+  const [localMyRating, setLocalMyRating] = useState<number | null>(post.myRating ?? null);
+  const [localRepostCount, setLocalRepostCount] = useState(post.repostCount ?? 0);
+  const [localIsReposted, setLocalIsReposted] = useState(Boolean(post.isReposted));
+  const [starBurstKey, setStarBurstKey] = useState(0);
+  const [textBursts, setTextBursts] = useState<Array<{ id: number; xPct: number; yPct: number; rotDeg: number }>>([]);
+  const ratingDebounceRef = React.useRef<number | null>(null);
+  const lastCommittedRatingRef = React.useRef<{ myRating: number | null; ratingCount: number; averageRating: number }>({
+    myRating: post.myRating ?? null,
+    ratingCount: post.ratingCount ?? 0,
+    averageRating: post.averageRating ?? 0,
+  });
+
+  React.useEffect(() => {
+    setLocalRatingCount(post.ratingCount ?? 0);
+    lastCommittedRatingRef.current.ratingCount = post.ratingCount ?? 0;
+  }, [post.ratingCount]);
+
+  React.useEffect(() => {
+    setLocalAverageRating(post.averageRating ?? 0);
+    lastCommittedRatingRef.current.averageRating = post.averageRating ?? 0;
+  }, [post.averageRating]);
+
+  React.useEffect(() => {
+    setLocalMyRating(post.myRating ?? null);
+    lastCommittedRatingRef.current.myRating = post.myRating ?? null;
+  }, [post.myRating]);
+
+  React.useEffect(() => {
+    return () => {
+      if (ratingDebounceRef.current) {
+        window.clearTimeout(ratingDebounceRef.current);
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    setLocalRepostCount(post.repostCount ?? 0);
+  }, [post.repostCount]);
+
+  React.useEffect(() => {
+    setLocalIsReposted(Boolean(post.isReposted));
+  }, [post.isReposted]);
 
   React.useEffect(() => {
     setLocalReaction(post.myReaction);
@@ -438,6 +551,7 @@ export function PostCard({
         nextCounts[prevReaction] = Math.max(0, (nextCounts[prevReaction] || 1) - 1);
       }
       if (!togglingOff) {
+        triggerHapticLight();
         nextCounts[type] = (nextCounts[type] || 0) + 1;
         setLikeBurstKey((k) => k + 1);
       }
@@ -450,7 +564,6 @@ export function PostCard({
       setLocalReaction(nextReaction);
       setLocalTotal(nextTotal);
       setLocalCounts(nextCounts);
-      setPickerOpen(false);
       patchPostInCaches(queryClient, post.id, (p) => ({
         ...p,
         myReaction: nextReaction,
@@ -476,7 +589,6 @@ export function PostCard({
       setLocalReaction(data.myReaction);
       setLocalCounts(data.reactionCounts);
       setLocalTotal(data.totalReactions);
-      setPickerOpen(false);
       patchPostInCaches(queryClient, post.id, (p) => ({
         ...p,
         myReaction: data.myReaction,
@@ -489,6 +601,7 @@ export function PostCard({
   const saveMutation = useMutation({
     mutationFn: () => apiFetch<{ isSaved: boolean }>(`/api/posts/${post.id}/save`, { method: 'POST' }),
     onMutate: () => {
+      triggerHapticLight();
       const prev = localSaved;
       const next = !prev;
       setLocalSaved(next);
@@ -560,30 +673,144 @@ export function PostCard({
     },
   });
 
-  const repostMutation = useMutation({
-    mutationFn: () =>
-      apiFetch<{ post?: PostItem }>('/api/posts', {
+  const quickRateMutation = useMutation({
+    mutationFn: (rating: number) =>
+      apiFetch<{
+        postId: number;
+        myRating: number;
+        ratingCount: number;
+        averageRating: number;
+        distribution?: Record<1 | 2 | 3 | 4 | 5, number>;
+      }>(`/api/posts/${post.id}/rating`, {
         method: 'POST',
-        body: JSON.stringify({
-          content: '',
-          sharedPostId: post.sharedPostId || post.id,
-          audience: 'public',
-        }),
+        body: JSON.stringify({ rating }),
       }),
-    onSuccess: (res) => {
-      if (res?.post) {
-        prependPublicPostToFeeds(queryClient, res.post);
-      }
+    onSuccess: (data) => {
+      lastCommittedRatingRef.current = {
+        myRating: data.myRating,
+        ratingCount: data.ratingCount,
+        averageRating: data.averageRating,
+      };
+      setLocalMyRating(data.myRating);
+      setLocalRatingCount(data.ratingCount);
+      setLocalAverageRating(data.averageRating);
+      queryClient.invalidateQueries({ queryKey: ['post-rating', post.id] });
+      patchPostInCaches(queryClient, post.id, (p) => ({
+        ...p,
+        myRating: data.myRating,
+        ratingCount: data.ratingCount,
+        averageRating: data.averageRating,
+      }));
+    },
+    onError: () => {
+      const prev = lastCommittedRatingRef.current;
+      setLocalMyRating(prev.myRating);
+      setLocalRatingCount(prev.ratingCount);
+      setLocalAverageRating(prev.averageRating);
       pushToast({
-        title: 'Reposted',
-        body: `Shared ${post.author.fullName}'s post to your feed.`,
+        title: 'Could not save rating',
+        body: 'Please try again in a moment.',
         navTarget: 'home',
       });
     },
-    onError: () => {
+  });
+
+  const queueQuickRating = (targetRating: number, immediate = false) => {
+    if (!requireUser('Sign in to rate posts')) return;
+    if (isAuthor) {
+      setRatingSheetOpen(true);
+      return;
+    }
+    const clamped = Math.max(1, Math.min(5, Math.round(targetRating)));
+    const wasUnrated = localMyRating === null;
+    triggerHapticLight();
+    setLocalMyRating(clamped);
+    if (wasUnrated) {
+      setLocalRatingCount((c) => c + 1);
+    }
+    setStarBurstKey((k) => k + 1);
+
+    if (ratingDebounceRef.current) {
+      window.clearTimeout(ratingDebounceRef.current);
+      ratingDebounceRef.current = null;
+    }
+    if (immediate) {
+      quickRateMutation.mutate(clamped);
+    } else {
+      ratingDebounceRef.current = window.setTimeout(() => {
+        ratingDebounceRef.current = null;
+        quickRateMutation.mutate(clamped);
+      }, 350);
+    }
+  };
+
+  const handleTapRate = () => {
+    const nextRating = localMyRating === null ? 1 : Math.min(5, localMyRating + 1);
+    queueQuickRating(nextRating, false);
+  };
+
+  const handleDoubleTapStar = (e?: React.MouseEvent<HTMLElement>) => {
+    if (!requireUser('Sign in to rate posts')) return;
+    if (isAuthor) return;
+    if (e && e.currentTarget) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const xPct = rect.width > 0 ? Math.max(18, Math.min(82, ((e.clientX - rect.left) / rect.width) * 100)) : 50;
+      const yPct = rect.height > 0 ? Math.max(18, Math.min(82, ((e.clientY - rect.top) / rect.height) * 100)) : 50;
+      const rotDeg = Math.round((Math.random() - 0.5) * 24);
+      const id = Date.now() + Math.random();
+      setTextBursts((prev) => [...prev.slice(-3), { id, xPct, yPct, rotDeg }]);
+      window.setTimeout(() => {
+        setTextBursts((prev) => prev.filter((b) => b.id !== id));
+      }, 760);
+    }
+    queueQuickRating(5, true);
+  };
+
+  const repostMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{
+        reposted: boolean;
+        repostCount: number;
+        originalPostId?: number;
+        removedPostId?: number;
+        post?: PostItem;
+      }>(`/api/posts/${post.sharedPostId || post.id}/repost`, {
+        method: 'POST',
+      }),
+    onSuccess: (res) => {
+      triggerHapticLight();
+      const targetId = res.originalPostId || post.sharedPostId || post.id;
+      setLocalIsReposted(res.reposted);
+      setLocalRepostCount(res.repostCount);
+      patchPostInCaches(queryClient, targetId, (p) => ({
+        ...p,
+        repostCount: res.repostCount,
+        isReposted: res.reposted,
+      }));
+      if (res.reposted && res.post) {
+        prependPublicPostToFeeds(queryClient, res.post);
+        pushToast({
+          title: 'Reposted',
+          body: `Shared ${post.author.fullName}'s post to your feed.`,
+          navTarget: 'home',
+        });
+      } else if (!res.reposted && res.removedPostId) {
+        removePostFromCaches(queryClient, res.removedPostId);
+        pushToast({
+          title: 'Repost removed',
+          body: 'Undid your repost.',
+          navTarget: 'home',
+        });
+      }
+    },
+    onError: (err: unknown) => {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Please try again in a moment.';
       pushToast({
-        title: 'Could not repost',
-        body: 'Please try again in a moment.',
+        title: 'Could not update repost',
+        body: msg,
         navTarget: 'home',
       });
     },
@@ -720,14 +947,29 @@ export function PostCard({
   }, [post.content, expandedText, post.media.length]);
 
   const handleCopyLink = async () => {
+    const shareUrl = buildSharePostUrl(post.id);
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/?post=${post.id}`);
+      await navigator.clipboard.writeText(shareUrl);
       setCopiedNotice(true);
       setTimeout(() => setCopiedNotice(false), 1800);
     } catch {
       // Clipboard blocked
     }
     setMenuOpen(false);
+  };
+
+  const handleNativeShare = async () => {
+    setMenuOpen(false);
+    const shareUrl = buildSharePostUrl(post.id);
+    const result = await shareContentNativeOrWeb({
+      title: `${post.author.fullName} on jabutefy`,
+      text: post.content ? post.content.slice(0, 140) : `View this post by ${post.author.fullName}`,
+      url: shareUrl,
+    });
+    if (result === 'copied') {
+      setCopiedNotice(true);
+      setTimeout(() => setCopiedNotice(false), 1800);
+    }
   };
 
   const commentsList = commentsQuery.data?.comments || [];
@@ -897,7 +1139,7 @@ export function PostCard({
                 className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)] disabled:opacity-60"
               >
                 <Repeat2 className="h-4 w-4 shrink-0" />
-                <span>Repost</span>
+                <span>{localIsReposted ? 'Undo repost' : 'Repost'}</span>
               </button>
               <button
                 type="button"
@@ -924,6 +1166,14 @@ export function PostCard({
               >
                 <Bookmark className="h-4 w-4" />
                 <span>{localSaved ? 'Unsave post' : 'Save post'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleNativeShare}
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.875rem] font-semibold text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]"
+              >
+                <Share2 className="h-4 w-4" />
+                <span>Share via...</span>
               </button>
               <button
                 type="button"
@@ -998,7 +1248,11 @@ export function PostCard({
 
       {/* Post Content: 2 lines for photo/video posts, 4 lines for plain text posts with ...more */}
       {post.content && (
-        <div className="px-[var(--apk-card-px)] pt-1.5 sm:px-3.5 sm:pt-2">
+        <div
+          onDoubleClick={post.media.length === 0 ? handleDoubleTapStar : undefined}
+          className="relative px-[var(--apk-card-px)] pt-1.5 sm:px-3.5 sm:pt-2"
+        >
+          {post.media.length === 0 && <DoubleTapHeartOverlay bursts={textBursts} />}
           <div className="relative">
             <p
               ref={contentRef}
@@ -1034,22 +1288,15 @@ export function PostCard({
         </div>
       )}
 
-      {/* Full-width Link Attachment */}
+      {/* Full-width Link Preview Card */}
       {post.linkUrl && (
-        <a
-          href={post.linkUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mx-3 mt-2 flex items-center justify-between overflow-hidden rounded-xl border border-[#CED0D4] bg-[#F0F2F5] px-3 py-2 transition-colors hover:bg-[#E4E6EB] dark:border-[#3E4042] dark:bg-[#3A3B3C]/60 sm:mx-3.5"
-        >
-          <div className="min-w-0 pr-3">
-            <p className="truncate text-[0.75rem] text-[#65676B] dark:text-[#B0B3B8]">{post.linkUrl}</p>
-            <p className="truncate text-[0.9375rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
-              {post.linkTitle || post.linkUrl}
-            </p>
-          </div>
-          <ExternalLink className="h-4 w-4 shrink-0 text-[#65676B]" />
-        </a>
+        <LinkPreviewCard
+          url={post.linkUrl}
+          title={post.linkTitle}
+          description={post.linkDescription}
+          image={post.linkImage}
+          className="mx-3 mt-2 sm:mx-3.5"
+        />
       )}
 
       {/* X.com-style inset rounded Media */}
@@ -1068,13 +1315,7 @@ export function PostCard({
               });
             }}
             onDoubleTapHeart={() => {
-              if (user) {
-                setLikeBurstKey((k) => k + 1);
-                if (localReaction !== 'love') {
-                  if (!requireUser('Sign in to react to posts')) return;
-                  reactMutation.mutate('love');
-                }
-              }
+              handleDoubleTapStar();
             }}
           />
         </div>
@@ -1167,111 +1408,39 @@ export function PostCard({
         </div>
       )}
 
-      {/* EVENLY DISTRIBUTED ACTION BAR — Like, Comment, Share, Save */}
-      <div
-        className={`${
-          post.media.length > 0 ? 'mt-0.5 border-t-0 py-0.5' : 'mt-1.5 border-t border-[var(--fb-border)]/50 py-1'
-        } grid grid-cols-4 gap-1.5 px-2 sm:px-3 sm:py-1`}
-      >
-        <div
-          className="relative flex"
-          onMouseEnter={() => setPickerOpen(true)}
-          onMouseLeave={() => setPickerOpen(false)}
-        >
-          {pickerOpen && user && (
-            <div className="absolute bottom-full left-0 z-20 mb-2 hidden sm:flex items-center gap-1 rounded-full border border-[var(--fb-border)] bg-[var(--fb-surface)] px-2 py-1 shadow-[0_4px_16px_rgba(7,19,48,0.18)]">
-              {REACTIONS.map((r) => (
-                <button
-                  key={r.type}
-                  type="button"
-                  title={r.label}
-                  onClick={() => {
-                    if (!requireUser('Sign in to react to posts')) return;
-                    reactMutation.mutate(r.type);
-                  }}
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-[1.375rem] transition-transform duration-150 hover:-translate-y-1 hover:scale-125"
-                >
-                  {r.emoji}
-                </button>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              if (!requireUser('Sign in to react to posts')) return;
-              reactMutation.mutate(localReaction || 'love');
-            }}
-            aria-label={localReaction ? 'Unlike post' : 'Like post'}
-            title={localReaction ? 'Unlike' : 'Like'}
-            className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-transform duration-100 active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
-              localReaction
-                ? 'text-[#F33E58]'
-                : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
-            }`}
-          >
-            <AnimatedHeartIcon
-              filled={Boolean(localReaction)}
-              burstKey={likeBurstKey}
-              className="h-[20px] w-[20px]"
-            />
-            {localTotal > 0 && (
-              <span className="text-[length:var(--apk-post-action-size)] font-semibold font-mono-tabular">
-                {formatCompactCount(localTotal)}
-              </span>
-            )}
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setDetailOpen(true)}
-          aria-label="Comment on post"
-          title="Comment"
-          className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
-            commentsOpen || detailOpen
-              ? 'text-[var(--fb-blue)]'
-              : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
-          }`}
-        >
-          <SocialCommentIcon filled={commentsOpen || detailOpen} className="h-[20px] w-[20px]" />
-          {post.commentCount > 0 && (
-            <span className="text-[length:var(--apk-post-action-size)] font-semibold font-mono-tabular">
-              {formatCompactCount(post.commentCount)}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (!requireUser('Sign in to share posts')) return;
-            setShareOpen(true);
-          }}
-          aria-label="Share post"
-          title="Share"
-          className="flex min-h-[44px] w-full items-center justify-center rounded-lg px-2 py-1.5 text-[var(--fb-ink-muted)] transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] hover:text-[var(--fb-ink)]"
-        >
-          <SocialShareIcon filled={shareOpen} className="h-[20px] w-[20px]" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (!requireUser('Sign in to save posts')) return;
-            saveMutation.mutate();
-          }}
-          aria-label={localSaved ? 'Remove bookmark' : 'Save post'}
-          title={localSaved ? 'Saved' : 'Save'}
-          className={`flex min-h-[44px] w-full items-center justify-center rounded-lg px-2 py-1.5 transition-colors active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
-            localSaved
-              ? 'text-[var(--fb-blue)]'
-              : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
-          }`}
-        >
-          <SocialBookmarkIcon filled={localSaved} className="h-[20px] w-[20px]" />
-        </button>
-      </div>
+      {/* FIVE-ACTION POST BAR — Star Rating, Comments, Repost, Share, Gift */}
+      <PostActionBar
+        ratingCount={localRatingCount}
+        myRating={localMyRating}
+        commentCount={post.commentCount}
+        repostCount={localRepostCount}
+        isReposted={localIsReposted}
+        isRepostPending={repostMutation.isPending}
+        commentsActive={commentsOpen || detailOpen}
+        isAuthor={isAuthor}
+        starBurstKey={starBurstKey}
+        onRate={() => setRatingSheetOpen(true)}
+        onTapRate={handleTapRate}
+        onSelectRating={(rating) => queueQuickRating(rating, true)}
+        onComment={() => setDetailOpen(true)}
+        onRepost={() => {
+          if (!requireUser('Sign in to repost')) return;
+          if (isAuthor && !post.sharedPostId) {
+            pushToast({
+              title: 'Cannot repost your own post',
+              body: 'Repost another creator’s post to share it.',
+              navTarget: 'home',
+            });
+            return;
+          }
+          repostMutation.mutate();
+        }}
+        onShare={() => {
+          if (!requireUser('Sign in to share posts')) return;
+          setShareOpen(true);
+        }}
+        className={post.media.length > 0 ? 'mt-2' : 'mt-2.5'}
+      />
 
       {/* Inline Comments Section (Twitter + Reddit hybrid thread) */}
       {commentsOpen && (
@@ -1317,18 +1486,18 @@ export function PostCard({
           }}
         >
           <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--fb-surface)] sm:h-[92dvh] sm:max-w-[600px] sm:rounded-xl sm:border sm:border-[var(--fb-border)] sm:shadow-2xl">
-            {/* Clean Top Bar: Back arrow + "Post" title + Close */}
-            <div className="flex shrink-0 items-center justify-between border-b border-[var(--fb-border)] px-3 py-2">
-              <div className="flex items-center gap-3">
+            {/* Clean Compact Top Bar: Back arrow + "Post" title + Close */}
+            <div className="flex shrink-0 items-center justify-between border-b border-[var(--fb-border)]/70 px-3 py-1.5">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={closeDetail}
                   aria-label="Back"
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-surface-alt)]"
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-surface-alt)]"
                 >
-                  <ArrowLeft className="h-[18px] w-[18px]" />
+                  <ArrowLeft className="h-[17px] w-[17px]" />
                 </button>
-                <h2 className="text-[1.0625rem] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
+                <h2 className="text-[0.95rem] font-bold tracking-[-0.015em] text-[var(--fb-ink)]">
                   Post
                 </h2>
               </div>
@@ -1336,9 +1505,9 @@ export function PostCard({
                 type="button"
                 onClick={closeDetail}
                 aria-label="Close detail view"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--fb-button)] text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--fb-button)] text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-button-hover)]"
               >
-                <X className="h-4 w-4" />
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
 
@@ -1366,11 +1535,11 @@ export function PostCard({
                 inputId={`detail-comment-${post.id}`}
                 separateScroll
                 topSlot={
-                  <article className="contents bg-[var(--fb-surface)]">
-                    {/* Author Row sticks smoothly at top=0 as post content scrolls up */}
+                  <article className="bg-[var(--fb-surface)]">
+                    {/* Compact Author Row */}
                     <div
                       ref={detailAuthorRef}
-                      className="sticky top-0 z-20 flex items-center justify-between gap-2.5 bg-[var(--fb-surface)]/95 px-4 pb-2 pt-3 backdrop-blur-md"
+                      className="flex items-center justify-between gap-2 px-3 pb-1 pt-2"
                     >
                       <button
                         type="button"
@@ -1378,31 +1547,31 @@ export function PostCard({
                           closeDetail();
                           navigate('profile', { username: post.author.username });
                         }}
-                        className="flex min-w-0 items-center gap-2.5 text-left group"
+                        className="flex min-w-0 items-center gap-2 text-left group"
                       >
                         <Avatar
                           src={post.author.avatarUrl}
                           name={post.author.fullName}
                           isOnline={post.author.isOnline}
-                          size="md"
+                          size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="flex min-w-0 items-center gap-1.5 leading-tight">
-                            <p className="inline-flex min-w-0 items-center gap-1 truncate text-[0.9375rem] font-bold leading-tight text-[var(--fb-ink)] group-hover:underline">
+                          <div className="flex min-w-0 items-center gap-1 leading-tight">
+                            <p className="inline-flex min-w-0 items-center gap-1 truncate text-[0.875rem] font-bold leading-tight text-[var(--fb-ink)] group-hover:underline">
                               <span className="truncate">{post.author.fullName}</span>
-                              {post.author.isVerified && <VerifiedBadge size="sm" />}
+                              {post.author.isVerified && <VerifiedBadge size="xs" />}
                             </p>
                             <span className="shrink-0 text-[var(--fb-ink-muted)]" aria-hidden="true">
                               ·
                             </span>
                             <span
                               title={new Date(post.createdAt).toLocaleString()}
-                              className="shrink-0 whitespace-nowrap text-[0.8125rem] font-normal text-[var(--fb-ink-muted)]"
+                              className="shrink-0 whitespace-nowrap text-[0.75rem] font-normal text-[var(--fb-ink-muted)]"
                             >
                               {formatRelativeTime(post.createdAt)}
                             </span>
                           </div>
-                          <p className="font-display-script truncate text-[0.875rem] leading-tight text-[var(--fb-ink-muted)]">
+                          <p className="font-display-script truncate text-[0.76rem] leading-tight text-[var(--fb-ink-muted)]">
                             @{post.author.username}
                           </p>
                         </div>
@@ -1416,7 +1585,7 @@ export function PostCard({
                             if (!requireUser('Sign in to follow people')) return;
                             followMutation.mutate();
                           }}
-                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-[0.8125rem] font-bold transition-colors ${
+                          className={`shrink-0 rounded-full px-3 py-1 text-[0.75rem] font-bold transition-colors ${
                             localFollowStatus === 'friends' || localFollowStatus === 'outgoing'
                               ? 'border border-[var(--fb-border)] bg-transparent text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]'
                               : 'bg-[var(--fb-ink)] text-[var(--fb-canvas)] hover:opacity-90'
@@ -1431,10 +1600,10 @@ export function PostCard({
                       )}
                     </div>
 
-                    {/* Focal Post Text (Always ABOVE media, generous X.com typography & space) */}
+                    {/* Compact Focal Post Text */}
                     {post.content && (
-                      <div className="px-4 pt-3 pb-1">
-                        <p className="whitespace-pre-wrap break-words font-sans text-[1.0625rem] font-normal leading-[1.46] tracking-[-0.005em] text-[var(--fb-ink)] sm:text-[1.125rem]">
+                      <div className="px-3 pt-1 pb-1">
+                        <p className="line-clamp-3 whitespace-pre-wrap break-words font-sans text-[0.9rem] font-normal leading-[1.38] text-[var(--fb-ink)]">
                           <RichText
                             text={post.content}
                             onHashtagClick={(tag) => {
@@ -1446,11 +1615,11 @@ export function PostCard({
                       </div>
                     )}
 
-                    {/* Post Media BELOW Text */}
+                    {/* Compact Post Media — always fits completely inside the pinned top section */}
                     {post.media.length > 0 && (
-                      <div className="px-4 pt-2.5">
+                      <div className="px-3 pt-1">
                         {post.media[0].mediaType === 'video' && post.media.length === 1 ? (
-                          <div className="overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 bg-black">
+                          <div className="overflow-hidden rounded-xl border border-[var(--fb-border)]/70 bg-black">
                             <ReframedPostVideo
                               src={post.media[0].url}
                               poster={post.media[0].thumbnailUrl || undefined}
@@ -1460,52 +1629,40 @@ export function PostCard({
                             />
                           </div>
                         ) : (
-                            <FeedMediaCarousel
-                              media={post.media}
-                              compact
-                              videoStateRef={feedVideoStateRef}
-                              onVideoRealView={recordRealView}
-                              onOpenLightbox={(idx) => setLightboxIndex(idx)}
-                              onOpenVideo={(item) => {
-                                closeDetail();
-                                const isReel = item.caption?.trim().toLowerCase() === 'reel';
-                                navigate(isReel ? 'reels' : 'video', {
-                                  watchPostId: post.id,
-                                  watchFormat: isReel ? 'reel' : 'video',
-                                });
-                              }}
-                              onDoubleTapHeart={() => {
-                                if (user) {
-                                  setLikeBurstKey((k) => k + 1);
-                                  if (localReaction !== 'love') {
-                                    if (!requireUser('Sign in to react to posts')) return;
-                                    reactMutation.mutate('love');
-                                  }
-                                }
-                              }}
+                          <div
+                            onClick={() => setLightboxIndex(0)}
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              handleDoubleTapStar(e);
+                            }}
+                            className="relative flex max-h-[58dvh] w-full cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-[var(--fb-border)]/60 bg-black"
+                          >
+                            <DoubleTapHeartOverlay bursts={textBursts} />
+                            <img
+                              src={post.media[0].url}
+                              alt={post.media[0].caption || post.content || 'Post media'}
+                              referrerPolicy="no-referrer"
+                              className="h-full max-h-[58dvh] w-full object-contain"
                             />
+                            {post.media.length > 1 && (
+                              <span className="absolute right-2 top-2 rounded-full bg-black/65 px-2 py-0.5 text-[0.68rem] font-semibold text-white backdrop-blur-sm">
+                                1/{post.media.length}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
 
-                    {/* Link Attachment BELOW Text */}
+                    {/* Link Preview BELOW Text */}
                     {post.linkUrl && (
-                      <a
-                        href={post.linkUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mx-4 mt-2.5 flex items-center justify-between overflow-hidden rounded-xl border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] px-3 py-2 transition-colors hover:bg-[var(--fb-button)]"
-                      >
-                        <div className="min-w-0 pr-3">
-                          <p className="truncate text-[0.75rem] text-[var(--fb-ink-muted)]">
-                            {post.linkUrl}
-                          </p>
-                          <p className="truncate text-[0.875rem] font-bold text-[var(--fb-ink)]">
-                            {post.linkTitle || post.linkUrl}
-                          </p>
-                        </div>
-                        <ExternalLink className="h-4 w-4 shrink-0 text-[var(--fb-ink-muted)]" />
-                      </a>
+                      <LinkPreviewCard
+                        url={post.linkUrl}
+                        title={post.linkTitle}
+                        description={post.linkDescription}
+                        image={post.linkImage}
+                        className="mx-4 mt-2.5"
+                      />
                     )}
 
                     {/* Quoted Repost BELOW Text */}
@@ -1537,9 +1694,9 @@ export function PostCard({
                       </button>
                     )}
 
-                    {/* Quiet Views & Audience Metadata Line (timestamp moved next to author name) */}
+                    {/* Quiet Views & Audience Metadata Line */}
                     {((post.viewCount ?? 0) > 0 || post.audience !== 'public') && (
-                      <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 pt-2.5 text-[0.8125rem] text-[var(--fb-ink-muted)]">
+                      <div className="flex flex-wrap items-center gap-1.5 px-3 pt-1.5 text-[0.72rem] text-[var(--fb-ink-muted)]">
                         {(post.viewCount ?? 0) > 0 && (
                           <span>
                             <strong className="font-semibold text-[var(--fb-ink)] font-mono-tabular">
@@ -1564,76 +1721,40 @@ export function PostCard({
                       </div>
                     )}
 
-                    {/* Reactions Action Bar docks right beneath Author Row once post reaches top, so only comments scroll below */}
-                    <div
-                      style={{ top: `${detailAuthorH}px` }}
-                      className={`sticky z-10 grid grid-cols-4 gap-1 border-y border-[var(--fb-border)] bg-[var(--fb-surface)]/95 px-2 py-0.5 backdrop-blur-md ${
-                        (post.viewCount ?? 0) > 0 || post.audience !== 'public' ? '' : 'mt-2.5'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!requireUser('Sign in to react to posts')) return;
-                          reactMutation.mutate(localReaction || 'love');
+                    {/* Action Bar — always visible directly beneath the pinned photo */}
+                    <div className="mt-0.5 px-1 pb-0.5">
+                      <PostActionBar
+                        ratingCount={localRatingCount}
+                        myRating={localMyRating}
+                        commentCount={commentsList.length || post.commentCount}
+                        repostCount={localRepostCount}
+                        isReposted={localIsReposted}
+                        isRepostPending={repostMutation.isPending}
+                        commentsActive
+                        isAuthor={isAuthor}
+                        starBurstKey={starBurstKey}
+                        onRate={() => setRatingSheetOpen(true)}
+                        onTapRate={handleTapRate}
+                        onSelectRating={(rating) => queueQuickRating(rating, true)}
+                        onComment={() => document.getElementById(`detail-comment-${post.id}`)?.focus()}
+                        onRepost={() => {
+                          if (!requireUser('Sign in to repost')) return;
+                          if (isAuthor && !post.sharedPostId) {
+                            pushToast({
+                              title: 'Cannot repost your own post',
+                              body: 'Repost another creator’s post to share it.',
+                              navTarget: 'home',
+                            });
+                            return;
+                          }
+                          repostMutation.mutate();
                         }}
-                        aria-label={localReaction ? 'Unlike' : 'Like'}
-                        title={localReaction ? 'Unlike' : 'Like'}
-                        className={`flex h-9 items-center justify-center gap-1.5 rounded-lg transition-transform duration-100 active:scale-95 hover:bg-[var(--fb-surface-alt)] ${
-                          localReaction ? 'text-[#F33E58]' : 'text-[var(--fb-ink-muted)]'
-                        }`}
-                      >
-                        <AnimatedHeartIcon
-                          filled={Boolean(localReaction)}
-                          burstKey={likeBurstKey}
-                          className="h-[19px] w-[19px]"
-                        />
-                        {localTotal > 0 && (
-                          <span className="text-[0.8125rem] font-semibold font-mono-tabular">
-                            {formatCompactCount(localTotal)}
-                          </span>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => document.getElementById(`detail-comment-${post.id}`)?.focus()}
-                        aria-label="Comment"
-                        title="Comment"
-                        className="flex h-9 items-center justify-center gap-1.5 rounded-lg text-[var(--fb-blue)] hover:bg-[var(--fb-surface-alt)]"
-                      >
-                        <SocialCommentIcon filled className="h-[19px] w-[19px]" />
-                        {commentsList.length > 0 && (
-                          <span className="text-[0.8125rem] font-semibold font-mono-tabular">
-                            {formatCompactCount(commentsList.length)}
-                          </span>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
+                        onShare={() => {
                           if (!requireUser('Sign in to share posts')) return;
                           setShareOpen(true);
                         }}
-                        aria-label="Share"
-                        title="Share"
-                        className="flex h-9 items-center justify-center rounded-lg text-[var(--fb-ink-muted)] hover:bg-[var(--fb-surface-alt)]"
-                      >
-                        <SocialShareIcon filled={shareOpen} className="h-[19px] w-[19px]" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!requireUser('Sign in to save posts')) return;
-                          saveMutation.mutate();
-                        }}
-                        aria-label={localSaved ? 'Remove bookmark' : 'Save post'}
-                        title={localSaved ? 'Saved' : 'Save'}
-                        className={`flex h-9 items-center justify-center rounded-lg hover:bg-[var(--fb-surface-alt)] ${
-                          localSaved ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
-                        }`}
-                      >
-                        <SocialBookmarkIcon filled={localSaved} className="h-[19px] w-[19px]" />
-                      </button>
+                        className="mx-0 my-0 sm:mx-0"
+                      />
                     </div>
                   </article>
                 }
@@ -1679,6 +1800,24 @@ export function PostCard({
         postAuthorId={post.authorId}
       />
 
+      <PostRatingSheet
+        open={ratingSheetOpen}
+        onClose={() => setRatingSheetOpen(false)}
+        postId={post.id}
+        isAuthor={isAuthor}
+        isAuthenticated={Boolean(user)}
+        onRequireAuth={(reason) => openAuthModal(reason)}
+        initialAverageRating={localAverageRating}
+        initialRatingCount={localRatingCount}
+        initialMyRating={localMyRating}
+        onRatingSaved={({ ratingCount, averageRating, myRating }) => {
+          lastCommittedRatingRef.current = { myRating, ratingCount, averageRating };
+          setLocalRatingCount(ratingCount);
+          setLocalAverageRating(averageRating);
+          setLocalMyRating(myRating);
+        }}
+      />
+
       {/* Edit Post Modal */}
       <Modal open={editPostOpen} onClose={() => setEditPostOpen(false)} title="Edit post">
         <div className="space-y-4">
@@ -1722,14 +1861,27 @@ export function PostCard({
               textStyleClass="text-[0.9375rem] leading-[1.48]"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => shareMutation.mutate()}
-            disabled={shareMutation.isPending}
-            className="w-full rounded-md bg-[#0866FF] py-2.5 text-sm font-semibold text-white hover:bg-[#075CE6]"
-          >
-            {shareMutation.isPending ? 'Sharing...' : 'Share now'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => shareMutation.mutate()}
+              disabled={shareMutation.isPending}
+              className="flex-1 rounded-md bg-[#0866FF] py-2.5 text-sm font-semibold text-white hover:bg-[#075CE6]"
+            >
+              {shareMutation.isPending ? 'Sharing...' : 'Share now'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShareOpen(false);
+                void handleNativeShare();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#E4E6EB] px-4 py-2.5 text-sm font-semibold text-[#050505] hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+            >
+              <Share2 className="h-4 w-4" />
+              <span>Share via...</span>
+            </button>
+          </div>
         </div>
       </Modal>
 

@@ -2,6 +2,29 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { PostItem } from '../components/PostCard';
 import type { ThreadComment } from '../components/ui/CommentThread';
 
+function transformFeedPostPages(
+  old: any,
+  transformPosts: (posts: PostItem[]) => PostItem[] | null
+) {
+  if (!old) return old;
+  if (Array.isArray(old.posts)) {
+    const nextPosts = transformPosts(old.posts as PostItem[]);
+    return nextPosts ? { ...old, posts: nextPosts } : old;
+  }
+  if (Array.isArray(old.pages)) {
+    let anyChanged = false;
+    const pages = old.pages.map((page: any) => {
+      if (!page || !Array.isArray(page.posts)) return page;
+      const nextPosts = transformPosts(page.posts as PostItem[]);
+      if (!nextPosts) return page;
+      anyChanged = true;
+      return { ...page, posts: nextPosts };
+    });
+    return anyChanged ? { ...old, pages } : old;
+  }
+  return old;
+}
+
 function mapPostOrShared(
   post: PostItem,
   postId: number,
@@ -25,18 +48,19 @@ export function patchPostInCaches(
   postId: number,
   updater: (post: PostItem) => PostItem
 ) {
-  queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
-    if (!old || !Array.isArray(old.posts)) return old;
-    let changed = false;
-    const posts = old.posts.map((p: PostItem) => {
-      if (p.id === postId || p.sharedPost?.id === postId) {
-        changed = true;
-        return mapPostOrShared(p, postId, updater);
-      }
-      return p;
-    });
-    return changed ? { ...old, posts } : old;
-  });
+  queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) =>
+    transformFeedPostPages(old, (list) => {
+      let changed = false;
+      const next = list.map((p) => {
+        if (p.id === postId || p.sharedPost?.id === postId) {
+          changed = true;
+          return mapPostOrShared(p, postId, updater);
+        }
+        return p;
+      });
+      return changed ? next : null;
+    })
+  );
 
   queryClient.setQueriesData({ queryKey: ['post'] }, (old: any) => {
     if (!old || !old.post) return old;
@@ -87,11 +111,12 @@ export function removePostFromCaches(
   const removed = new Set(Array.isArray(postIdOrIds) ? postIdOrIds : [postIdOrIds]);
   if (removed.size === 0) return;
 
-  queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
-    if (!old || !Array.isArray(old.posts)) return old;
-    const filtered = old.posts.filter((p: PostItem) => !removed.has(p.id));
-    return filtered.length === old.posts.length ? old : { ...old, posts: filtered };
-  });
+  queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) =>
+    transformFeedPostPages(old, (list) => {
+      const filtered = list.filter((p) => !removed.has(p.id));
+      return filtered.length === list.length ? null : filtered;
+    })
+  );
 
   queryClient.setQueriesData({ queryKey: ['user-posts'] }, (old: any) => {
     if (!old || !Array.isArray(old.posts)) return old;
@@ -119,9 +144,9 @@ export function removePostFromCaches(
 export function prependPublicPostToFeeds(queryClient: QueryClient, post: PostItem) {
   if (!post || post.audience !== 'public') return;
 
-  const queries = queryClient.getQueriesData<{ posts?: PostItem[] }>({ queryKey: ['feed'] });
+  const queries = queryClient.getQueriesData<any>({ queryKey: ['feed'] });
   for (const [key, old] of queries) {
-    if (!old || !Array.isArray(old.posts)) continue;
+    if (!old) continue;
     const filter = Array.isArray(key) ? key[1] : undefined;
     const tag = Array.isArray(key) ? key[2] : undefined;
 
@@ -131,12 +156,24 @@ export function prependPublicPostToFeeds(queryClient: QueryClient, post: PostIte
       filter === 'for_you' ||
       (filter === 'videos' && post.postType === 'video');
     if (!eligible) continue;
-    if (old.posts.some((p) => p.id === post.id)) continue;
 
-    queryClient.setQueryData(key, {
-      ...old,
-      posts: [post, ...old.posts],
-    });
+    if (Array.isArray(old.posts)) {
+      if (old.posts.some((p: PostItem) => p.id === post.id)) continue;
+      queryClient.setQueryData(key, {
+        ...old,
+        posts: [post, ...old.posts],
+      });
+    } else if (Array.isArray(old.pages) && old.pages.length > 0 && Array.isArray(old.pages[0]?.posts)) {
+      const alreadyExists = old.pages.some(
+        (page: any) => Array.isArray(page?.posts) && page.posts.some((p: PostItem) => p.id === post.id)
+      );
+      if (alreadyExists) continue;
+      const firstPage = old.pages[0];
+      queryClient.setQueryData(key, {
+        ...old,
+        pages: [{ ...firstPage, posts: [post, ...firstPage.posts] }, ...old.pages.slice(1)],
+      });
+    }
   }
 }
 
@@ -171,10 +208,9 @@ export function patchAuthorFollowInCaches(
     return next;
   };
 
-  queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
-    if (!old || !Array.isArray(old.posts)) return old;
-    return { ...old, posts: old.posts.map(applyStatus) };
-  });
+  queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) =>
+    transformFeedPostPages(old, (list) => list.map(applyStatus))
+  );
 
   queryClient.setQueriesData({ queryKey: ['post'] }, (old: any) => {
     if (!old || !old.post) return old;
@@ -310,18 +346,19 @@ export function patchUserCountsInCaches(
     };
   });
 
-  queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) => {
-    if (!old || !Array.isArray(old.posts)) return old;
-    let changed = false;
-    const posts = old.posts.map((p: PostItem) => {
-      if (countsById.has(p.authorId) || (p.sharedPost && countsById.has(p.sharedPost.authorId))) {
-        changed = true;
-        return applyPostAuthorCounts(p);
-      }
-      return p;
-    });
-    return changed ? { ...old, posts } : old;
-  });
+  queryClient.setQueriesData({ queryKey: ['feed'] }, (old: any) =>
+    transformFeedPostPages(old, (list) => {
+      let changed = false;
+      const posts = list.map((p) => {
+        if (countsById.has(p.authorId) || (p.sharedPost && countsById.has(p.sharedPost.authorId))) {
+          changed = true;
+          return applyPostAuthorCounts(p);
+        }
+        return p;
+      });
+      return changed ? posts : null;
+    })
+  );
 
   queryClient.setQueriesData({ queryKey: ['post'] }, (old: any) => {
     if (!old || !old.post) return old;

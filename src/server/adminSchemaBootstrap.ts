@@ -145,6 +145,21 @@ async function runSchemaBootstrap(): Promise<void> {
       created_at timestamp NOT NULL DEFAULT now()
     );
 
+    CREATE TABLE IF NOT EXISTS post_ratings (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      post_id integer NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      rating integer NOT NULL CHECK (rating >= 1 AND rating <= 5),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      CONSTRAINT post_ratings_post_user_unique UNIQUE (post_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS post_ratings_post_id_idx ON post_ratings(post_id);
+    CREATE INDEX IF NOT EXISTS post_ratings_user_id_idx ON post_ratings(user_id);
+    CREATE INDEX IF NOT EXISTS posts_shared_post_id_idx
+      ON posts(shared_post_id)
+      WHERE shared_post_id IS NOT NULL AND is_deleted = false;
+
     CREATE TABLE IF NOT EXISTS comments (
       id serial PRIMARY KEY,
       post_id integer NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -425,11 +440,29 @@ async function runSchemaBootstrap(): Promise<void> {
       ADD COLUMN IF NOT EXISTS ai_topics_json text NOT NULL DEFAULT '[]',
       ADD COLUMN IF NOT EXISTS ai_quality_score integer,
       ADD COLUMN IF NOT EXISTS ai_moderation_json text NOT NULL DEFAULT '{}',
-      ADD COLUMN IF NOT EXISTS ai_scanned_at timestamp;
+      ADD COLUMN IF NOT EXISTS ai_scanned_at timestamp,
+      ADD COLUMN IF NOT EXISTS link_description text NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS link_image text NOT NULL DEFAULT '';
 
     ALTER TABLE post_media
       ADD COLUMN IF NOT EXISTS thumbnail_url text NOT NULL DEFAULT '',
-      ADD COLUMN IF NOT EXISTS subtitles_json text NOT NULL DEFAULT '[]';
+      ADD COLUMN IF NOT EXISTS subtitles_json text NOT NULL DEFAULT '[]',
+      ADD COLUMN IF NOT EXISTS blur_data_url text NOT NULL DEFAULT '';
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id serial PRIMARY KEY,
+      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      platform text NOT NULL DEFAULT 'web',
+      endpoint text NOT NULL,
+      p256dh text NOT NULL DEFAULT '',
+      auth text NOT NULL DEFAULT '',
+      fcm_token text NOT NULL DEFAULT '',
+      user_agent text NOT NULL DEFAULT '',
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_user_endpoint_unique ON push_subscriptions(user_id, endpoint);
+    CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions(user_id);
 
     ALTER TABLE comments
       ADD COLUMN IF NOT EXISTS media_url text NOT NULL DEFAULT '',

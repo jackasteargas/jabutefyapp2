@@ -370,6 +370,7 @@ export function RouteFallback({
 export function SmoothImage({
   src,
   alt,
+  blurDataUrl,
   className = '',
   wrapperClassName = '',
   wrapperStyle,
@@ -379,6 +380,7 @@ export function SmoothImage({
 }: {
   src: string;
   alt: string;
+  blurDataUrl?: string;
   className?: string;
   wrapperClassName?: string;
   wrapperStyle?: React.CSSProperties;
@@ -419,12 +421,19 @@ export function SmoothImage({
       style={wrapperStyle}
       className={`relative w-full overflow-hidden bg-[#E9ECEF] dark:bg-[#2C2D2F] ${wrapperClassName}`}
     >
-      {!loaded && (
+      {!loaded && blurDataUrl ? (
+        <img
+          src={blurDataUrl}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-xl transition-opacity duration-200"
+        />
+      ) : !loaded ? (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 min-h-[240px] animate-pulse bg-[#E4E6EB] dark:bg-[#323436]"
         />
-      )}
+      ) : null}
       <img
         ref={imgRef}
         src={resolvedSrc}

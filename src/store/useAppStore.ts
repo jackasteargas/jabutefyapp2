@@ -1,7 +1,16 @@
 import { create } from 'zustand';
+import { parseAppUrl, type ParsedAppRoute } from '../lib/appRoutes';
 import {
+  clearFeedHeightCache,
+  clearFeedSnapshots,
+  resetAllFeedSeeds,
+} from '../lib/feedCache';
+import { clearMediaMemoryCache } from '../lib/mediaCache';
+import {
+  loadNativeCachedUser,
   loadNativeSessionToken,
   loadUiScalePreset,
+  saveNativeCachedUser,
   saveNativeSessionToken,
   saveUiScalePreset,
   type UiScalePreset,
@@ -183,6 +192,7 @@ interface AppState {
   setTopNavHidden: (hidden: boolean) => void;
   setFeedTabsHidden: (hidden: boolean) => void;
   navigate: (nav: NavSection, opts?: NavigateOptions) => void;
+  applyUrlRoute: (route: ParsedAppRoute) => void;
   goBack: () => void;
   triggerHomeTap: () => void;
   openCreate: (ctx?: Partial<CreateContext>) => void;
@@ -266,21 +276,21 @@ const AUTH_REQUIRED_REASONS: Partial<Record<NavSection, string>> = {
   admin: 'Sign in to access the admin dashboard',
 };
 
-function getInitialNavSection(): NavSection {
-  if (typeof window === 'undefined') return 'home';
+function getInitialRouteSnapshot(): ParsedAppRoute {
+  if (typeof window === 'undefined') return { nav: 'home' };
   try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('nav') === 'downloads' || params.get('offline') === '1') {
-      return 'downloads';
-    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return 'downloads';
+      return { nav: 'downloads' };
     }
+    const parsed = parseAppUrl(window.location.pathname + window.location.search);
+    if (parsed) return parsed;
   } catch {
     // Ignore storage/URL errors
   }
-  return 'home';
+  return { nav: 'home' };
 }
+
+const initialRouteSnapshot = getInitialRouteSnapshot();
 
 function getInitialDarkMode(): boolean {
   if (typeof window === 'undefined') return true;
@@ -298,17 +308,19 @@ function createHomeRefreshSeed(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+const initialNativeToken = loadNativeSessionToken();
+
 export const useAppStore = create<AppState>((set) => ({
-  token: loadNativeSessionToken(),
-  user: null,
+  token: initialNativeToken,
+  user: initialNativeToken ? loadNativeCachedUser<SelfUser>() : null,
   authReady: false,
   authModalOpen: false,
   authPromptReason: null,
   onboardingNewUser: false,
   darkMode: getInitialDarkMode(),
   uiScale: loadUiScalePreset(),
-  activeNav: getInitialNavSection(),
-  homeFeedFilter: 'for_you',
+  activeNav: initialRouteSnapshot.nav,
+  homeFeedFilter: initialRouteSnapshot.homeFeedFilter ?? 'for_you',
   homeRefreshSeed: createHomeRefreshSeed(),
   homeFeedLimit: 15,
   homeSelectedTag: '',
@@ -322,18 +334,18 @@ export const useAppStore = create<AppState>((set) => ({
   prevCreateRoute: { nav: 'home' },
   prevNonReelsRoute: { nav: 'home' },
   createContext: { mode: 'post' },
-  profileUsername: null,
-  selectedEventId: null,
-  selectedConversationId: null,
-  searchQuery: '',
+  profileUsername: initialRouteSnapshot.opts?.username ?? null,
+  selectedEventId: initialRouteSnapshot.opts?.eventId ?? null,
+  selectedConversationId: initialRouteSnapshot.opts?.conversationId ?? null,
+  searchQuery: initialRouteSnapshot.opts?.searchQuery ?? '',
   wsConnected: false,
   miniPlayer: null,
-  pendingWatchPostId: null,
-  pendingWatchFormat: null,
-  pendingVideoTab: null,
+  pendingWatchPostId: initialRouteSnapshot.opts?.watchPostId ?? null,
+  pendingWatchFormat: initialRouteSnapshot.opts?.watchFormat ?? null,
+  pendingVideoTab: initialRouteSnapshot.opts?.videoTab ?? null,
   isWatchPlayerOpen: false,
-  pendingPostId: null,
-  pendingPostOpenComments: false,
+  pendingPostId: initialRouteSnapshot.opts?.postId ?? null,
+  pendingPostOpenComments: Boolean(initialRouteSnapshot.opts?.openComments),
   inspectPostId: null,
   privacyModalOpen: false,
   privacyTab: 'summary',
@@ -343,6 +355,7 @@ export const useAppStore = create<AppState>((set) => ({
 
   setSession: (token, user) => {
     saveNativeSessionToken(token);
+    saveNativeCachedUser(token && user ? user : null);
     set((state) => ({
       token,
       user,
@@ -350,7 +363,10 @@ export const useAppStore = create<AppState>((set) => ({
       authPromptReason: user ? null : state.authPromptReason,
     }));
   },
-  setUser: (user) => set({ user }),
+  setUser: (user) => {
+    saveNativeCachedUser(user);
+    set({ user });
+  },
   setAuthReady: (authReady) => set({ authReady }),
   openAuthModal: (reason) =>
     set({
@@ -496,6 +512,41 @@ export const useAppStore = create<AppState>((set) => ({
         pendingPostId: opts?.postId ?? (activeNav === 'home' ? state.pendingPostId : null),
         pendingPostOpenComments:
           opts?.postId !== undefined ? Boolean(opts.openComments) : state.pendingPostOpenComments,
+      };
+    }),
+  applyUrlRoute: (route) =>
+    set((state) => {
+      const targetNav = route.nav;
+      if (!state.user) {
+        const navReason = AUTH_REQUIRED_REASONS[targetNav];
+        if (navReason) {
+          return {
+            authModalOpen: true,
+            authPromptReason: navReason,
+          };
+        }
+        if (targetNav === 'profile' && !route.opts?.username) {
+          return {
+            authModalOpen: true,
+            authPromptReason: 'Sign in to view your profile',
+          };
+        }
+      }
+      return {
+        activeNav: targetNav,
+        homeFeedFilter: route.homeFeedFilter ?? state.homeFeedFilter,
+        lastNavDirection: computeNavDirection(state.activeNav, targetNav),
+        profileUsername: route.opts?.username ?? null,
+        selectedEventId: route.opts?.eventId ?? null,
+        selectedConversationId: route.opts?.conversationId ?? null,
+        searchQuery: route.opts?.searchQuery ?? state.searchQuery,
+        pendingWatchPostId: route.opts?.watchPostId ?? null,
+        pendingWatchFormat: route.opts?.watchFormat ?? null,
+        pendingVideoTab: route.opts?.videoTab ?? null,
+        isWatchPlayerOpen: false,
+        pendingPostId: route.opts?.postId ?? null,
+        pendingPostOpenComments: Boolean(route.opts?.openComments),
+        inspectPostId: null,
       };
     }),
   goBack: () =>
@@ -716,6 +767,11 @@ export const useAppStore = create<AppState>((set) => ({
     })),
   signOutState: () => {
     saveNativeSessionToken(null);
+    saveNativeCachedUser(null);
+    clearFeedSnapshots();
+    resetAllFeedSeeds();
+    clearFeedHeightCache();
+    clearMediaMemoryCache();
     set({
       token: null,
       user: null,

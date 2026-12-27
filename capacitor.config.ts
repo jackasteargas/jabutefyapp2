@@ -11,20 +11,17 @@ for (const filename of ['.env.production', '.env']) {
 }
 
 function resolveCapacitorServerUrl(): string | undefined {
-  const candidates = [process.env.CAPACITOR_SERVER_URL, process.env.VITE_API_BASE_URL];
-  for (const raw of candidates) {
-    const trimmed = (raw || '').trim();
-    if (!trimmed) continue;
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
-      if (/^ais-(dev|pre)-/i.test(parsed.hostname)) continue;
-      return parsed.origin + parsed.pathname.replace(/\/+$/, '');
-    } catch {
-      continue;
-    }
+  const raw = process.env.CAPACITOR_SERVER_URL;
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    if (/^ais-(dev|pre)-/i.test(parsed.hostname)) return undefined;
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 const liveServerUrl = resolveCapacitorServerUrl();
@@ -45,6 +42,20 @@ const config: CapacitorConfig = {
   plugins: {
     StatusBar: {
       overlaysWebView: true,
+    },
+    SystemBars: {
+      insetsHandling: 'native',
+      initialViewportFitValueHint: 'cover',
+      hidden: false,
+    },
+    SplashScreen: {
+      launchAutoHide: true,
+      launchShowDuration: 0,
+      launchFadeOutDuration: 150,
+      backgroundColor: '#000000',
+    },
+    PushNotifications: {
+      presentationOptions: ['badge', 'sound', 'alert'],
     },
   },
 };

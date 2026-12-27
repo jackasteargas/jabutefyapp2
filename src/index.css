@@ -115,28 +115,7 @@
     min-height: 100dvh;
   }
 
-  /* Android APK significantly larger typography default, scaling smoothly with user UI size choice */
-  html.capacitor-android {
-    font-size: calc(20.5px * var(--ui-scale));
-    --mobile-header-h: 54px;
-    --app-body-size: 1rem;
-    --apk-post-text-size: 1.04rem;
-    --apk-post-text-sm-size: 1rem;
-    --apk-post-author-size: 1rem;
-    --apk-post-author-sm-size: 0.97rem;
-    --apk-post-meta-size: 0.86rem;
-    --apk-post-meta-sm-size: 0.81rem;
-    --apk-post-meta-md-size: 0.9rem;
-    --apk-post-action-size: 0.86rem;
-    --apk-post-action-sm-size: 0.81rem;
-    --apk-comment-text-size: 1rem;
-    --apk-reply-text-size: 0.92rem;
-    --apk-menu-text-size: 1rem;
-    --apk-menu-sub-size: 0.97rem;
-    --apk-shelf-title-size: 1.12rem;
-    --apk-card-px: 1rem;
-  }
-
+  /* Android native width, background lock, and WebView GPU smoothness optimizations */
   html.capacitor-android,
   html.capacitor-android body,
   html.capacitor-android #root {
@@ -144,6 +123,32 @@
     min-height: 100dvh;
     overflow-x: clip;
     background-color: var(--fb-canvas);
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Avoid expensive per-frame backdrop blur recompositing inside Android WebView */
+  html.capacitor-android [class*="backdrop-blur"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /* Remove 300ms tap highlight flash and promote sticky/fixed chrome cleanly */
+  html.capacitor-android button,
+  html.capacitor-android a,
+  html.capacitor-android [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  html.capacitor-android header,
+  html.capacitor-android nav[aria-label="Mobile navigation"] {
+    transform: translateZ(0);
+    will-change: transform;
+  }
+
+  html.capacitor-android img,
+  html.capacitor-android video {
+    content-visibility: auto;
   }
 
   * {

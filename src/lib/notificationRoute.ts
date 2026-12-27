@@ -27,14 +27,15 @@ export function resolveNotificationRoute(n: NotificationTargetInput): {
     type === 'reaction' ||
     type === 'share' ||
     type === 'comment' ||
-    type === 'comment_reply'
+    type === 'comment_reply' ||
+    type === 'mention'
   ) {
     if (entityId) {
       return {
         nav: 'home',
         opts: {
           postId: entityId,
-          openComments: type === 'comment' || type === 'comment_reply',
+          openComments: type === 'comment' || type === 'comment_reply' || type === 'mention',
         },
       };
     }

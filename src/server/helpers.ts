@@ -6,6 +6,7 @@ import {
   friendships,
   notifications,
   postMedia,
+  postRatings,
   postReactions,
   posts,
   savedPosts,
@@ -13,6 +14,62 @@ import {
 } from '../db/schema.ts';
 import { sanitizeUserPublic } from './privacy.ts';
 import { broadcastToUser, getOnlineUserIds } from './ws.ts';
+import { buildPushDeepLink, dispatchPushToUser, shouldSendPushForUser } from './push.ts';
+
+const MENTION_MATCH_RE = /(?:^|[\s([{"'.,!?;:\-–—])@([a-zA-Z0-9_]{3,30})/g;
+
+export function extractMentionHandles(text: string): string[] {
+  if (!text) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  let match: RegExpExecArray | null;
+  MENTION_MATCH_RE.lastIndex = 0;
+  while ((match = MENTION_MATCH_RE.exec(text)) !== null) {
+    const handle = match[1].toLowerCase();
+    if (!seen.has(handle)) {
+      seen.add(handle);
+      out.push(handle);
+    }
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export async function notifyMentionedUsers(params: {
+  text: string;
+  actorId: number;
+  actorName: string;
+  postId: number;
+  dedupePrefix: string;
+  sourceLabel: 'post' | 'comment';
+  excludeUserIds?: number[];
+}): Promise<void> {
+  const handles = extractMentionHandles(params.text);
+  if (handles.length === 0) return;
+  try {
+    const mentioned = await db
+      .select({ id: users.id, username: users.username, status: users.status })
+      .from(users)
+      .where(inArray(sql`lower(${users.username})`, handles));
+
+    const excluded = new Set<number>([params.actorId, ...(params.excludeUserIds || [])]);
+    for (const target of mentioned) {
+      if (target.status !== 'active' || excluded.has(target.id)) continue;
+      excluded.add(target.id);
+      await createNotification({
+        recipientId: target.id,
+        actorId: params.actorId,
+        type: 'mention',
+        entityType: 'post',
+        entityId: params.postId,
+        message: `${params.actorName} mentioned you in a ${params.sourceLabel}`,
+        dedupeKey: `${params.dedupePrefix}_${target.id}`,
+      });
+    }
+  } catch (err) {
+    console.error('Failed to notify mentioned users:', err);
+  }
+}
 
 export async function createNotification(params: {
   recipientId: number;
@@ -57,6 +114,38 @@ export async function createNotification(params: {
         ...inserted,
         actor: actorSummary,
       });
+
+      const recipientRows = await db
+        .select({
+          notifyLikes: users.notifyLikes,
+          notifyComments: users.notifyComments,
+          notifyFriendRequests: users.notifyFriendRequests,
+          notifyMessages: users.notifyMessages,
+        })
+        .from(users)
+        .where(eq(users.id, params.recipientId))
+        .limit(1);
+
+      const recipientPrefs = recipientRows[0];
+      if (!recipientPrefs || shouldSendPushForUser(recipientPrefs, params.type)) {
+        const deepLink = buildPushDeepLink({
+          type: params.type,
+          entityType: params.entityType,
+          entityId: params.entityId,
+          actorUsername: actorSummary?.username,
+        });
+        void dispatchPushToUser(params.recipientId, {
+          title: actorSummary?.fullName || 'jabutefy',
+          body: params.message,
+          url: deepLink,
+          tag: params.dedupeKey || `${params.type}_${params.entityId ?? 'general'}`,
+          icon: actorSummary?.avatarUrl || '/favicon.ico',
+          type: params.type,
+          entityType: params.entityType,
+          entityId: params.entityId,
+          actorUsername: actorSummary?.username,
+        }).catch(() => {});
+      }
     }
   } catch (err) {
     console.error('Failed to create notification:', err);
@@ -174,6 +263,8 @@ export type HydratedPost = {
   content: string;
   linkUrl: string;
   linkTitle: string;
+  linkDescription?: string;
+  linkImage?: string;
   location: string;
   audience: string;
   viewCount: number;
@@ -189,11 +280,17 @@ export type HydratedPost = {
     width: number;
     height: number;
     allowDownloads: boolean;
+    blurDataUrl?: string;
     subtitles: SubtitleTrack[];
   }>;
   reactionCounts: Record<string, number>;
   totalReactions: number;
   myReaction: string | null;
+  ratingCount: number;
+  averageRating: number;
+  myRating: number | null;
+  repostCount: number;
+  isReposted: boolean;
   commentCount: number;
   isSaved: boolean;
 };
@@ -240,6 +337,10 @@ export async function hydratePosts(
     authorRows,
     mediaRows,
     reactionRows,
+    ratingAggRows,
+    myRatingRows,
+    repostAggRows,
+    myRepostRows,
     commentCountRows,
     savedRows,
     sharedPostRows,
@@ -253,6 +354,48 @@ export async function hydratePosts(
       .where(inArray(postMedia.postId, postIds))
       .orderBy(postMedia.sortOrder),
     db.select().from(postReactions).where(inArray(postReactions.postId, postIds)),
+    db
+      .select({
+        postId: postRatings.postId,
+        count: sql<number>`count(*)::int`,
+        average: sql<number>`coalesce(round(avg(${postRatings.rating})::numeric, 2), 0)::float8`,
+      })
+      .from(postRatings)
+      .where(inArray(postRatings.postId, postIds))
+      .groupBy(postRatings.postId),
+    viewerId
+      ? db
+          .select({ postId: postRatings.postId, rating: postRatings.rating })
+          .from(postRatings)
+          .where(and(inArray(postRatings.postId, postIds), eq(postRatings.userId, viewerId)))
+      : Promise.resolve([]),
+    db
+      .select({
+        sharedPostId: posts.sharedPostId,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(posts)
+      .where(
+        and(
+          inArray(posts.sharedPostId, postIds),
+          eq(posts.isDeleted, false),
+          sql`${posts.moderationStatus} NOT IN ('hidden', 'removed')`
+        )
+      )
+      .groupBy(posts.sharedPostId),
+    viewerId
+      ? db
+          .select({ sharedPostId: posts.sharedPostId })
+          .from(posts)
+          .where(
+            and(
+              inArray(posts.sharedPostId, postIds),
+              eq(posts.authorId, viewerId),
+              eq(posts.isDeleted, false),
+              eq(posts.content, '')
+            )
+          )
+      : Promise.resolve([]),
     db
       .select({
         postId: comments.postId,
@@ -330,6 +473,7 @@ export async function hydratePosts(
       width: m.width || 0,
       height: m.height || 0,
       allowDownloads: m.allowDownloads ?? true,
+      blurDataUrl: m.blurDataUrl || '',
       subtitles: parseSubtitlesJson(m.subtitlesJson),
     });
   }
@@ -344,6 +488,30 @@ export async function hydratePosts(
     totalReactionsMap.set(r.postId, (totalReactionsMap.get(r.postId) || 0) + 1);
     if (viewerId && r.userId === viewerId) {
       myReactionMap.set(r.postId, r.type);
+    }
+  }
+
+  const ratingAggMap = new Map<number, { count: number; average: number }>();
+  for (const row of ratingAggRows) {
+    ratingAggMap.set(row.postId, {
+      count: Number(row.count) || 0,
+      average: Number(row.average) || 0,
+    });
+  }
+  const myRatingMap = new Map<number, number>();
+  for (const row of myRatingRows) {
+    myRatingMap.set(row.postId, Number(row.rating));
+  }
+  const repostCountMap = new Map<number, number>();
+  for (const row of repostAggRows) {
+    if (row.sharedPostId !== null) {
+      repostCountMap.set(row.sharedPostId, Number(row.count) || 0);
+    }
+  }
+  const myRepostSet = new Set<number>();
+  for (const row of myRepostRows) {
+    if (row.sharedPostId !== null) {
+      myRepostSet.add(row.sharedPostId);
     }
   }
 
@@ -384,6 +552,8 @@ export async function hydratePosts(
       content: p.content,
       linkUrl: p.linkUrl,
       linkTitle: p.linkTitle,
+      linkDescription: p.linkDescription || '',
+      linkImage: p.linkImage || '',
       location: p.location,
       audience: p.audience,
       viewCount: p.viewCount || 0,
@@ -393,6 +563,11 @@ export async function hydratePosts(
       reactionCounts: reactionCountsMap.get(p.id) || {},
       totalReactions: totalReactionsMap.get(p.id) || 0,
       myReaction: myReactionMap.get(p.id) || null,
+      ratingCount: ratingAggMap.get(p.id)?.count || 0,
+      averageRating: ratingAggMap.get(p.id)?.average || 0,
+      myRating: myRatingMap.get(p.id) ?? null,
+      repostCount: repostCountMap.get(p.id) || 0,
+      isReposted: myRepostSet.has(p.id),
       commentCount: commentCountMap.get(p.id) || 0,
       isSaved: savedSet.has(p.id),
     };

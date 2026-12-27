@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch } from './api';
-import type { NavSection } from '../store/useAppStore';
+import { getSessionFeedSeed, type FeedPagePayload } from './feedCache';
+import type { HomeFeedFilter, NavSection } from '../store/useAppStore';
 
 export const loadReelsView = () =>
   import('../components/ReelsView').then((m) => ({ default: m.ReelsView }));
@@ -62,11 +63,14 @@ export function getSeededVideosFromCache<T extends MediaBearingPost>(
   queryClient: QueryClient,
   opts?: { mediaFormat?: 'video' | 'reel' }
 ): { posts: T[]; hasMore: boolean } | undefined {
-  const entries = queryClient.getQueriesData<{ posts?: T[] }>({ queryKey: ['feed', 'home'] });
+  const entries = queryClient.getQueriesData<{
+    posts?: T[];
+    pages?: Array<{ posts?: T[] }>;
+  }>({ queryKey: ['feed'] });
   const byId = new Map<number, T>();
-  for (const [, cached] of entries) {
-    if (!cached?.posts) continue;
-    for (const post of cached.posts) {
+  const collect = (list?: T[]) => {
+    if (!Array.isArray(list)) return;
+    for (const post of list) {
       if (byId.has(post.id)) continue;
       const hasMatchingVideo = post.media?.some((m) => {
         if (m.mediaType !== 'video' || !m.url) return false;
@@ -78,6 +82,13 @@ export function getSeededVideosFromCache<T extends MediaBearingPost>(
       if (hasMatchingVideo) {
         byId.set(post.id, post);
       }
+    }
+  };
+  for (const [, cached] of entries) {
+    if (!cached) continue;
+    collect(cached.posts);
+    if (Array.isArray(cached.pages)) {
+      for (const page of cached.pages) collect(page?.posts);
     }
   }
   if (byId.size === 0) return undefined;
@@ -123,7 +134,12 @@ export function normalizeHashtag(raw: string): string {
 export function prefetchRoute(
   nav: NavSection,
   queryClient: QueryClient,
-  opts?: { username?: string | null; isAuthenticated?: boolean }
+  opts?: {
+    username?: string | null;
+    isAuthenticated?: boolean;
+    homeFilter?: HomeFeedFilter;
+    viewerId?: number | null;
+  }
 ) {
   const loader = chunkLoaders[nav];
   if (loader && !prefetchedChunks.has(nav)) {
@@ -146,10 +162,21 @@ export function prefetchRoute(
 
   // Public feeds stay eligible for prefetch even when signed out
   if (nav === 'home') {
+    const activeFilter = opts?.homeFilter ?? 'for_you';
+    const isRanked = activeFilter === 'for_you';
+    const seed = isRanked ? getSessionFeedSeed(opts?.viewerId ?? null, activeFilter, '') : 'static';
     queryClient
-      .prefetchQuery({
-        queryKey: ['feed', 'home', '', 15],
-        queryFn: () => apiFetch('/api/posts/feed?filter=home&limit=15'),
+      .prefetchInfiniteQuery({
+        queryKey: isRanked ? ['feed', activeFilter, '', seed] : ['feed', activeFilter, ''],
+        initialPageParam: 0,
+        queryFn: ({ pageParam }) =>
+          apiFetch<FeedPagePayload>(
+            `/api/posts/feed?filter=${encodeURIComponent(activeFilter)}&limit=8&offset=${pageParam}${
+              isRanked ? `&seed=${encodeURIComponent(seed)}` : ''
+            }`
+          ),
+        getNextPageParam: (lastPage: FeedPagePayload) =>
+          lastPage.hasMore ? (lastPage.nextOffset ?? undefined) : undefined,
         staleTime,
       })
       .catch(() => {});

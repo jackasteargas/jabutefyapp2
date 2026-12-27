@@ -16,6 +16,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
   ShieldBan,
   UserCheck,
   UserMinus,
@@ -23,6 +24,8 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, uploadMediaWithProgress } from '../lib/api';
+import { buildShareProfileUrl } from '../lib/appRoutes';
+import { shareContentNativeOrWeb } from '../lib/nativeShare';
 import { PERSON_NAME_RULE_MESSAGE, validatePersonName } from '../lib/nameValidation';
 import { useAppStore, type SelfUser } from '../store/useAppStore';
 import {
@@ -412,11 +415,11 @@ export function ProfileView({ username }: { username: string }) {
   }>;
 
   return (
-    <div className="sm:space-y-4">
-      {/* Main Profile Header Card — Exact match for Screenshot 2 in dark & light mode */}
-      <Card flushMobile className="overflow-hidden dark:bg-[#1C1D1E]">
-        {/* Cover Image (clickable to view) with top overlay icons */}
-        <div className="relative h-44 w-full bg-[#242526] sm:h-68">
+    <div className="space-y-3 sm:space-y-4">
+      {/* Jabutefy Signature Centered Aurora Bento Profile Card */}
+      <div className="relative overflow-hidden bg-[var(--fb-surface)] text-[var(--fb-ink)] fb-card-shadow sm:rounded-3xl">
+        {/* Atmospheric Full-Bleed Cover with Soft Bottom Fade into Canvas */}
+        <div className="relative h-44 w-full overflow-hidden bg-[#0D0D14] sm:h-56">
           <button
             type="button"
             onClick={() =>
@@ -427,83 +430,65 @@ export function ProfileView({ username }: { username: string }) {
               })
             }
             aria-label="View cover banner"
-            className="group block h-full w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0866FF]"
+            className="group block h-full w-full cursor-pointer focus-visible:outline-none"
           >
             <img
               src={profile.coverUrl || DEFAULT_COVER}
               alt={`${profile.fullName} cover`}
               referrerPolicy="no-referrer"
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.015]"
+              className="h-full w-full object-cover opacity-85 transition-transform duration-500 group-hover:scale-[1.03]"
             />
           </button>
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-[var(--fb-surface)]" />
 
-          {/* Top-right overlay controls */}
-          <div className="absolute right-3 top-3 z-10 flex items-center gap-2 text-white">
+          {/* Floating Glassmorphic Top-Right Controls */}
+          <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
             {isOwner && (
-              <button
-                type="button"
-                onClick={openEditModal}
-                aria-label="Edit profile"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 hover:bg-black/60"
+              <label
+                title="Change cover"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65"
               >
-                <Pencil className="h-[18px] w-[18px]" />
-              </button>
+                <Camera className="h-3.5 w-3.5" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) uploadPhoto('coverUrl', f);
+                  }}
+                  className="hidden"
+                />
+              </label>
             )}
             <button
               type="button"
-              onClick={() => navigate('search', { searchQuery: profile.fullName })}
-              aria-label="Search profile"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 hover:bg-black/60"
+              onClick={() =>
+                void shareContentNativeOrWeb({
+                  title: `${profile.fullName} (@${profile.username}) on jabutefy`,
+                  url: buildShareProfileUrl(profile.username),
+                })
+              }
+              aria-label="Share profile"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65"
             >
-              <Search className="h-[18px] w-[18px]" />
+              <Share2 className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => navigate(isOwner ? 'settings' : 'menu')}
               aria-label="More options"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 hover:bg-black/60"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65"
             >
-              <MoreHorizontal className="h-[18px] w-[18px]" />
+              <MoreHorizontal className="h-4 w-4" />
             </button>
           </div>
-
-          {isOwner && (
-            <label
-              title="Edit cover photo"
-              className="absolute bottom-3 right-3 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/95 p-2.5 text-[#050505] shadow-md hover:bg-white sm:rounded-lg sm:px-3.5 sm:py-2 sm:text-[0.8125rem] sm:font-semibold dark:bg-[#242526]/95 dark:text-[#E4E6EB]"
-            >
-              <Camera className="h-4 w-4" />
-              <span className="hidden sm:inline">Edit cover photo</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) uploadPhoto('coverUrl', f);
-                }}
-                className="hidden"
-              />
-            </label>
-          )}
         </div>
 
-        {/* Identity Row */}
-        <div className="px-4 pb-4 sm:px-5">
-          <div className="relative flex items-end gap-3.5 sm:gap-5">
-            {/* Avatar with floating "What's on your mind?" note bubble + clickable viewer */}
-            <div className="relative -mt-12 shrink-0 sm:-mt-16">
-              {isOwner && (
-                <button
-                  type="button"
-                  onClick={() => document.getElementById('profile-open-composer')?.click()}
-                  className="absolute -top-9 left-8 z-10 whitespace-nowrap rounded-2xl bg-white/95 px-3 py-1 text-[0.75rem] font-medium text-[#65676B] shadow-md backdrop-blur-sm transition-transform hover:scale-[1.02] dark:bg-[#3A3B3C]/95 dark:text-[#E4E6EB]"
-                >
-                  What&apos;s on your mind?
-                </button>
-              )}
-
-              <div className="relative rounded-full ring-4 ring-white dark:ring-[#1C1D1E]">
+        {/* Centered Squircle Portrait Avatar + Identity */}
+        <div className="relative px-4 pb-5 sm:px-6">
+          <div className="-mt-14 flex flex-col items-center text-center sm:-mt-16">
+            <div className="relative">
+              <div className="rounded-[26px] bg-gradient-to-br from-[#8B5CF6] via-[#6366F1] to-[#3B82F6] p-[2.5px] shadow-[0_10px_28px_rgba(139,92,246,0.3)] sm:rounded-[30px]">
                 <button
                   type="button"
                   onClick={() =>
@@ -514,386 +499,252 @@ export function ProfileView({ username }: { username: string }) {
                     })
                   }
                   aria-label="View profile picture"
-                  className="block cursor-pointer rounded-full transition-transform hover:brightness-95 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0866FF]"
+                  className="block h-[96px] w-[96px] overflow-hidden rounded-[23px] bg-[var(--fb-surface)] ring-2 ring-[var(--fb-surface)] transition-transform active:scale-95 sm:h-[112px] sm:w-[112px] sm:rounded-[27px]"
                 >
-                  <Avatar
-                    src={profile.avatarUrl}
-                    name={profile.fullName}
-                    size="profile"
-                    storyRing
-                  />
-                </button>
-                {isOwner && (
-                  <label
-                    title="Update profile picture"
-                    className="absolute bottom-0 right-0 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-white bg-[#E4E6EB] text-[#050505] shadow hover:bg-[#D8DADF] sm:h-9 sm:w-9 dark:border-[#1C1D1E] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-                  >
-                    <Camera className="h-4 w-4" />
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) uploadPhoto('avatarUrl', f);
-                      }}
-                      className="hidden"
+                  {profile.avatarUrl ? (
+                    <img
+                      src={profile.avatarUrl}
+                      alt={profile.fullName}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
                     />
-                  </label>
-                )}
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#8B5CF6] to-[#3B82F6] text-3xl font-bold text-white">
+                      {(profile.fullName || 'J').slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+                </button>
+              </div>
+              {isOwner && (
+                <label
+                  title="Update profile picture"
+                  className="absolute -bottom-1 -right-1 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border-2 border-[var(--fb-surface)] bg-[#8B5CF6] text-white shadow-md transition-transform hover:scale-105"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) uploadPhoto('avatarUrl', f);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* Name + Badges */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+              <h1 className="text-[1.35rem] font-extrabold tracking-[-0.025em] text-[var(--fb-ink)] sm:text-[1.6rem]">
+                {profile.fullName}
+              </h1>
+              {profile.isVerified && <VerifiedBadge size="md" />}
+              {profile.role === 'super_admin' && (
+                <span className="inline-flex shrink-0 items-center rounded-full border border-[#8B5CF6]/30 bg-[#8B5CF6]/12 px-2 py-0.5 text-[0.68rem] font-bold uppercase tracking-wider text-[#A78BFA]">
+                  {(
+                    publicSettingsQuery.data?.mainAdminLabel ||
+                    profile.adminProfileLabel ||
+                    'Founder'
+                  ).trim() || 'Founder'}
+                </span>
+              )}
+            </div>
+
+            <p className="font-display-script mt-0.5 text-[0.9rem] text-[var(--fb-ink-muted)]">
+              @{profile.username}
+            </p>
+
+            {/* Centered Bio */}
+            {profile.bio && (
+              <p className="mt-2.5 max-w-md whitespace-pre-wrap text-[0.875rem] leading-relaxed text-[var(--fb-ink)]/90">
+                {profile.bio}
+              </p>
+            )}
+
+            {/* Compact Metadata Pills */}
+            {inlineDetails.length > 0 && (
+              <div className="mt-3 flex max-w-lg flex-wrap items-center justify-center gap-1.5">
+                {inlineDetails.map((item, idx) => {
+                  const Icon = item.icon;
+                  const chip = (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[var(--fb-border)]/70 bg-black/[0.025] px-2.5 py-1 text-[0.73rem] font-medium text-[var(--fb-ink-muted)] dark:border-white/[0.08] dark:bg-white/[0.04]">
+                      <Icon className="h-3 w-3 shrink-0" />
+                      <span className="max-w-[160px] truncate">{item.text}</span>
+                    </span>
+                  );
+                  return item.href ? (
+                    <a
+                      key={`${item.text}-${idx}`}
+                      href={item.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="transition-opacity hover:opacity-80"
+                    >
+                      {chip}
+                    </a>
+                  ) : (
+                    <React.Fragment key={`${item.text}-${idx}`}>{chip}</React.Fragment>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Sleek 3-Column Bento Stats Strip */}
+            <div className="mt-4 grid w-full max-w-sm grid-cols-3 divide-x divide-[var(--fb-border)]/60 rounded-2xl border border-[var(--fb-border)]/70 bg-black/[0.02] py-2.5 dark:divide-white/[0.07] dark:border-white/[0.08] dark:bg-white/[0.03]">
+              <button
+                type="button"
+                onClick={() => setTab('all')}
+                className="flex flex-col items-center px-2 transition-opacity hover:opacity-80"
+              >
+                <span className="text-[1.05rem] font-extrabold leading-tight font-mono-tabular text-[var(--fb-ink)]">
+                  {formatCompactCount(posts.length)}
+                </span>
+                <span className="mt-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-[var(--fb-ink-muted)]">
+                  Posts
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('followers')}
+                className="flex flex-col items-center px-2 transition-opacity hover:opacity-80"
+              >
+                <span className="text-[1.05rem] font-extrabold leading-tight font-mono-tabular text-[var(--fb-ink)]">
+                  {formatCompactCount(displayFollowerCount)}
+                </span>
+                <span className="mt-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-[var(--fb-ink-muted)]">
+                  Followers
+                </span>
+              </button>
+              <div className="flex flex-col items-center px-2">
+                <span className="text-[1.05rem] font-extrabold leading-tight font-mono-tabular text-[var(--fb-ink)]">
+                  {formatCompactCount(displayFollowingCount)}
+                </span>
+                <span className="mt-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-[var(--fb-ink-muted)]">
+                  Following
+                </span>
               </div>
             </div>
 
-            {/* Name + Verified Badge + Main Admin Label + @username + stats */}
-            <div className="min-w-0 flex-1 pb-1 pt-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <h1 className="truncate text-[1.25rem] font-bold tracking-[-0.02em] text-[#050505] dark:text-[#E4E6EB] sm:text-[1.5rem]">
-                      {profile.fullName}
-                    </h1>
-                    {profile.isVerified && <VerifiedBadge size="lg" />}
-                    {profile.role === 'super_admin' && (
-                      <span className="inline-flex shrink-0 items-center rounded-md border border-[#0866FF]/25 bg-[#EBF5FF] px-2 py-0.5 text-[0.75rem] font-bold tracking-wide text-[#0866FF] dark:border-[#1D9BF0]/30 dark:bg-[#1D9BF0]/15 dark:text-[#60A5FA]">
-                        {(
-                          publicSettingsQuery.data?.mainAdminLabel ||
-                          profile.adminProfileLabel ||
-                          'Founder'
-                        ).trim() || 'Founder'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 truncate text-[0.875rem] font-medium text-[#65676B] dark:text-[#B0B3B8]">
-                    @{profile.username}
-                  </p>
-                </div>
-                {isOwner && (
+            {/* Primary Pill Actions */}
+            <div className="mt-4 flex w-full max-w-sm items-center justify-center gap-2">
+              {isOwner ? (
+                <>
                   <button
                     type="button"
                     onClick={openEditModal}
-                    aria-label="Account options"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E4E6EB] text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                    className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#3B82F6] px-4 text-[0.84rem] font-bold text-white shadow-[0_6px_18px_rgba(139,92,246,0.28)] transition-all hover:brightness-110 active:scale-[0.98]"
                   >
-                    <ChevronDown className="h-4 w-4" />
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Edit profile</span>
                   </button>
-                )}
-              </div>
-
-              <p className="mt-1 text-[0.875rem] text-[#65676B] dark:text-[#B0B3B8]">
-                <strong className="font-bold text-[#050505] dark:text-[#E4E6EB] font-mono-tabular">
-                  {formatCompactCount(displayFollowerCount)}
-                </strong>{' '}
-                {displayFollowerCount === 1 ? 'follower' : 'followers'}
-                <span className="mx-1.5" aria-hidden="true">·</span>
-                <strong className="font-bold text-[#050505] dark:text-[#E4E6EB] font-mono-tabular">
-                  {formatCompactCount(displayFollowingCount)}
-                </strong>{' '}
-                following
-                <span className="mx-1.5" aria-hidden="true">·</span>
-                <strong className="font-bold text-[#050505] dark:text-[#E4E6EB] font-mono-tabular">
-                  {formatCompactCount(posts.length)}
-                </strong>{' '}
-                {posts.length === 1 ? 'post' : 'posts'}
-                {!isOwner && profile.mutualCount > 0 && (
-                  <>
-                    <span className="mx-1.5" aria-hidden="true">·</span>
-                    <span className="font-mono-tabular">{profile.mutualCount} mutual</span>
-                  </>
-                )}
-              </p>
-            </div>
-          </div>
-
-          {/* Bio */}
-          {profile.bio && (
-            <p className="mt-3 whitespace-pre-wrap text-[0.9375rem] leading-snug text-[#050505] dark:text-[#E4E6EB]">
-              {profile.bio}
-            </p>
-          )}
-
-          {/* Compact Inline Details Strip with monochrome icons (Screenshot 2!) */}
-          {inlineDetails.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.875rem] leading-relaxed text-[#050505] dark:text-[#E4E6EB]">
-              {inlineDetails.map((item, idx) => {
-                const Icon = item.icon;
-                return (
-                  <React.Fragment key={`${item.text}-${idx}`}>
-                    {idx > 0 && (
-                      <span className="text-[#65676B] dark:text-[#B0B3B8]" aria-hidden="true">
-                        ·
-                      </span>
-                    )}
-                    <span className="inline-flex items-center gap-1.5">
-                      <Icon className="h-4 w-4 shrink-0 text-[#050505] dark:text-[#E4E6EB]" />
-                      {item.href ? (
-                        <a
-                          href={item.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-medium hover:underline"
-                        >
-                          {item.text}
-                        </a>
-                      ) : (
-                        <span>{item.text}</span>
-                      )}
-                    </span>
-                  </React.Fragment>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Overlapping Follower Avatars Preview Row */}
-          {followersList.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setTab('followers')}
-              className="mt-3 flex items-center gap-2.5 text-left"
-            >
-              <div className="flex -space-x-2">
-                {followersList.slice(0, 4).map((f) => (
-                  <span
-                    key={f.id}
-                    className="rounded-full ring-2 ring-white dark:ring-[#1C1D1E]"
+                  <button
+                    type="button"
+                    onClick={() => navigate(isAdmin ? 'admin' : 'dashboard')}
+                    className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--fb-border)] bg-transparent px-4 text-[0.84rem] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-surface-alt)] dark:border-white/[0.12]"
                   >
-                    <Avatar src={f.avatarUrl} name={f.fullName} size="xs" />
-                  </span>
-                ))}
-              </div>
-              <span className="text-[0.8125rem] text-[#65676B] hover:underline dark:text-[#B0B3B8]">
-                {displayFollowerCount === 1 && followersList[0]
-                  ? `Followed by ${followersList[0].fullName}`
-                  : `${formatCompactCount(displayFollowerCount)} followers`}
-              </span>
-            </button>
-          )}
-
-          {/* Dual Full-Width Action Buttons Side-by-Side (Exact Screenshot 2!) */}
-          <div className="mt-4 flex items-center gap-2">
-            {isOwner ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => navigate('admin')}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#0866FF] px-4 py-2.5 text-[0.875rem] font-semibold text-white transition-colors hover:bg-[#075CE6]"
-                >
-                  <BarChart3 className="h-4 w-4" />
-                  <span>Dashboard</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('home')}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[0.875rem] font-semibold text-[#050505] transition-colors hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]"
-                >
-                  <Plus className="h-4 w-4 stroke-[2.5]" />
-                  <span>Add to story</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openEditModal}
-                  aria-label="Edit profile"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#E4E6EB] text-[#050505] hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-              </>
-            ) : (
-              me && (
-                <>
-                  {profile.friendshipStatus === 'none' && profile.canSendFriendRequest && (
-                    <button
-                      type="button"
-                      onClick={() => friendReqMutation.mutate()}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0866FF] px-4 py-2.5 text-[0.875rem] font-semibold text-white hover:bg-[#075CE6]"
-                    >
-                      <UserPlus className="h-4 w-4" />
-                      <span>Follow</span>
-                    </button>
-                  )}
-                  {profile.friendshipStatus === 'outgoing' && (
-                    <button
-                      type="button"
-                      onClick={() => unfriendMutation.mutate()}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[0.875rem] font-semibold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-                    >
-                      <UserMinus className="h-4 w-4" />
-                      <span>Following</span>
-                    </button>
-                  )}
-                  {profile.friendshipStatus === 'incoming' && (
-                    <>
+                    <BarChart3 className="h-3.5 w-3.5" />
+                    <span>Dashboard</span>
+                  </button>
+                </>
+              ) : (
+                me && (
+                  <>
+                    {profile.friendshipStatus === 'none' && profile.canSendFriendRequest && (
+                      <button
+                        type="button"
+                        onClick={() => friendReqMutation.mutate()}
+                        className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#3B82F6] px-4 text-[0.84rem] font-bold text-white shadow-[0_6px_18px_rgba(139,92,246,0.28)] transition-all hover:brightness-110 active:scale-[0.98]"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                        <span>Follow</span>
+                      </button>
+                    )}
+                    {(profile.friendshipStatus === 'outgoing' || profile.friendshipStatus === 'friends') && (
+                      <button
+                        type="button"
+                        onClick={() => unfriendMutation.mutate()}
+                        className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--fb-border)] bg-transparent px-4 text-[0.84rem] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-surface-alt)] dark:border-white/[0.12]"
+                      >
+                        {profile.friendshipStatus === 'friends' ? (
+                          <UserCheck className="h-4 w-4 text-[#22C55E]" />
+                        ) : (
+                          <UserMinus className="h-4 w-4" />
+                        )}
+                        <span>Following</span>
+                      </button>
+                    )}
+                    {profile.friendshipStatus === 'incoming' && (
                       <button
                         type="button"
                         onClick={() => respondReqMutation.mutate('accept')}
-                        className="flex-1 rounded-lg bg-[#0866FF] px-4 py-2.5 text-[0.875rem] font-semibold text-white hover:bg-[#075CE6]"
+                        className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#3B82F6] px-4 text-[0.84rem] font-bold text-white"
                       >
-                        Follow back
+                        <span>Follow back</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => respondReqMutation.mutate('reject')}
-                        className="rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[0.875rem] font-semibold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-                      >
-                        Remove
-                      </button>
-                    </>
-                  )}
-                  {profile.friendshipStatus === 'friends' && (
+                    )}
                     <button
                       type="button"
-                      onClick={() => unfriendMutation.mutate()}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#E4E6EB] px-4 py-2.5 text-[0.875rem] font-semibold text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                      onClick={() => messageMutation.mutate()}
+                      className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--fb-border)] bg-transparent px-4 text-[0.84rem] font-semibold text-[var(--fb-ink)] transition-colors hover:bg-[var(--fb-surface-alt)] dark:border-white/[0.12]"
                     >
-                      <UserCheck className="h-4 w-4" />
-                      <span>Following</span>
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Message</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => messageMutation.mutate()}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2.5 text-[0.875rem] font-semibold transition-colors ${
-                      profile.friendshipStatus === 'friends'
-                        ? 'bg-[#0866FF] text-white hover:bg-[#075CE6]'
-                        : 'bg-[#E4E6EB] text-[#050505] hover:bg-[#D8DADF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]'
-                    }`}
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    <span>Message</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => blockMutation.mutate()}
-                    title="Block user"
-                    aria-label="Block user"
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#E4E6EB] text-[#65676B] hover:text-[#E41E3F] dark:bg-[#3A3B3C] dark:text-[#B0B3B8]"
-                  >
-                    <ShieldBan className="h-4 w-4" />
-                  </button>
-                </>
-              )
-            )}
-          </div>
+                    <button
+                      type="button"
+                      onClick={() => blockMutation.mutate()}
+                      title="Block user"
+                      aria-label="Block user"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--fb-border)] text-[var(--fb-ink-muted)] transition-colors hover:border-red-500/40 hover:text-red-500 dark:border-white/[0.12]"
+                    >
+                      <ShieldBan className="h-4 w-4" />
+                    </button>
+                  </>
+                )
+              )}
+            </div>
 
-          {/* Rounded Filter Tabs — Exact match for Screenshot 2 ("All  Reels  Photos  Friends  About") */}
-          <div className="mt-4 flex items-center gap-1 overflow-x-auto pt-1 no-scrollbar">
-            {(
-              [
-                ['all', 'All'],
-                ['reels', 'Reels'],
-                ['photos', 'Photos'],
-                ['followers', 'Followers'],
-                ['about', 'About'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTab(key)}
-                className={`rounded-full px-4 py-2 text-[0.875rem] font-semibold whitespace-nowrap transition-colors ${
-                  tab === key
-                    ? 'bg-[#EBF5FF] text-[#0866FF] dark:bg-[#263951] dark:text-[#5AA7FF]'
-                    : 'text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            {/* Segmented Pill Tab Control */}
+            <div className="mt-5 flex w-full max-w-md items-center justify-between gap-1 rounded-2xl border border-[var(--fb-border)]/70 bg-black/[0.03] p-1 dark:border-white/[0.07] dark:bg-white/[0.04]">
+              {(
+                [
+                  ['all', 'Posts'],
+                  ['photos', 'Photos'],
+                  ['reels', 'Reels'],
+                  ['followers', 'Followers'],
+                  ['about', 'About'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTab(key)}
+                  className={`flex-1 rounded-xl py-1.5 text-[0.76rem] font-semibold whitespace-nowrap transition-all ${
+                    tab === key
+                      ? 'bg-[var(--fb-surface)] text-[var(--fb-ink)] shadow-sm dark:bg-[#1C1C28] dark:text-white'
+                      : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      </Card>
-
-      <div className="h-[6px] w-full bg-[#C9CCD1] dark:bg-[#0D0E0E] sm:hidden" aria-hidden="true" />
+      </div>
 
       {/* Tab Content */}
       {tab === 'all' && (
-        <div className="sm:space-y-4">
-          {/* Personal details card directly under tabs — matches Screenshot 2! */}
-          <Card flushMobile className="px-4 py-4 dark:bg-[#1C1D1E] sm:px-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[1.125rem] font-bold text-[#050505] dark:text-[#E4E6EB]">
-                Personal details
-              </h2>
-              {isOwner && (
-                <button
-                  type="button"
-                  onClick={openEditModal}
-                  aria-label="Edit personal details"
-                  className="rounded-full p-2 text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-            <div className="mt-3 space-y-3 text-[0.9375rem] text-[#050505] dark:text-[#E4E6EB]">
-              {profile.location && (
-                <div className="flex items-center gap-3">
-                  <MapPin className="h-5 w-5 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
-                  <span>{profile.location}</span>
-                </div>
-              )}
-              {profile.location && (
-                <div className="flex items-center gap-3">
-                  <HomeIcon className="h-5 w-5 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
-                  <span>Lives in {profile.location}</span>
-                </div>
-              )}
-              {profile.workplace && (
-                <div className="flex items-center gap-3">
-                  <Briefcase className="h-5 w-5 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
-                  <span>Works at {profile.workplace}</span>
-                </div>
-              )}
-              {profile.education && (
-                <div className="flex items-center gap-3">
-                  <GraduationCap className="h-5 w-5 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
-                  <span>Studied at {profile.education}</span>
-                </div>
-              )}
-              {profile.website && (
-                <div className="flex items-center gap-3">
-                  <Globe className="h-5 w-5 shrink-0 text-[#65676B] dark:text-[#B0B3B8]" />
-                  <a
-                    href={profile.website}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[#0866FF] hover:underline dark:text-[#5AA7FF]"
-                  >
-                    {profile.website}
-                  </a>
-                </div>
-              )}
-              {inlineDetails.length === 0 && (
-                <p className="text-[0.875rem] text-[#65676B] dark:text-[#B0B3B8]">
-                  {isOwner
-                    ? 'Add your city, workplace, or education to personalize your profile.'
-                    : 'No personal details shared yet.'}
-                </p>
-              )}
-            </div>
-          </Card>
-
-          <div className="h-[6px] w-full bg-[#C9CCD1] dark:bg-[#0D0E0E] sm:hidden" aria-hidden="true" />
-
-          {isOwner && (
-            <>
-              <PostComposer triggerId="profile-open-composer" />
-              <div className="h-[6px] w-full bg-[#C9CCD1] dark:bg-[#0D0E0E] sm:hidden" aria-hidden="true" />
-            </>
-          )}
+        <div className="space-y-3 sm:space-y-4">
+          {isOwner && <PostComposer triggerId="profile-open-composer" />}
 
           {posts.length === 0 ? (
-            <Card flushMobile className="p-8 text-center text-sm text-[#65676B] dark:text-[#B0B3B8]">
-              No posts visible yet.
+            <Card flushMobile className="p-8 text-center text-sm text-[var(--fb-ink-muted)]">
+              No posts yet.
             </Card>
           ) : (
-            posts.map((p, idx) => (
-              <React.Fragment key={p.id}>
-                <PostCard post={p} />
-                {idx < posts.length - 1 && (
-                  <div className="h-[6px] w-full bg-[#C9CCD1] dark:bg-[#0D0E0E] sm:hidden" aria-hidden="true" />
-                )}
-              </React.Fragment>
-            ))
+            posts.map((p) => <PostCard key={p.id} post={p} />)
           )}
         </div>
       )}

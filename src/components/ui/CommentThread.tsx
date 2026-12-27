@@ -25,6 +25,7 @@ import {
   formatRelativeTime,
 } from './Primitives';
 import { RichText } from './RichText';
+import { MentionDropdown, useMentionAutocomplete } from './MentionPicker';
 import { CommentMediaPicker, CommentStickerGraphic } from './CommentMediaAssets';
 
 export type CommentMediaType = '' | 'photo' | 'sticker' | 'gif';
@@ -130,6 +131,8 @@ export function CommentThread({
   const [pickerTab, setPickerTab] = useState<'sticker' | 'gif' | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const gifInputRef = useRef<HTMLInputElement>(null);
+  const commentInputRef = useRef<HTMLInputElement>(null);
+  const mention = useMentionAutocomplete(text, setText, commentInputRef);
 
   useEffect(() => {
     if (openMenuId === null) return;
@@ -326,8 +329,8 @@ export function CommentThread({
                 onClick={() => onNavigateProfile(comment.author.username)}
                 className={`inline-flex min-w-0 flex-[0_1_auto] items-center gap-1 truncate text-[var(--fb-ink)] hover:underline ${
                   isReply
-                    ? 'text-[length:var(--apk-reply-text-size)] font-semibold'
-                    : 'text-[length:var(--apk-comment-text-size)] font-bold'
+                    ? 'text-[0.78rem] font-semibold tracking-[-0.005em]'
+                    : 'text-[0.84rem] font-bold tracking-[-0.01em]'
                 }`}
               >
                 <span className="truncate">{comment.author.fullName}</span>
@@ -335,32 +338,26 @@ export function CommentThread({
               </button>
               {isPostAuthor && (
                 <span
-                  className={`shrink-0 rounded bg-[var(--fb-blue-soft)] px-1.5 py-[1px] font-semibold text-[var(--fb-blue)] ${
-                    isReply ? 'text-[0.6875rem]' : 'text-[0.6875rem]'
-                  }`}
+                  className="shrink-0 rounded-md bg-[var(--fb-blue-soft)] px-1.5 py-[1px] text-[0.65rem] font-bold tracking-wide text-[var(--fb-blue)]"
                 >
                   Author
                 </span>
               )}
               <span
                 className={`min-w-0 flex-[0_9999_auto] truncate text-[var(--fb-ink-muted)] ${
-                  isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-meta-sm-size)]'
+                  isReply ? 'text-[0.7rem]' : 'text-[0.74rem]'
                 }`}
               >
                 @{comment.author.username}
               </span>
               <span
                 aria-hidden="true"
-                className={`shrink-0 text-[var(--fb-ink-muted)] ${
-                  isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-meta-sm-size)]'
-                }`}
+                className="shrink-0 text-[0.72rem] text-[var(--fb-ink-muted)]"
               >
                 ·
               </span>
               <span
-                className={`shrink-0 whitespace-nowrap text-[var(--fb-ink-muted)] ${
-                  isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-meta-sm-size)]'
-                }`}
+                className="shrink-0 whitespace-nowrap text-[0.72rem] text-[var(--fb-ink-muted)]"
               >
                 {formatRelativeTime(comment.createdAt)}
               </span>
@@ -559,10 +556,10 @@ export function CommentThread({
           ) : (
             comment.content && (
               <p
-                className={`mt-0.5 whitespace-pre-wrap break-words ${
+                className={`mt-1 whitespace-pre-wrap break-words font-sans font-normal ${
                   isReply
-                    ? 'text-[length:var(--apk-reply-text-size)] leading-[1.4] text-[#0F1419]/90 dark:text-[#E7E9EA]/90'
-                    : 'text-[length:var(--apk-comment-text-size)] leading-[1.44] text-[#0F1419] dark:text-[#E7E9EA]'
+                    ? 'text-[0.81rem] leading-[1.42] text-[var(--fb-ink)]/90'
+                    : 'text-[0.86rem] leading-[1.46] text-[var(--fb-ink)]'
                 }`}
               >
                 <RichText text={comment.content} />
@@ -574,9 +571,7 @@ export function CommentThread({
 
           {/* Clean, compact comment action row */}
           <div
-            className={`mt-1 flex items-center gap-2 text-[var(--fb-ink-muted)] ${
-              isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-action-sm-size)]'
-            }`}
+            className="mt-1 flex items-center gap-2 text-[0.74rem] font-medium text-[var(--fb-ink-muted)]"
           >
             <button
               type="button"
@@ -595,7 +590,7 @@ export function CommentThread({
             >
               <SocialCommentIcon className={isReply ? 'h-3.5 w-3.5' : 'h-[15px] w-[15px]'} />
               {replyCount > 0 && (
-                <span className={`font-mono-tabular ${isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-action-sm-size)]'}`}>
+                <span className="font-mono-tabular text-[0.72rem]">
                   {formatCompactCount(replyCount)}
                 </span>
               )}
@@ -627,10 +622,10 @@ export function CommentThread({
                 <AnimatedHeartIcon
                   filled={Boolean(comment.myReaction)}
                   burstKey={burstKeys[comment.id] || 0}
-                  className={isReply ? 'h-3.5 w-3.5' : 'h-[16px] w-[16px]'}
+                  className={isReply ? 'h-3.5 w-3.5' : 'h-[15px] w-[15px]'}
                 />
                 {likeCount > 0 && (
-                  <span className={`font-mono-tabular ${isReply ? 'text-[0.75rem]' : 'text-[length:var(--apk-post-action-sm-size)]'}`}>
+                  <span className="font-mono-tabular text-[0.72rem]">
                     {formatCompactCount(likeCount)}
                   </span>
                 )}
@@ -671,14 +666,14 @@ export function CommentThread({
         const remainingReplies = Math.max(0, replies.length - visibleReplies.length);
 
         return (
-          <div key={root.id} className={compact ? 'py-2' : 'py-2.5'}>
+          <div key={root.id} className={compact ? 'py-1.5' : 'py-1.5'}>
             {renderTweetRow(root, {
               showConnectorBelow: false,
               replyCount: replies.length,
               isReply: false,
             })}
             {visibleReplies.length > 0 && (
-              <div className="animate-view-fade ml-9 mt-1.5 space-y-2 border-l border-[var(--fb-border)]/75 pl-2.5 sm:ml-11">
+              <div className="animate-view-fade ml-9 mt-1 space-y-1.5 border-l border-[var(--fb-border)]/75 pl-2.5 sm:ml-10">
                 {visibleReplies.map((rep) =>
                   renderTweetRow(rep, {
                     showConnectorBelow: false,
@@ -860,11 +855,26 @@ export function CommentThread({
           size="sm"
           className="h-8 w-8 shrink-0"
         />
-        <div className="flex min-w-0 flex-1 items-center rounded-2xl border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] pl-3.5 pr-1.5 py-1.5 transition-[border-color,box-shadow,background-color] duration-150 focus-within:border-[var(--fb-blue)] focus-within:bg-[var(--fb-surface)] focus-within:ring-2 focus-within:ring-[var(--fb-blue)]/15">
+        <div className="relative min-w-0 flex-1 flex items-center rounded-2xl border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] pl-3.5 pr-1.5 py-1.5 transition-[border-color,box-shadow,background-color] duration-150 focus-within:border-[var(--fb-blue)] focus-within:bg-[var(--fb-surface)] focus-within:ring-2 focus-within:ring-[var(--fb-blue)]/15">
+          <MentionDropdown
+            isOpen={mention.isOpen}
+            items={mention.items}
+            loading={mention.loading}
+            activeIndex={mention.activeIndex}
+            onSelect={mention.selectCandidate}
+            onHover={mention.setActiveIndex}
+            placement="top"
+          />
           <input
+            ref={commentInputRef}
             id={inputId}
             type="text"
             value={text}
+            onClick={mention.syncFromInput}
+            onKeyUp={mention.syncFromInput}
+            onKeyDown={(e) => {
+              mention.handleKeyDown(e);
+            }}
             onChange={(e) => setText(e.target.value)}
             placeholder={
               replyTo ? `Reply to @${replyTo.author.username}` : 'Write a reply...'
@@ -923,17 +933,32 @@ export function CommentThread({
 
   if (separateScroll) {
     return (
-      <div className="flex min-h-0 w-full flex-1 flex-col">
-        <div
-          className={`min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y no-scrollbar [-webkit-overflow-scrolling:touch] ${
-            topSlot ? '' : 'px-3.5 py-1.5 sm:px-4'
-          }`}
-        >
-          {topSlot}
-          <div className={topSlot ? 'px-3.5 pb-4 sm:px-4' : 'pb-2'}>{commentsListContent}</div>
+      <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y bg-[var(--fb-surface)] no-scrollbar [-webkit-overflow-scrolling:touch]">
+          {topSlot && (
+            <div className="border-b border-[var(--fb-border)]/70 bg-[var(--fb-surface)]">
+              {topSlot}
+            </div>
+          )}
+          <div className="px-3 pb-4 pt-1.5 sm:px-3.5">
+            {topSlot && (
+              <div className="mb-1 flex items-center justify-between py-1">
+                <span className="text-[0.7rem] font-bold uppercase tracking-wider text-[var(--fb-ink-muted)]">
+                  Comments
+                  {comments.length > 0 && (
+                    <span className="ml-1.5 font-mono-tabular text-[var(--fb-ink)]">
+                      {comments.length}
+                    </span>
+                  )}
+                </span>
+                <span className="ml-2.5 h-px flex-1 bg-[var(--fb-border)]/45" aria-hidden="true" />
+              </div>
+            )}
+            {commentsListContent}
+          </div>
         </div>
         {showComposer && (
-          <div className="shrink-0 border-t border-[var(--fb-border)] bg-[var(--fb-surface)] px-3.5 py-2 sm:px-4">
+          <div className="shrink-0 border-t border-[var(--fb-border)]/70 bg-[var(--fb-surface)] px-3 py-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-3.5">
             {composerBlock}
           </div>
         )}

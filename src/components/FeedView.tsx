@@ -1,7 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { Clock, Flame, Hash, Loader2, Users, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import {
+  getSessionFeedSeed,
+  readFeedSnapshot,
+  rotateSessionFeedSeed,
+  writeFeedSnapshot,
+  type FeedPagePayload,
+} from '../lib/feedCache';
 import { patchPostInCaches } from '../lib/realtimeCache';
 import {
   VIDEOS_FEED_QUERY_KEY,
@@ -20,15 +33,14 @@ import {
   type HomeMediaKind,
 } from './HomeMediaShelf';
 import { HomeCreatorsShelf, type SuggestedCreator } from './HomeCreatorsShelf';
+import { WindowedTimeline } from './WindowedTimeline';
 import { Avatar, Card, PostSkeleton, WatchVideoIcon } from './ui/Primitives';
 import { PullToRefresh } from './ui/PullToRefresh';
 
+const FEED_PAGE_SIZE = 8;
+
 function MobileBand() {
   return <div className="h-[2px] w-full bg-[var(--fb-divider-band)] sm:hidden" aria-hidden="true" />;
-}
-
-function createRefreshSeed(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
 export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'video' }) {
@@ -53,14 +65,8 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   const isSmUp = useMediaQuery('(min-width: 640px)');
 
   const [localTag, setLocalTag] = useState<string>('');
-  const [localLimit, setLocalLimit] = useState(15);
-  const [localSeed, setLocalSeed] = useState<string>(() => createRefreshSeed());
   const selectedTag = mode === 'home' ? homeSelectedTag : localTag;
   const setSelectedTag = mode === 'home' ? setHomeSelectedTag : setLocalTag;
-  const limit = mode === 'home' ? homeFeedLimit : localLimit;
-  const setLimit = mode === 'home' ? setHomeFeedLimit : setLocalLimit;
-  const refreshSeed = mode === 'home' ? homeRefreshSeed : localSeed;
-  const setRefreshSeed = mode === 'home' ? setHomeRefreshSeed : setLocalSeed;
 
   const [selectedCreatorId, setSelectedCreatorId] = useState<number | null>(null);
   const [homeRefreshing, setHomeRefreshing] = useState(false);
@@ -88,32 +94,65 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
 
   const isRankedFeed = effectiveFilter === 'for_you' || effectiveFilter === 'videos';
 
-  const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
-    queryKey: isRankedFeed
-      ? ['feed', effectiveFilter, selectedTag, limit, refreshSeed]
-      : ['feed', effectiveFilter, selectedTag, limit],
-    queryFn: () =>
-      apiFetch<{
-        posts: PostItem[];
-        hasMore: boolean;
-        itemScores?: Record<number, number>;
-        followingCreators?: Array<{
-          id: number;
-          username: string;
-          fullName: string;
-          avatarUrl: string;
-          isOnline?: boolean;
-        }>;
-      }>(
-        `/api/posts/feed?filter=${encodeURIComponent(effectiveFilter)}&limit=${limit}${
-          selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : ''
+  const snapshot = useMemo(() => {
+    if (mode !== 'home' || selectedTag) return null;
+    return readFeedSnapshot(user?.id ?? null, effectiveFilter);
+  }, [mode, selectedTag, user?.id, effectiveFilter]);
+
+  const [refreshSeed, setRefreshSeed] = useState<string>(() =>
+    getSessionFeedSeed(user?.id, effectiveFilter, selectedTag)
+  );
+
+  useEffect(() => {
+    setRefreshSeed(getSessionFeedSeed(user?.id, effectiveFilter, selectedTag));
+  }, [user?.id, effectiveFilter, selectedTag]);
+
+  const usableSnapshot = useMemo(() => {
+    if (!snapshot) return null;
+    if (isRankedFeed && snapshot.seed !== refreshSeed) return null;
+    return snapshot;
+  }, [snapshot, isRankedFeed, refreshSeed]);
+
+  const feedQueryKey = useMemo(
+    () =>
+      isRankedFeed
+        ? (['feed', effectiveFilter, selectedTag, refreshSeed] as const)
+        : (['feed', effectiveFilter, selectedTag] as const),
+    [isRankedFeed, effectiveFilter, selectedTag, refreshSeed]
+  );
+
+  const feedQuery = useInfiniteQuery({
+    queryKey: feedQueryKey,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      apiFetch<FeedPagePayload>(
+        `/api/posts/feed?filter=${encodeURIComponent(effectiveFilter)}&limit=${FEED_PAGE_SIZE}&offset=${pageParam}${selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : ''
         }${isRankedFeed ? `&seed=${encodeURIComponent(refreshSeed)}` : ''}`
       ),
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore ? (lastPage.nextOffset ?? undefined) : undefined,
+    initialData: usableSnapshot
+      ? {
+        pages: [usableSnapshot.payload],
+        pageParams: [0],
+      }
+      : undefined,
+    initialDataUpdatedAt: usableSnapshot?.savedAt,
+    staleTime: mode === 'home' ? Infinity : 60_000,
     placeholderData: keepPreviousData,
-    staleTime: mode === 'home' ? Infinity : undefined,
     refetchOnMount: mode === 'home' ? false : true,
     refetchOnReconnect: mode === 'home' ? false : true,
   });
+
+  const { isLoading, isFetching, isError, error, refetch } = feedQuery;
+
+  // Persist lightweight cold-boot snapshot when page 0 arrives or updates from network/realtime
+  const firstPage = feedQuery.data?.pages?.[0];
+  useEffect(() => {
+    if (mode !== 'home' || selectedTag || !firstPage) return;
+    if (usableSnapshot && firstPage === usableSnapshot.payload) return;
+    writeFeedSnapshot(user?.id ?? null, effectiveFilter, refreshSeed, firstPage);
+  }, [mode, selectedTag, firstPage, usableSnapshot, user?.id, effectiveFilter, refreshSeed]);
 
   const shelfMediaQuery = useQuery({
     queryKey: [...VIDEOS_FEED_QUERY_KEY, refreshSeed],
@@ -278,17 +317,13 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
   }, []);
 
   const handleRefresh = useCallback(async () => {
-    const refreshLimit = 15;
-    const nextSeed = createRefreshSeed();
+    const nextSeed = rotateSessionFeedSeed(user?.id, effectiveFilter, selectedTag);
     setRefreshSeed(nextSeed);
     if (mode === 'home') {
       setHiddenShelves(new Set());
       setDismissedShelfBanners(new Set());
       setDismissedMediaIds(new Set());
       setDismissedCreatorIds(new Set());
-    }
-    if (limit !== refreshLimit) {
-      setLimit(refreshLimit);
     }
 
     if (mode === 'home') {
@@ -297,27 +332,26 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
 
     await queryClient.cancelQueries({ queryKey: ['feed', effectiveFilter, selectedTag] });
     try {
-      const fresh = await apiFetch<{
-        posts: PostItem[];
-        hasMore: boolean;
-        itemScores?: Record<number, number>;
-      }>(
-        `/api/posts/feed?filter=${encodeURIComponent(effectiveFilter)}&limit=${refreshLimit}${
-          selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : ''
+      const fresh = await apiFetch<FeedPagePayload>(
+        `/api/posts/feed?filter=${encodeURIComponent(effectiveFilter)}&limit=${FEED_PAGE_SIZE}&offset=0${selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : ''
         }${isRankedFeed ? `&seed=${encodeURIComponent(nextSeed)}` : ''}`
       );
-      queryClient.setQueryData(
-        isRankedFeed
-          ? ['feed', effectiveFilter, selectedTag, refreshLimit, nextSeed]
-          : ['feed', effectiveFilter, selectedTag, refreshLimit],
-        fresh
-      );
+      const nextKey = isRankedFeed
+        ? (['feed', effectiveFilter, selectedTag, nextSeed] as const)
+        : (['feed', effectiveFilter, selectedTag] as const);
+      queryClient.setQueryData(nextKey, {
+        pages: [fresh],
+        pageParams: [0],
+      });
+      if (mode === 'home' && !selectedTag) {
+        writeFeedSnapshot(user?.id ?? null, effectiveFilter, nextSeed, fresh);
+      }
     } catch {
       await refetch({ cancelRefetch: true });
     }
   }, [
     mode,
-    limit,
+    user?.id,
     effectiveFilter,
     selectedTag,
     isRankedFeed,
@@ -346,9 +380,34 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     };
   }, [homeTapNonce, mode, handleRefresh]);
 
-  const posts = useMemo(() => data?.posts || [], [data?.posts]);
+  const pages = useMemo(() => feedQuery.data?.pages || [], [feedQuery.data?.pages]);
+  const posts = useMemo(() => {
+    const out: PostItem[] = [];
+    const seen = new Set<number>();
+    for (const page of pages) {
+      for (const p of page?.posts || []) {
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+        out.push(p);
+      }
+    }
+    return out;
+  }, [pages]);
+  const mergedItemScores = useMemo(() => {
+    const scores: Record<number, number> = {};
+    let hasAny = false;
+    for (const page of pages) {
+      if (!page?.itemScores) continue;
+      for (const [id, score] of Object.entries(page.itemScores)) {
+        scores[Number(id)] = score;
+        hasAny = true;
+      }
+    }
+    return hasAny ? scores : undefined;
+  }, [pages]);
+  const firstPageFollowingCreators = pages[0]?.followingCreators;
   const shelfSupplementPosts = shelfMediaQuery.data?.posts || [];
-  const hasMore = Boolean(data?.hasMore);
+  const hasMore = Boolean(feedQuery.hasNextPage);
   const friends = friendsQuery.data?.friends || [];
   const cachedTargetPost =
     mode === 'home' && pendingPostId ? posts.find((p) => p.id === pendingPostId) : undefined;
@@ -358,7 +417,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       number,
       { id: number; username: string; fullName: string; avatarUrl: string; isOnline?: boolean }
     >();
-    for (const c of data?.followingCreators || []) {
+    for (const c of firstPageFollowingCreators || []) {
       map.set(c.id, c);
     }
     for (const p of posts) {
@@ -373,7 +432,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       }
     }
     return Array.from(map.values());
-  }, [data?.followingCreators, posts, user?.id]);
+  }, [firstPageFollowingCreators, posts, user?.id]);
 
   const selectedCreator = useMemo(
     () =>
@@ -438,7 +497,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
       creatorsShelf: shouldShowCreators
         ? { isHidden: creatorsHidden, score: creatorSuggestionsQuery.data?.shelfScore }
         : null,
-      itemScores: data?.itemScores,
+      itemScores: mergedItemScores,
       mediaScores: shelfMediaQuery.data?.itemScores,
       hiddenShelves,
       dismissedShelfBanners,
@@ -457,15 +516,15 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     dismissedShelfBanners,
     visibleCreators.length,
     creatorSuggestionsQuery.data?.shelfScore,
-    data?.itemScores,
+    mergedItemScores,
     shelfMediaQuery.data?.itemScores,
     refreshSeed,
     user?.id,
   ]);
 
   useEffect(() => {
-    isFetchingMoreRef.current = isFetching;
-  }, [isFetching]);
+    isFetchingMoreRef.current = feedQuery.isFetchingNextPage || isFetching;
+  }, [feedQuery.isFetchingNextPage, isFetching]);
 
   // Automatically prefetch the next batch slightly before scrolling to the bottom
   useEffect(() => {
@@ -473,16 +532,28 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     if (!sentinel || !hasMore || isError) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting && !isFetchingMoreRef.current) {
+        if (
+          entries[0]?.isIntersecting &&
+          feedQuery.hasNextPage &&
+          !feedQuery.isFetchingNextPage &&
+          !isFetchingMoreRef.current
+        ) {
           isFetchingMoreRef.current = true;
-          setLimit((l) => l + 15);
+          void feedQuery.fetchNextPage();
         }
       },
-      { rootMargin: '420px 0px' }
+      { rootMargin: '550px 0px' }
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMore, isError, posts.length]);
+  }, [
+    hasMore,
+    isError,
+    posts.length,
+    feedQuery.hasNextPage,
+    feedQuery.isFetchingNextPage,
+    feedQuery.fetchNextPage,
+  ]);
 
   const deepPostQuery = useQuery({
     queryKey: ['post', pendingPostId],
@@ -499,7 +570,7 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
           {/* 0. "For you · Trending · Following" bar: slides to top when top icons fade out on scroll down; stays hidden when top icons return on scroll up */}
           <div
             aria-hidden={feedTabsHidden}
-            className={`feed-tabs-fade sticky top-[calc(var(--mobile-header-h)+env(safe-area-inset-top,0px))] z-30 border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 backdrop-blur-md before:pointer-events-none before:absolute before:inset-x-0 before:-top-[env(safe-area-inset-top,0px)] before:h-[env(safe-area-inset-top,0px)] before:bg-[var(--fb-surface)]/95 sm:before:hidden md:top-14 sm:rounded-xl sm:border sm:fb-card-shadow ${
+            className={`feed-tabs-fade sticky top-[calc(var(--mobile-header-h)+env(safe-area-inset-top,0px))] z-30 border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 md:top-14 sm:rounded-xl sm:border sm:fb-card-shadow will-change-transform ${
               feedTabsHidden
                 ? 'pointer-events-none -translate-y-[calc(100%+var(--mobile-header-h)+env(safe-area-inset-top,0px))] opacity-0 md:-translate-y-[calc(100%+3.5rem)]'
                 : topNavHidden
@@ -527,13 +598,12 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                     onClick={() => {
                       setFilter(key);
                       setSelectedCreatorId(null);
-                      setLimit(15);
+                      useAppStore.getState().setFeedTabsHidden(false);
                     }}
-                    className={`relative flex min-h-[44px] flex-1 shrink-0 items-center justify-center whitespace-nowrap px-4 text-[length:var(--apk-post-author-sm-size)] tracking-[-0.01em] transition-colors active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:min-h-[42px] ${
-                      isActive
+                    className={`relative flex min-h-[44px] flex-1 shrink-0 items-center justify-center whitespace-nowrap px-4 text-[length:var(--apk-post-author-sm-size)] tracking-[-0.01em] transition-colors active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:min-h-[42px] ${isActive
                         ? 'font-bold text-[var(--fb-blue)]'
                         : 'font-semibold text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
-                    }`}
+                      }`}
                   >
                     <span>{label}</span>
                     {isActive && (
@@ -571,7 +641,6 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                       type="button"
                       onClick={() => {
                         setSelectedTag('');
-                        setLimit(15);
                       }}
                       className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--fb-blue)] px-2.5 py-1 text-[0.75rem] font-semibold text-white transition-transform active:scale-95"
                     >
@@ -591,19 +660,16 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                           type="button"
                           onClick={() => {
                             setSelectedTag(active ? '' : h.tag);
-                            setLimit(15);
                           }}
-                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[0.8125rem] font-semibold transition-[background-color,color,transform] duration-150 active:scale-95 ${
-                            active
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[0.8125rem] font-semibold transition-[background-color,color,transform] duration-150 active:scale-95 ${active
                               ? 'bg-[var(--fb-blue)] text-white'
                               : 'border border-[var(--fb-border)] bg-[var(--fb-surface-alt)] text-[#0866FF] hover:border-[var(--fb-blue)]/40 hover:bg-[var(--fb-blue-soft)] dark:text-[#5AA7FF]'
-                          }`}
+                            }`}
                         >
                           <span>{normalizeHashtag(h.tag)}</span>
                           <span
-                            className={`text-[0.75rem] font-mono-tabular ${
-                              active ? 'text-white/85' : 'text-[var(--fb-ink-muted)]'
-                            }`}
+                            className={`text-[0.75rem] font-mono-tabular ${active ? 'text-white/85' : 'text-[var(--fb-ink-muted)]'
+                              }`}
                           >
                             {h.count}
                           </span>
@@ -658,20 +724,18 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                       className="flex shrink-0 flex-col items-center gap-1"
                     >
                       <span
-                        className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors ${
-                          selectedCreatorId === null
+                        className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors ${selectedCreatorId === null
                             ? 'border-[var(--fb-blue)] bg-[var(--fb-blue-soft)] text-[var(--fb-blue)]'
                             : 'border-[var(--fb-border)] bg-[var(--fb-surface-alt)] text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
-                        }`}
+                          }`}
                       >
                         <Users className="h-5 w-5" />
                       </span>
                       <span
-                        className={`max-w-[54px] truncate text-[0.75rem] font-semibold ${
-                          selectedCreatorId === null
+                        className={`max-w-[54px] truncate text-[0.75rem] font-semibold ${selectedCreatorId === null
                             ? 'text-[var(--fb-blue)]'
                             : 'text-[var(--fb-ink-muted)]'
-                        }`}
+                          }`}
                       >
                         All
                       </span>
@@ -691,11 +755,10 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                           className="flex shrink-0 flex-col items-center gap-1 transition-transform active:scale-95"
                         >
                           <span
-                            className={`rounded-full p-[2px] transition-colors ${
-                              active
+                            className={`rounded-full p-[2px] transition-colors ${active
                                 ? 'ring-2 ring-[var(--fb-blue)]'
                                 : 'ring-1 ring-[var(--fb-border)]'
-                            }`}
+                              }`}
                           >
                             <Avatar
                               src={creator.avatarUrl}
@@ -705,9 +768,8 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                             />
                           </span>
                           <span
-                            className={`max-w-[56px] truncate text-[0.75rem] font-semibold ${
-                              active ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
-                            }`}
+                            className={`max-w-[56px] truncate text-[0.75rem] font-semibold ${active ? 'text-[var(--fb-blue)]' : 'text-[var(--fb-ink-muted)]'
+                              }`}
                           >
                             {firstLabel}
                           </span>
@@ -766,7 +828,6 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                   type="button"
                   onClick={() => {
                     setSelectedTag('');
-                    setLimit(15);
                   }}
                   className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--fb-blue)] px-2.5 py-1 text-[0.75rem] font-semibold text-white transition-transform active:scale-95"
                 >
@@ -782,7 +843,6 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                     type="button"
                     onClick={() => {
                       setSelectedTag(h.tag);
-                      setLimit(15);
                     }}
                     className="shrink-0 rounded-full bg-[var(--fb-surface-alt)] px-2.5 py-1 text-[0.75rem] font-semibold text-[var(--fb-blue)] transition-[background-color,transform] duration-150 active:scale-95 hover:bg-[var(--fb-button)]"
                   >
@@ -877,9 +937,11 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
         </Card>
       ) : (
         <div className="sm:space-y-2.5">
-          {homeTimeline.map((entry, idx) => (
-            <React.Fragment key={entry.key}>
-              {entry.type === 'post' ? (
+          <WindowedTimeline
+            entries={homeTimeline}
+            renderDivider={() => <MobileBand />}
+            renderEntry={(entry, idx) =>
+              entry.type === 'post' ? (
                 <PostCard
                   post={entry.post}
                   trendingRank={mode === 'home' && filter === 'trending' ? idx + 1 : undefined}
@@ -909,26 +971,26 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
                   onOpenAuthor={(username) => navigate('profile', { username })}
                   onOpenCardMenu={(post, kind) => setShelfMenuTarget({ post, kind })}
                 />
-              )}
-              {idx < homeTimeline.length - 1 && <MobileBand />}
-            </React.Fragment>
-          ))}
+              )
+            }
+          />
 
           {hasMore && (
             <div ref={loadMoreRef} className="flex items-center justify-center py-5">
               {isError ? (
                 <button
                   type="button"
-                  onClick={() => refetch()}
+                  onClick={() => void feedQuery.fetchNextPage()}
                   className="rounded-full bg-white px-4 py-2 text-[0.875rem] font-semibold text-[#0866FF] fb-card-shadow active:scale-95 dark:bg-[#242526] dark:text-[#5AA7FF]"
                 >
                   Tap to load more
                 </button>
               ) : (
                 <Loader2
-                  className={`h-5 w-5 text-[#0866FF] dark:text-[#5AA7FF] ${
-                    isFetching ? 'animate-spin opacity-100' : 'opacity-40'
-                  }`}
+                  className={`h-5 w-5 text-[#0866FF] dark:text-[#5AA7FF] ${feedQuery.isFetchingNextPage || isFetching
+                      ? 'animate-spin opacity-100'
+                      : 'opacity-40'
+                    }`}
                   aria-label="Loading more posts"
                 />
               )}

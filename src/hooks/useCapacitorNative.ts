@@ -1,14 +1,23 @@
 import { useEffect } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
+import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { apiFetch } from '../lib/api';
+import { parseAppUrl } from '../lib/appRoutes';
 import { isNativeMobileApp, syncNativeRootClasses } from '../lib/mobileRuntime';
 import { getOrCreateSupabaseClient } from '../lib/supabase';
 import { useAppStore } from '../store/useAppStore';
 
 export function useCapacitorNative() {
   const darkMode = useAppStore((s) => s.darkMode);
+  const authReady = useAppStore((s) => s.authReady);
+
+  // Dismiss native splash cleanly once auth bootstrap completes
+  useEffect(() => {
+    if (!isNativeMobileApp() || !authReady) return;
+    void SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => {});
+  }, [authReady]);
 
   // Sync Android/iOS status bar appearance & root native styling classes (no-op on web)
   useEffect(() => {
@@ -22,7 +31,7 @@ export function useCapacitorNative() {
       void StatusBar.setBackgroundColor({
         color: darkMode ? '#000000' : '#EFF4FA',
       }).catch(() => {});
-      void StatusBar.hide().catch(() => {});
+      void StatusBar.show().catch(() => {});
     } catch {
       // Ignore if plugin is unavailable
     }
@@ -106,7 +115,15 @@ export function useCapacitorNative() {
               useAppStore.getState().openAuthModal(`Sign-in error: ${oauthError}`);
               return;
             }
-            if (!code && !accessToken) return;
+            if (!code && !accessToken) {
+              if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+                const route = parseAppUrl(parsed.pathname + parsed.search);
+                if (route) {
+                  useAppStore.getState().navigate(route.nav, route.opts);
+                }
+              }
+              return;
+            }
 
             void Browser.close().catch(() => {});
 
@@ -144,7 +161,7 @@ export function useCapacitorNative() {
       try {
         const resumeListener = await CapApp.addListener('resume', () => {
           void StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
-          void StatusBar.hide().catch(() => {});
+          void StatusBar.show().catch(() => {});
         });
 
         if (disposed) {

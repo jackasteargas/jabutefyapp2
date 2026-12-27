@@ -139,15 +139,6 @@ export function MobileMenuView() {
     icon: React.ReactNode;
   }> = [
     {
-      id: 'events',
-      label: 'Events',
-      icon: (
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#F3425F]/12 text-[#F3425F]">
-          <Calendar className="h-5 w-5" />
-        </span>
-      ),
-    },
-    {
       id: 'reels',
       label: 'Reels',
       icon: (
@@ -172,15 +163,6 @@ export function MobileMenuView() {
       icon: (
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#31A24C]/12 text-[#31A24C]">
           <HardDriveDownload className="h-5 w-5" />
-        </span>
-      ),
-    },
-    {
-      id: 'memories',
-      label: 'Memories',
-      icon: (
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1877F2]/12 text-[#1877F2]">
-          <Clock className="h-5 w-5" />
         </span>
       ),
     },
@@ -236,8 +218,20 @@ export function MobileMenuView() {
           <button
             key={tile.id}
             type="button"
-            onPointerEnter={() => prefetchRoute(tile.id, queryClient, { isAuthenticated: Boolean(user) })}
-            onTouchStart={() => prefetchRoute(tile.id, queryClient, { isAuthenticated: Boolean(user) })}
+            onPointerEnter={() =>
+              prefetchRoute(tile.id, queryClient, {
+                isAuthenticated: Boolean(user),
+                homeFilter: useAppStore.getState().homeFeedFilter,
+                viewerId: user?.id ?? null,
+              })
+            }
+            onTouchStart={() =>
+              prefetchRoute(tile.id, queryClient, {
+                isAuthenticated: Boolean(user),
+                homeFilter: useAppStore.getState().homeFeedFilter,
+                viewerId: user?.id ?? null,
+              })
+            }
             onClick={() => navigate(tile.id)}
             className="flex flex-col items-start gap-2 rounded-xl bg-[var(--fb-surface)] p-3.5 text-left fb-card-shadow transition-[transform,background-color] duration-150 active:scale-[0.97] hover:bg-[var(--fb-surface-alt)]"
           >
@@ -833,10 +827,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   }> = [
     { id: 'reels', label: 'Reels', icon: FacebookReelsIcon, color: 'text-[#F43F5E]' },
     { id: 'video', label: 'Videos', icon: WatchVideoIcon, color: 'text-[var(--fb-blue)]' },
-    { id: 'memories', label: 'Memories', icon: Clock, color: 'text-[#1877F2]' },
     { id: 'saved', label: 'Saved', icon: Bookmark, color: 'text-[#A033FF]' },
     { id: 'downloads', label: 'Downloads', icon: HardDriveDownload, color: 'text-[#31A24C]' },
-    { id: 'events', label: 'Events', icon: Calendar, color: 'text-[#F3425F]' },
   ];
 
   const visibleLeft = leftItems;
@@ -887,6 +879,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
     prefetchRoute(nav, queryClient, {
       username: nav === 'profile' ? user?.username : undefined,
       isAuthenticated: Boolean(user),
+      homeFilter: useAppStore.getState().homeFeedFilter,
+      viewerId: user?.id ?? null,
     });
   };
 
@@ -919,7 +913,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const isAndroidApk = isAndroidNativeApp();
   const handleReconnectLive = () => {
     const liveUrl = getBuildTimeLiveServerUrl();
-    if (isAndroidApk && isBundledCapacitorOrigin() && liveUrl) {
+    if (isAndroidApk && !isBundledCapacitorOrigin() && liveUrl) {
       window.location.replace(liveUrl);
       return;
     }
@@ -1010,7 +1004,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   ]);
 
   // Horizontal swipe gesture on mobile to jump smoothly across bottom navigation tabs
-  const swipeOrder: NavSection[] = ['home', 'reels', 'video', 'notifications', 'profile'];
+  const swipeOrder: NavSection[] = ['home', 'reels', 'video', 'messages', 'profile'];
   const canSwipeNav =
     !isWatchPlayerOpen &&
     !mobileSearchOpen &&
@@ -1263,16 +1257,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     </button>
                     <button
                       type="button"
-                      onPointerEnter={() => warmRoute('messages')}
-                      onTouchStart={() => warmRoute('messages')}
-                      onClick={() => navigate('messages')}
-                      aria-label="Messages"
+                      onPointerEnter={() => warmRoute('notifications')}
+                      onTouchStart={() => warmRoute('notifications')}
+                      onClick={() => {
+                        if (!user) {
+                          openAuthModal('Sign in to view your notifications');
+                          return;
+                        }
+                        navigate('notifications');
+                      }}
+                      aria-label="Notifications"
                       className="relative flex h-10 w-10 items-center justify-center rounded-full text-[var(--fb-ink)] transition-[transform,background-color] duration-150 active:scale-95 hover:bg-[var(--fb-surface-alt)]"
                     >
-                      <MessengerBoltIcon className="h-[22px] w-[22px]" />
-                      {unreadMsgs > 0 && (
+                      <Bell className="h-[21px] w-[21px] stroke-[2.2]" />
+                      {unreadNotifs > 0 && (
                         <span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[0.6875rem] font-bold text-white font-mono-tabular">
-                          {unreadMsgs > 9 ? '9+' : unreadMsgs}
+                          {unreadNotifs > 9 ? '9+' : unreadNotifs}
                         </span>
                       )}
                     </button>
@@ -2229,10 +2229,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
             icon: WatchVideoIcon,
           },
           {
-            id: 'notifications' as NavSection,
-            label: 'Notifications',
-            icon: Bell,
-            badge: unreadNotifs,
+            id: 'messages' as NavSection,
+            label: 'Messages',
+            icon: MessengerBoltIcon,
+            badge: unreadMsgs,
           },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -2274,9 +2274,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
           aria-label="Profile"
           onPointerEnter={() => warmRoute('profile')}
           onTouchStart={() => warmRoute('profile')}
-          onClick={() =>
-            user ? navigate('profile', { username: user.username }) : navigate('menu')
-          }
+          onClick={() => {
+            if (!user) {
+              openAuthModal('Sign in to view your profile');
+              return;
+            }
+            navigate('profile', { username: user.username });
+          }}
           className={`relative flex h-[40px] min-h-[40px] items-center justify-center border-0 bg-transparent py-0.5 outline-none transition-[transform,color] duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent] ${
             isOwnProfile
               ? 'text-[var(--fb-blue)] drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'

@@ -1,15 +1,21 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { Express } from 'express';
 import { createExpressApp } from '../src/server/app.ts';
+import { registerSeoRoutes } from '../src/server/seoAndLinks.ts';
 
 let appPromise: Promise<Express> | null = null;
 
 function getApp(): Promise<Express> {
   if (!appPromise) {
-    appPromise = createExpressApp().catch((err) => {
-      appPromise = null;
-      throw err;
-    });
+    appPromise = createExpressApp()
+      .then((app) => {
+        registerSeoRoutes(app);
+        return app;
+      })
+      .catch((err) => {
+        appPromise = null;
+        throw err;
+      });
   }
   return appPromise;
 }

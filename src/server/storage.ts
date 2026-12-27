@@ -104,6 +104,7 @@ class CloudflareR2StorageAdapter {
           Key: input.key,
           Body: stream,
           ContentType: input.contentType,
+          CacheControl: 'public, max-age=31536000, immutable',
         })
       );
     } finally {
