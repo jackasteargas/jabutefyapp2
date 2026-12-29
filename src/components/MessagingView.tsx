@@ -177,7 +177,7 @@ export function MessagingView({
   const handleAttach = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const uploaded = await uploadMediaWithProgress(file);
+    const uploaded = await uploadMediaWithProgress(file, undefined, undefined, { purpose: 'message' });
     setAttachment({ url: uploaded.url, name: file.name, type: uploaded.mimeType });
   };
 

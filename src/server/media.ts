@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import multer from 'multer';
 import { z } from 'zod';
 import type { Express, Response } from 'express';
+import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { mediaAssets } from '../db/schema.ts';
 import {
@@ -13,7 +14,14 @@ import {
   getR2StorageAdapter,
   isR2Configured,
 } from './storage.ts';
-import { requireAuth, type AuthRequest } from './auth.ts';
+import { optionalAuth, requireAuth, type AuthRequest } from './auth.ts';
+import {
+  getAiMediaSettings,
+  isRoleExemptFromAiGate,
+  sanitizeKeyframes,
+  sanitizePreviewDataUrl,
+  scanUploadedMediaAsset,
+} from './ai-media/index.ts';
 
 const TEMP_UPLOAD_STAGING_DIR = path.join(os.tmpdir(), 'jabutefy-upload-staging');
 
@@ -258,6 +266,9 @@ export function registerMediaRoutes(app: Express) {
       objectKey: z.string().min(3).max(400),
       mimeType: z.string().min(1).max(120),
       sizeBytes: z.number().int().positive().max(MAX_UPLOAD_BYTES),
+      purpose: z.enum(['post', 'reel', 'video', 'avatar', 'cover', 'comment', 'message']).optional().default('post'),
+      keyframes: z.array(z.string()).max(4).optional(),
+      previewDataUrl: z.string().max(65000).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -280,7 +291,15 @@ export function registerMediaRoutes(app: Express) {
           ? 'image'
           : 'file';
 
+    const shouldGate =
+      (kind === 'image' || kind === 'video') &&
+      ['post', 'reel', 'video'].includes(parsed.data.purpose) &&
+      !isRoleExemptFromAiGate(req.currentUser.role);
+
     try {
+      const settings = shouldGate ? await getAiMediaSettings() : null;
+      const runAiScan = Boolean(shouldGate && settings?.enabled);
+
       const [asset] = await db
         .insert(mediaAssets)
         .values({
@@ -292,10 +311,66 @@ export function registerMediaRoutes(app: Express) {
           thumbnailUrl: kind === 'image' ? canonicalUrl : '',
           mimeType: parsed.data.mimeType,
           sizeBytes: parsed.data.sizeBytes,
-          processingStatus: 'ready',
-          visibility: 'public',
+          processingStatus: runAiScan ? 'scanning' : 'ready',
+          visibility: runAiScan ? 'pending' : 'public',
         })
         .returning();
+
+      if (runAiScan && (kind === 'image' || kind === 'video')) {
+        const outcome = await scanUploadedMediaAsset({
+          mediaAssetId: asset.id,
+          uploaderId: req.currentUser.id,
+          mediaKind: kind,
+          storageKey: normalizedKey,
+          mimeType: parsed.data.mimeType,
+          publicUrl: canonicalUrl.startsWith('https://') ? canonicalUrl : undefined,
+          keyframes: sanitizeKeyframes(parsed.data.keyframes, 4),
+          previewDataUrl: sanitizePreviewDataUrl(parsed.data.previewDataUrl),
+        });
+
+        if (outcome.reviewStatus === 'auto_rejected') {
+          return res.status(422).json({
+            error: 'Blocked: suspected AI-generated media.',
+            code: 'AI_MEDIA_BLOCKED',
+            scanId: outcome.scanId,
+            verdict: outcome.verdict,
+            confidence: outcome.confidence,
+            summary: outcome.summary,
+            canAppeal: true,
+          });
+        }
+
+        if (outcome.reviewStatus === 'pending_review') {
+          return res.status(202).json({
+            id: asset.id,
+            kind: asset.kind,
+            url: asset.url,
+            thumbnailUrl: asset.thumbnailUrl,
+            mimeType: asset.mimeType,
+            sizeBytes: asset.sizeBytes,
+            storageProvider: asset.storageProvider,
+            processingStatus: 'pending_review',
+            visibility: 'pending_review',
+            scanId: outcome.scanId,
+            aiVerdict: outcome.verdict,
+            aiConfidence: outcome.confidence,
+          });
+        }
+
+        return res.status(201).json({
+          id: asset.id,
+          kind: asset.kind,
+          url: asset.url,
+          thumbnailUrl: asset.thumbnailUrl,
+          mimeType: asset.mimeType,
+          sizeBytes: asset.sizeBytes,
+          storageProvider: asset.storageProvider,
+          processingStatus: 'ready',
+          visibility: 'public',
+          aiVerdict: outcome.verdict,
+          aiConfidence: outcome.confidence,
+        });
+      }
 
       return res.status(201).json({
         id: asset.id,
@@ -306,6 +381,7 @@ export function registerMediaRoutes(app: Express) {
         sizeBytes: asset.sizeBytes,
         storageProvider: asset.storageProvider,
         processingStatus: asset.processingStatus,
+        visibility: asset.visibility,
       });
     } catch (err) {
       console.error('Complete upload DB error:', err);
@@ -366,6 +442,14 @@ export function registerMediaRoutes(app: Express) {
       }
 
       try {
+        const purpose = String(req.body?.purpose || 'post');
+        const shouldGate =
+          (kind === 'image' || kind === 'video') &&
+          ['post', 'reel', 'video'].includes(purpose) &&
+          !isRoleExemptFromAiGate(req.currentUser.role);
+        const settings = shouldGate ? await getAiMediaSettings() : null;
+        const runAiScan = Boolean(shouldGate && settings?.enabled);
+
         const [asset] = await db
           .insert(mediaAssets)
           .values({
@@ -377,10 +461,70 @@ export function registerMediaRoutes(app: Express) {
             thumbnailUrl: kind === 'image' ? url : '',
             mimeType: resolvedMime,
             sizeBytes: file.size,
-            processingStatus: 'ready',
-            visibility: 'public',
+            processingStatus: runAiScan ? 'scanning' : 'ready',
+            visibility: runAiScan ? 'pending' : 'public',
           })
           .returning();
+
+        if (runAiScan && (kind === 'image' || kind === 'video')) {
+          let parsedKeyframes: string[] = [];
+          if (typeof req.body?.keyframesJson === 'string') {
+            try {
+              parsedKeyframes = JSON.parse(req.body.keyframesJson);
+            } catch {}
+          }
+          const outcome = await scanUploadedMediaAsset({
+            mediaAssetId: asset.id,
+            uploaderId: req.currentUser.id,
+            mediaKind: kind,
+            storageKey: objectKey,
+            mimeType: resolvedMime,
+            publicUrl: url.startsWith('https://') ? url : undefined,
+            keyframes: sanitizeKeyframes(parsedKeyframes, 4),
+            previewDataUrl: sanitizePreviewDataUrl(req.body?.previewDataUrl),
+          });
+
+          if (outcome.reviewStatus === 'auto_rejected') {
+            return res.status(422).json({
+              error: 'Blocked: suspected AI-generated media.',
+              code: 'AI_MEDIA_BLOCKED',
+              scanId: outcome.scanId,
+              verdict: outcome.verdict,
+              confidence: outcome.confidence,
+              summary: outcome.summary,
+              canAppeal: true,
+            });
+          }
+
+          if (outcome.reviewStatus === 'pending_review') {
+            return res.status(202).json({
+              id: asset.id,
+              kind: asset.kind,
+              url: asset.url,
+              mimeType: asset.mimeType,
+              sizeBytes: asset.sizeBytes,
+              storageProvider: asset.storageProvider,
+              processingStatus: 'pending_review',
+              visibility: 'pending_review',
+              scanId: outcome.scanId,
+              aiVerdict: outcome.verdict,
+              aiConfidence: outcome.confidence,
+            });
+          }
+
+          return res.status(201).json({
+            id: asset.id,
+            kind: asset.kind,
+            url: asset.url,
+            mimeType: asset.mimeType,
+            sizeBytes: asset.sizeBytes,
+            storageProvider: asset.storageProvider,
+            processingStatus: 'ready',
+            visibility: 'public',
+            aiVerdict: outcome.verdict,
+            aiConfidence: outcome.confidence,
+          });
+        }
 
         return res.status(201).json({
           id: asset.id,
@@ -389,6 +533,8 @@ export function registerMediaRoutes(app: Express) {
           mimeType: asset.mimeType,
           sizeBytes: asset.sizeBytes,
           storageProvider: asset.storageProvider,
+          processingStatus: asset.processingStatus,
+          visibility: asset.visibility,
         });
       } catch (dbErr) {
         console.error('Failed to persist media metadata:', dbErr);
@@ -427,7 +573,7 @@ export function registerMediaRoutes(app: Express) {
   });
 
   // Stream media directly from Cloudflare R2 (supports HTTP 206 byte ranges for videos)
-  app.get('/api/media/file/*', async (req, res: Response) => {
+  app.get('/api/media/file/*', optionalAuth, async (req: AuthRequest, res: Response) => {
     const adapter = getR2StorageAdapter();
     if (!adapter) {
       return sendR2NotConfigured(res);
@@ -439,6 +585,29 @@ export function registerMediaRoutes(app: Express) {
     const key = normalizeSafeR2ObjectKey(String(rawParam || ''));
     if (!key) {
       return res.status(400).json({ error: 'Invalid media key' });
+    }
+
+    // Restrict non-public assets (pending/pending_review/rejected) to owner & admins/moderators
+    try {
+      const [assetRow] = await db
+        .select({ ownerId: mediaAssets.ownerId, visibility: mediaAssets.visibility })
+        .from(mediaAssets)
+        .where(eq(mediaAssets.storageKey, key))
+        .limit(1);
+      if (assetRow && assetRow.visibility !== 'public') {
+        const viewer = req.currentUser;
+        const isAllowed =
+          viewer &&
+          (viewer.id === assetRow.ownerId ||
+            viewer.role === 'admin' ||
+            viewer.role === 'super_admin' ||
+            viewer.role === 'moderator');
+        if (!isAllowed) {
+          return res.status(403).json({ error: 'This media is awaiting review or unavailable.' });
+        }
+      }
+    } catch {
+      // Allow stream attempt if lookup fails transiently
     }
 
     const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : undefined;

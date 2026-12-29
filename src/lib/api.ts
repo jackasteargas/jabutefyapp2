@@ -1,4 +1,5 @@
 import { useAppStore } from '../store/useAppStore';
+import { extractMediaPreviewsForUpload } from './videoKeyframes';
 import {
   getFetchCredentials,
   isMissingNativeApiBaseUrl,
@@ -146,14 +147,37 @@ export async function apiFetch<T = unknown>(
   return resolveApiMediaTree(parsed) as T;
 }
 
+export type MediaUploadPurpose = 'post' | 'reel' | 'video' | 'avatar' | 'cover' | 'comment' | 'message';
+
+export interface UploadedMediaResult {
+  id: number;
+  kind: 'image' | 'video' | 'file';
+  url: string;
+  mimeType: string;
+  processingStatus?: string;
+  visibility?: string;
+  scanId?: number | null;
+  aiVerdict?: string;
+  aiConfidence?: number;
+}
+
 export async function uploadMediaWithProgress(
   file: File,
   onProgress?: (pct: number) => void,
-  signal?: AbortSignal
-): Promise<{ id: number; kind: 'image' | 'video' | 'file'; url: string; mimeType: string }> {
+  signal?: AbortSignal,
+  options?: { purpose?: MediaUploadPurpose }
+): Promise<UploadedMediaResult> {
   if (signal?.aborted) {
     throw new DOMException('Upload cancelled', 'AbortError');
   }
+
+  const purpose: MediaUploadPurpose = options?.purpose || 'post';
+  const shouldExtractPreviews =
+    ['post', 'reel', 'video'].includes(purpose) &&
+    (file.type.startsWith('video/') || file.type.startsWith('image/'));
+  const previews = shouldExtractPreviews
+    ? await extractMediaPreviewsForUpload(file).catch(() => ({ keyframes: [], previewDataUrl: '' }))
+    : { keyframes: [], previewDataUrl: '' };
 
   // Try direct Cloudflare R2 presigned upload first (required for >4.5MB files on Vercel)
   try {
@@ -192,7 +216,7 @@ export async function uploadMediaWithProgress(
         xhr.setRequestHeader('Content-Type', presign.resolvedMime!);
         xhr.upload.onprogress = (ev) => {
           if (ev.lengthComputable && onProgress) {
-            onProgress(Math.min(98, Math.round((ev.loaded / ev.total) * 100)));
+            onProgress(Math.min(96, Math.round((ev.loaded / ev.total) * 100)));
           }
         };
         xhr.onload = () => {
@@ -214,17 +238,15 @@ export async function uploadMediaWithProgress(
         xhr.send(file);
       });
 
-      const completed = await apiFetch<{
-        id: number;
-        kind: 'image' | 'video' | 'file';
-        url: string;
-        mimeType: string;
-      }>('/api/media/complete', {
+      const completed = await apiFetch<UploadedMediaResult>('/api/media/complete', {
         method: 'POST',
         body: JSON.stringify({
           objectKey: presign.objectKey,
           mimeType: presign.resolvedMime,
           sizeBytes: file.size,
+          purpose,
+          ...(previews.keyframes.length > 0 ? { keyframes: previews.keyframes } : {}),
+          ...(previews.previewDataUrl ? { previewDataUrl: previews.previewDataUrl } : {}),
         }),
         signal,
       });
@@ -233,6 +255,8 @@ export async function uploadMediaWithProgress(
     }
   } catch (err) {
     if ((err as DOMException)?.name === 'AbortError') throw err;
+    // Never fall back to multipart upload if server intentionally blocked the file for AI detection
+    if (err instanceof ApiError && err.code === 'AI_MEDIA_BLOCKED') throw err;
     // Fall back to direct server upload if presign is unavailable
   }
 
@@ -277,7 +301,7 @@ export async function uploadMediaWithProgress(
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve(data);
         } else {
-          reject(new Error(data.error || `Upload failed (${xhr.status})`));
+          reject(new ApiError(data.error || `Upload failed (${xhr.status})`, xhr.status, data.code, data));
         }
       } catch {
         reject(new Error(`Upload failed (${xhr.status || 'server error'})`));
@@ -296,6 +320,13 @@ export async function uploadMediaWithProgress(
     };
     const form = new FormData();
     form.append('file', file);
+    form.append('purpose', purpose);
+    if (previews.keyframes.length > 0) {
+      form.append('keyframesJson', JSON.stringify(previews.keyframes));
+    }
+    if (previews.previewDataUrl) {
+      form.append('previewDataUrl', previews.previewDataUrl);
+    }
     xhr.send(form);
   });
 }

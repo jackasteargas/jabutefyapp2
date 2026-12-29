@@ -1327,8 +1327,53 @@ export function registerSocialRoutes(app: Express) {
         })),
       });
 
+      // Pre-publish AI media gate check for public posts/videos/reels
+      let mediaHeldForReview = false;
+      if (
+        data.audience === 'public' &&
+        data.media.length > 0 &&
+        me.role !== 'admin' &&
+        me.role !== 'super_admin'
+      ) {
+        const mediaIds = data.media
+          .map((m) => m.mediaId)
+          .filter((id): id is number => typeof id === 'number' && id > 0);
+        if (mediaIds.length > 0) {
+          const assetRows = await db
+            .select({
+              id: mediaAssets.id,
+              visibility: mediaAssets.visibility,
+              processingStatus: mediaAssets.processingStatus,
+            })
+            .from(mediaAssets)
+            .where(inArray(mediaAssets.id, mediaIds));
+          if (assetRows.some((a) => a.visibility === 'rejected')) {
+            return res.status(403).json({
+              error: 'Cannot publish post containing rejected AI-generated media.',
+              code: 'AI_MEDIA_BLOCKED',
+            });
+          }
+          if (
+            assetRows.some(
+              (a) => a.visibility === 'pending_review' || a.visibility === 'pending'
+            )
+          ) {
+            mediaHeldForReview = true;
+          }
+        }
+      }
+
       let finalModerationStatus = evaluation.moderationStatus;
       let finalModerationReason = evaluation.reason;
+      if (mediaHeldForReview && finalModerationStatus === 'approved') {
+        finalModerationStatus = 'flagged';
+        finalModerationReason = [
+          finalModerationReason,
+          'Media awaiting AI authenticity review before going public',
+        ]
+          .filter(Boolean)
+          .join('; ');
+      }
       if (smartOutcome.decision === 'auto_hide' && evaluation.moderationStatus !== 'removed') {
         finalModerationStatus = 'hidden';
         finalModerationReason = [evaluation.reason, smartOutcome.reason].filter(Boolean).join('; ');
@@ -1478,6 +1523,7 @@ export function registerSocialRoutes(app: Express) {
       if (
         hydrated &&
         !created.isDeleted &&
+        !mediaHeldForReview &&
         created.audience === 'public' &&
         created.moderationStatus !== 'hidden' &&
         created.moderationStatus !== 'removed'

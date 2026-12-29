@@ -449,6 +449,39 @@ async function runSchemaBootstrap(): Promise<void> {
       ADD COLUMN IF NOT EXISTS subtitles_json text NOT NULL DEFAULT '[]',
       ADD COLUMN IF NOT EXISTS blur_data_url text NOT NULL DEFAULT '';
 
+    ALTER TABLE media_assets
+      ADD COLUMN IF NOT EXISTS ai_verdict text NOT NULL DEFAULT 'unscanned',
+      ADD COLUMN IF NOT EXISTS ai_confidence integer,
+      ADD COLUMN IF NOT EXISTS ai_scanned_at timestamp;
+
+    CREATE TABLE IF NOT EXISTS ai_media_scans (
+      id serial PRIMARY KEY,
+      media_asset_id integer REFERENCES media_assets(id) ON DELETE SET NULL,
+      post_id integer REFERENCES posts(id) ON DELETE SET NULL,
+      uploader_id integer REFERENCES users(id) ON DELETE CASCADE,
+      media_kind text NOT NULL DEFAULT 'image',
+      source text NOT NULL DEFAULT 'upload_gate',
+      verdict text NOT NULL DEFAULT 'authentic',
+      confidence integer NOT NULL DEFAULT 0,
+      provider text NOT NULL DEFAULT 'hybrid',
+      signals_json text NOT NULL DEFAULT '[]',
+      metadata_json text NOT NULL DEFAULT '{}',
+      summary text NOT NULL DEFAULT '',
+      preview_data_url text NOT NULL DEFAULT '',
+      frames_analyzed integer NOT NULL DEFAULT 1,
+      review_status text NOT NULL DEFAULT 'auto_approved',
+      appeal_note text NOT NULL DEFAULT '',
+      appealed_at timestamp,
+      reviewed_by_id integer REFERENCES users(id) ON DELETE SET NULL,
+      review_note text NOT NULL DEFAULT '',
+      reviewed_at timestamp,
+      r2_deleted boolean NOT NULL DEFAULT false,
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS ai_media_scans_status_idx ON ai_media_scans(review_status, created_at);
+    CREATE INDEX IF NOT EXISTS ai_media_scans_uploader_idx ON ai_media_scans(uploader_id, created_at);
+    CREATE INDEX IF NOT EXISTS ai_media_scans_asset_idx ON ai_media_scans(media_asset_id);
+
     CREATE TABLE IF NOT EXISTS push_subscriptions (
       id serial PRIMARY KEY,
       user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,

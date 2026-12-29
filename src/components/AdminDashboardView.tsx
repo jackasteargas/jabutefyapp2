@@ -17,6 +17,7 @@ import {
   MessageSquare,
   Moon,
   Radio,
+  ScanEye,
   Settings,
   Shield,
   ShieldCheck,
@@ -33,6 +34,7 @@ import { VerifiedBadge, formatCompactCount, formatRelativeTime } from './ui/Prim
 import { AdminDataTable, type TableColumn } from './admin/AdminDataTable';
 import { AdminTeamManager } from './admin/AdminTeamManager';
 import { AdminAutoFilterPanel } from './admin/AdminAutoFilterPanel';
+import { AdminAiDetectionPanel } from './admin/AdminAiDetectionPanel';
 import { SmartStudioWorkspace } from './admin/smart-studio';
 
 type AdminSection =
@@ -40,6 +42,7 @@ type AdminSection =
   | 'content'
   | 'comments'
   | 'media'
+  | 'ai_media'
   | 'filters'
   | 'studio'
   | 'users'
@@ -149,6 +152,7 @@ export function AdminDashboardView() {
         { id: 'content' as const, label: 'Posts, Videos & Reels', icon: Film, perm: 'content.view' },
         { id: 'comments' as const, label: 'Comments', icon: MessageSquare, perm: 'comments.view' },
         { id: 'media' as const, label: 'Uploaded Media', icon: HardDrive, perm: 'content.view' },
+        { id: 'ai_media' as const, label: 'AI Media Detector', icon: ScanEye, perm: 'moderation.manage' },
         {
           id: 'filters' as const,
           label: 'Auto-Filter & Queue',
@@ -1302,6 +1306,8 @@ export function AdminDashboardView() {
               canManageQueue={hasPerm('moderation.manage')}
             />
           )}
+
+          {section === 'ai_media' && <AdminAiDetectionPanel />}
 
           {section === 'studio' && (
             <SmartStudioWorkspace onJumpToRules={() => setSection('filters')} />

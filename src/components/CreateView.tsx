@@ -33,7 +33,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiFetch, uploadMediaWithProgress } from '../lib/api';
+import { ApiError, apiFetch, uploadMediaWithProgress } from '../lib/api';
+import { AiMediaBlockedAlert, type AiBlockedInfo } from './AiMediaBlockedAlert';
 import { VIDEOS_FEED_QUERY_KEY, fetchVideosFeed } from '../lib/routePrefetch';
 import { consumePendingCreateFiles } from '../lib/createHandoff';
 import {
@@ -221,6 +222,8 @@ export function CreateView() {
   const [previewMode, setPreviewMode] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [aiBlocked, setAiBlocked] = useState<AiBlockedInfo | null>(null);
+  const [aiReviewNotice, setAiReviewNotice] = useState<string | null>(null);
   const [draftSavedNotice, setDraftSavedNotice] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [savedDraft, setSavedDraft] = useState<StoredDraft | null>(null);
@@ -385,9 +388,15 @@ export function CreateView() {
         (pct) => {
           setMedia((prev) => prev.map((m) => (m.id === id ? { ...m, progress: pct } : m)));
         },
-        ctrl.signal
+        ctrl.signal,
+        { purpose: 'post' }
       );
       controllersRef.current.delete(id);
+      if (res.processingStatus === 'pending_review') {
+        setAiReviewNotice(
+          'Your media is being held for a quick authenticity review before appearing in public feeds.'
+        );
+      }
       setMedia((prev) =>
         prev.map((m) =>
           m.id === id
@@ -406,6 +415,14 @@ export function CreateView() {
     } catch (err: any) {
       controllersRef.current.delete(id);
       if (err?.name === 'AbortError') return;
+      if (err instanceof ApiError && err.code === 'AI_MEDIA_BLOCKED') {
+        setAiBlocked({
+          scanId: err.data?.scanId ?? null,
+          confidence: err.data?.confidence,
+          summary: err.data?.summary,
+          message: err.message,
+        });
+      }
       setMedia((prev) =>
         prev.map((m) =>
           m.id === id
@@ -1322,6 +1339,28 @@ export function CreateView() {
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {/* AI media blocked alert with Request Review appeal */}
+        {aiBlocked && (
+          <div className="mb-4">
+            <AiMediaBlockedAlert info={aiBlocked} onDismiss={() => setAiBlocked(null)} />
+          </div>
+        )}
+
+        {/* AI media borderline pending review notice */}
+        {aiReviewNotice && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-[0.875rem] font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <span>{aiReviewNotice}</span>
+            <button
+              type="button"
+              onClick={() => setAiReviewNotice(null)}
+              aria-label="Dismiss notice"
+              className="shrink-0 rounded-full p-1 hover:bg-black/10"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         )}
 

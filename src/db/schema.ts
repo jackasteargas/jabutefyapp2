@@ -105,6 +105,9 @@ export const mediaAssets = pgTable(
     sizeBytes: integer('size_bytes').notNull(),
     processingStatus: text('processing_status').notNull().default('ready'),
     visibility: text('visibility').notNull().default('public'),
+    aiVerdict: text('ai_verdict').notNull().default('unscanned'), // unscanned | authentic | suspicious | ai_generated | error
+    aiConfidence: integer('ai_confidence'),
+    aiScannedAt: timestamp('ai_scanned_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('media_assets_owner_idx').on(table.ownerId)]
@@ -698,5 +701,38 @@ export const pushSubscriptions = pgTable(
   (table) => [
     uniqueIndex('push_subscriptions_user_endpoint_unique').on(table.userId, table.endpoint),
     index('push_subscriptions_user_idx').on(table.userId),
+  ]
+);
+
+export const aiMediaScans = pgTable(
+  'ai_media_scans',
+  {
+    id: serial('id').primaryKey(),
+    mediaAssetId: integer('media_asset_id').references(() => mediaAssets.id, { onDelete: 'set null' }),
+    postId: integer('post_id').references(() => posts.id, { onDelete: 'set null' }),
+    uploaderId: integer('uploader_id').references(() => users.id, { onDelete: 'cascade' }),
+    mediaKind: text('media_kind').notNull().default('image'), // image | video
+    source: text('source').notNull().default('upload_gate'), // upload_gate | admin_manual
+    verdict: text('verdict').notNull().default('authentic'), // authentic | suspicious | ai_generated | error
+    confidence: integer('confidence').notNull().default(0), // 0..100
+    provider: text('provider').notNull().default('hybrid'), // hybrid | metadata_only | gemini | external
+    signalsJson: text('signals_json').notNull().default('[]'),
+    metadataJson: text('metadata_json').notNull().default('{}'),
+    summary: text('summary').notNull().default(''),
+    previewDataUrl: text('preview_data_url').notNull().default(''),
+    framesAnalyzed: integer('frames_analyzed').notNull().default(1),
+    reviewStatus: text('review_status').notNull().default('auto_approved'), // auto_approved | pending_review | auto_rejected | appealed | approved | rejected
+    appealNote: text('appeal_note').notNull().default(''),
+    appealedAt: timestamp('appealed_at'),
+    reviewedById: integer('reviewed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    reviewNote: text('review_note').notNull().default(''),
+    reviewedAt: timestamp('reviewed_at'),
+    r2Deleted: boolean('r2_deleted').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('ai_media_scans_status_idx').on(table.reviewStatus, table.createdAt),
+    index('ai_media_scans_uploader_idx').on(table.uploaderId, table.createdAt),
+    index('ai_media_scans_asset_idx').on(table.mediaAssetId),
   ]
 );

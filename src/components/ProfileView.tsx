@@ -372,7 +372,9 @@ export function ProfileView({ username }: { username: string }) {
   });
 
   const uploadPhoto = async (field: 'avatarUrl' | 'coverUrl', file: File) => {
-    const uploaded = await uploadMediaWithProgress(file);
+    const uploaded = await uploadMediaWithProgress(file, undefined, undefined, {
+      purpose: field === 'coverUrl' ? 'cover' : 'avatar',
+    });
     updateProfileMutation.mutate({ [field]: uploaded.url });
   };
 
