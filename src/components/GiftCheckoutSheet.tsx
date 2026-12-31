@@ -49,10 +49,11 @@ interface GiftBundlesResponse {
 }
 
 interface WalletMeResponse {
-  mode: string;
-  isTestMode: boolean;
-  currency: string;
-  wallet: {
+  approved?: boolean;
+  mode?: string;
+  isTestMode?: boolean;
+  currency?: string;
+  wallet?: {
     availableMinor: number;
     availableDisplay: string;
     totalEarnedMinor: number;
@@ -405,7 +406,8 @@ export function GiftCheckoutSheet({
   const selectedPriceInfo = selectedBundle
     ? formatPrice(selectedBundle.amountMinor, selectedBundle.currency)
     : null;
-  const walletCoins = walletQuery.data?.wallet.totalCoinsReceived ?? 0;
+  const walletCoins = walletQuery.data?.wallet?.totalCoinsReceived ?? 0;
+  const showMyWalletSummary = Boolean(user && walletQuery.data?.approved && walletQuery.data?.wallet);
 
   return (
     <AnimatePresence>
@@ -528,9 +530,9 @@ export function GiftCheckoutSheet({
                 )}
               </div>
 
-              {/* Existing Real-Time Wallet Summary Pill */}
+              {/* Existing Real-Time Wallet Summary Pill (only for approved creators) */}
               <div className="space-y-2.5">
-                {user && (
+                {showMyWalletSummary && (
                   <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-black/30 px-3.5 py-2.5 backdrop-blur-sm">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400/25 to-pink-500/25 text-amber-300 ring-1 ring-amber-300/25">
@@ -555,7 +557,7 @@ export function GiftCheckoutSheet({
                       </div>
                     </div>
                     <span className="shrink-0 text-[11px] font-bold text-emerald-300 font-mono-tabular">
-                      {walletQuery.data?.wallet.availableDisplay || ''}
+                      {walletQuery.data?.wallet?.availableDisplay || ''}
                     </span>
                   </div>
                 )}
