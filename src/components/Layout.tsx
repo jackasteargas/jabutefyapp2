@@ -859,18 +859,32 @@ export function Layout({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const isMainAdmin = user?.role === 'super_admin';
+
   const handleBrandLogoTap = () => {
-    if (isAdmin) {
-      const now = Date.now();
-      const prev = brandTapRef.current;
-      const nextCount = now - prev.lastTs <= 2200 ? prev.count + 1 : 1;
-      brandTapRef.current = { count: nextCount, lastTs: now };
-      if (nextCount >= 5) {
-        brandTapRef.current = { count: 0, lastTs: 0 };
-        setMobileSearchOpen(false);
-        navigate('admin');
-        return;
-      }
+    if (!isMainAdmin) {
+      handleHomeNavClick();
+      return;
+    }
+    const now = Date.now();
+    const prev = brandTapRef.current;
+    const nextCount = now - prev.lastTs <= 2200 ? prev.count + 1 : 1;
+    brandTapRef.current = { count: nextCount, lastTs: now };
+    if (nextCount >= 5) {
+      brandTapRef.current = { count: 0, lastTs: 0 };
+      apiFetch<{ allowed: boolean }>('/api/admin/panel-access', { method: 'POST' })
+        .then((res) => {
+          if (res?.allowed) {
+            setMobileSearchOpen(false);
+            navigate('admin');
+          } else {
+            handleHomeNavClick();
+          }
+        })
+        .catch(() => {
+          handleHomeNavClick();
+        });
+      return;
     }
     handleHomeNavClick();
   };

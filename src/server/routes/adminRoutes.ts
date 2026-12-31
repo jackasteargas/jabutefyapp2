@@ -19,7 +19,7 @@ import {
   systemSettings,
   users,
 } from '../../db/schema.ts';
-import { requireAuth, requirePermission, type AuthRequest } from '../auth.ts';
+import { requireAuth, requireMainAdmin, requirePermission, type AuthRequest } from '../auth.ts';
 import { isSafeMediaOrHttpUrl, writeAuditLog } from '../helpers.ts';
 import { classifyPostTargetType } from '../moderation.ts';
 import { cleanupStorageForPostIds } from '../mediaCleanup.ts';
@@ -364,6 +364,11 @@ export function registerAdminRoutes(app: Express) {
       console.error('Insights error:', err);
       return res.status(500).json({ error: 'Failed to load insights' });
     }
+  });
+
+  // Server-verified gate for opening the owner/main admin panel
+  app.post('/api/admin/panel-access', requireAuth, requireMainAdmin, (_req: AuthRequest, res: Response) => {
+    return res.json({ allowed: true });
   });
 
   // Protected Admin Endpoints
