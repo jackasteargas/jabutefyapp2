@@ -55,6 +55,7 @@ import { FeedMediaCarousel, MediaLightboxModal, DoubleTapHeartOverlay } from './
 import { HashtagTextarea, RichText } from './ui/RichText';
 import { PostActionBar } from './PostActionBar';
 import { PostRatingSheet } from './PostRatingSheet';
+import { GiftCheckoutSheet } from './GiftCheckoutSheet';
 
 export interface SubtitleTrackItem {
   lang: string;
@@ -72,6 +73,7 @@ export interface PostItem {
     avatarUrl: string;
     isOnline?: boolean;
     isVerified?: boolean;
+    giftsApproved?: boolean;
     role?: string;
     friendshipStatus?: 'self' | 'friends' | 'outgoing' | 'incoming' | 'none';
     followerCount?: number;
@@ -349,6 +351,8 @@ export function PostCard({
   const [shareOpen, setShareOpen] = useState(false);
   const [shareText, setShareText] = useState('');
   const [ratingSheetOpen, setRatingSheetOpen] = useState(false);
+  const [giftSheetOpen, setGiftSheetOpen] = useState(false);
+  const [floatingGiftBurst, setFloatingGiftBurst] = useState<{ icon: string; key: number } | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('Spam or misleading');
   const [reportDetails, setReportDetails] = useState('');
@@ -1439,6 +1443,19 @@ export function PostCard({
           if (!requireUser('Sign in to share posts')) return;
           setShareOpen(true);
         }}
+        showGift={Boolean(post.author.giftsApproved)}
+        onGift={() => {
+          if (!requireUser('Sign in to send a gift')) return;
+          if (isAuthor) {
+            pushToast({
+              title: 'Cannot gift your own post',
+              body: 'Creators receive gifts from their supporters.',
+              navTarget: 'home',
+            });
+            return;
+          }
+          setGiftSheetOpen(true);
+        }}
         className={post.media.length > 0 ? 'mt-2' : 'mt-2.5'}
       />
 
@@ -1753,6 +1770,19 @@ export function PostCard({
                           if (!requireUser('Sign in to share posts')) return;
                           setShareOpen(true);
                         }}
+                        showGift={Boolean(post.author.giftsApproved)}
+                        onGift={() => {
+                          if (!requireUser('Sign in to send a gift')) return;
+                          if (isAuthor) {
+                            pushToast({
+                              title: 'Cannot gift your own post',
+                              body: 'Creators receive gifts from their supporters.',
+                              navTarget: 'home',
+                            });
+                            return;
+                          }
+                          setGiftSheetOpen(true);
+                        }}
                         className="mx-0 my-0 sm:mx-0"
                       />
                     </div>
@@ -1817,6 +1847,42 @@ export function PostCard({
           setLocalMyRating(myRating);
         }}
       />
+
+      {Boolean(post.author.giftsApproved) && (
+        <GiftCheckoutSheet
+          open={giftSheetOpen}
+          onClose={() => setGiftSheetOpen(false)}
+          postId={post.id}
+          recipient={{
+            id: post.author.id,
+            fullName: post.author.fullName,
+            username: post.author.username,
+            avatarUrl: post.author.avatarUrl,
+          }}
+          onGiftSent={(gift) => {
+            setFloatingGiftBurst({ icon: gift.giftIcon, key: Date.now() });
+            window.setTimeout(() => setFloatingGiftBurst(null), 1600);
+            pushToast({
+              title: `${gift.giftIcon} Gift sent to ${post.author.fullName}!`,
+              body: `${gift.giftName} · ${gift.coins} coins`,
+              navTarget: 'home',
+            });
+          }}
+        />
+      )}
+
+      {floatingGiftBurst && (
+        <div
+          key={floatingGiftBurst.key}
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 bottom-28 z-[120] flex justify-center"
+        >
+          <span className="inline-flex animate-bounce items-center gap-2 rounded-full bg-gradient-to-r from-[#EC4899] to-[#F59E0B] px-5 py-2.5 text-lg font-extrabold text-white shadow-2xl">
+            <span>{floatingGiftBurst.icon}</span>
+            <span className="text-sm">Gift Sent!</span>
+          </span>
+        </div>
+      )}
 
       {/* Edit Post Modal */}
       <Modal open={editPostOpen} onClose={() => setEditPostOpen(false)} title="Edit post">

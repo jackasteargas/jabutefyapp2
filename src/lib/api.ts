@@ -10,7 +10,7 @@ import {
 function sanitizeUserErrorMessage(raw: string): string {
   if (!raw) return 'Something went wrong. Please try again.';
   if (
-    /\b(supabase|postgres|postgresql|drizzle|cloudflare|r2|vercel|render|railway|capacitor|vite_api_base_url|database_url|postgres_url|backend|server url|api_base_url)\b/i.test(
+    /\b(supabase|postgres|postgresql|drizzle|cloudflare|r2|vercel|render|railway|capacitor|vite_api_base_url|database_url|postgres_url|backend|server url|api_base_url|paystack)\b/i.test(
       raw
     )
   ) {

@@ -29,6 +29,7 @@ const PUBLIC_REALTIME_EVENTS = new Set([
   'settings:updated',
   'user:follow_counts',
   'user:verified',
+  'user:gift_approval_public',
   'user:moderated',
   'community:deleted',
 ]);

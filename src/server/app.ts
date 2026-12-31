@@ -11,6 +11,7 @@ import { registerAdminRoutes } from './routes/adminRoutes.ts';
 import { primeSmartStudioCache, registerSmartStudioRoutes } from './smart-studio/index.ts';
 import { registerAiMediaRoutes } from './ai-media/index.ts';
 import { registerPushRoutes } from './routes/pushRoutes.ts';
+import { registerGiftRoutes } from './routes/giftRoutes.ts';
 import { requireAuth, requireMainAdmin } from './auth.ts';
 import { registerWellKnownRoutes } from './seoAndLinks.ts';
 import { openApiSpec } from './openapi.ts';
@@ -25,7 +26,16 @@ export async function createExpressApp(): Promise<Express> {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(createCorsMiddleware());
-  app.use(express.json({ limit: '4mb' }));
+  app.use(
+    express.json({
+      limit: '4mb',
+      verify: (req, _res, buf) => {
+        if ((req as express.Request).originalUrl?.startsWith('/api/webhooks/paystack')) {
+          (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+        }
+      },
+    })
+  );
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -114,6 +124,7 @@ export async function createExpressApp(): Promise<Express> {
   registerSmartStudioRoutes(app);
   registerAiMediaRoutes(app);
   registerPushRoutes(app);
+  registerGiftRoutes(app);
   registerWellKnownRoutes(app);
 
   return app;

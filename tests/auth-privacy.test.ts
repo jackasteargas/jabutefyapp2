@@ -294,7 +294,11 @@ describe('Production Backend, Storage & Schema Safety', () => {
     const path = await import('path');
     const sqlText = fs.readFileSync(path.resolve(process.cwd(), 'supabase/schema.sql'), 'utf8');
     const tables = sqlText.match(/CREATE TABLE IF NOT EXISTS public\./g) || [];
-    expect(tables.length).toBe(41);
+    expect(tables.length).toBe(45);
+    expect(sqlText).toContain('CREATE TABLE IF NOT EXISTS public.gift_bundles');
+    expect(sqlText).toContain('CREATE TABLE IF NOT EXISTS public.gift_orders');
+    expect(sqlText).toContain('CREATE TABLE IF NOT EXISTS public.creator_wallets');
+    expect(sqlText).toContain('CREATE TABLE IF NOT EXISTS public.wallet_ledger');
     expect(sqlText).toContain('CREATE TABLE IF NOT EXISTS public.push_subscriptions');
     expect(sqlText).toContain('CREATE TABLE IF NOT EXISTS public.post_ratings');
   });

@@ -26,6 +26,7 @@ import { cleanupStorageForPostIds } from '../mediaCleanup.ts';
 import { isMainAdminRole } from '../permissions.ts';
 import { broadcastAll, broadcastToAdmins, broadcastToUser, getOnlineUserIds } from '../ws.ts';
 import { registerAdminExtendedRoutes } from './adminExtendedRoutes.ts';
+import { loadGiftApprovedUserIds } from './giftRoutes.ts';
 
 export function registerAdminRoutes(app: Express) {
   // User report submission (any authenticated user)
@@ -515,6 +516,7 @@ export function registerAdminRoutes(app: Express) {
             .from(users)
             .where(whereClause),
         ]);
+        const giftApprovedIds = await loadGiftApprovedUserIds(rows.map((u) => u.id));
 
         return res.json({
           total: totalRows[0]?.count || 0,
@@ -532,6 +534,7 @@ export function registerAdminRoutes(app: Express) {
             online: onlineIds.has(u.id),
             emailVerified: u.emailVerified,
             isVerified: Boolean(u.isVerified),
+            giftsApproved: giftApprovedIds.has(u.id),
             lastSeenAt: u.lastSeenAt.toISOString(),
             createdAt: u.createdAt.toISOString(),
           })),

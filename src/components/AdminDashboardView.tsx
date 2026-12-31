@@ -10,6 +10,7 @@ import {
   Film,
   Flag,
   FolderKanban,
+  Gift,
   HardDrive,
   Image as ImageIcon,
   LayoutDashboard,
@@ -98,6 +99,7 @@ interface AdminUserRow {
   online: boolean;
   emailVerified: boolean;
   isVerified: boolean;
+  giftsApproved?: boolean;
   lastSeenAt: string;
   createdAt: string;
 }
@@ -402,6 +404,20 @@ export function AdminDashboardView() {
       queryClient.invalidateQueries({ queryKey: ['feed'] });
       queryClient.invalidateQueries({ queryKey: ['user-posts'] });
       queryClient.invalidateQueries({ queryKey: ['search'] });
+    },
+  });
+
+  const toggleGiftApprovalMutation = useMutation({
+    mutationFn: ({ id, approved }: { id: number; approved: boolean }) =>
+      apiFetch(`/api/admin/users/${id}/gift-approval`, {
+        method: 'PATCH',
+        body: JSON.stringify({ approved }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
+      queryClient.invalidateQueries({ queryKey: ['wallet', 'me'] });
+      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      queryClient.invalidateQueries({ queryKey: ['user-posts'] });
     },
   });
 
@@ -770,6 +786,31 @@ export function AdminDashboardView() {
           (u.role === 'super_admin' ? isMainAdmin : hasPerm('users.manage'));
         return (
           <div className="flex items-center justify-end gap-1.5">
+            {isMainAdmin && u.status !== 'deleted' && (
+              <button
+                type="button"
+                disabled={toggleGiftApprovalMutation.isPending}
+                onClick={() =>
+                  toggleGiftApprovalMutation.mutate({
+                    id: u.id,
+                    approved: !u.giftsApproved,
+                  })
+                }
+                title={
+                  u.giftsApproved
+                    ? 'Revoke creator gifting access'
+                    : 'Invite & approve creator for gifting'
+                }
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  u.giftsApproved
+                    ? 'bg-[#FDF2F8] text-[#EC4899] hover:bg-[#FCE7F3] dark:bg-[#EC4899]/20 dark:text-[#F472B6]'
+                    : 'border border-[#CED0D4] bg-white text-[#65676B] hover:border-[#EC4899] hover:text-[#EC4899] dark:border-[#3E4042] dark:bg-[#3A3B3C] dark:text-[#B0B3B8]'
+                }`}
+              >
+                <Gift className="h-3.5 w-3.5" />
+                <span>{u.giftsApproved ? 'Gifts On' : 'Gifts'}</span>
+              </button>
+            )}
             {canToggleBadge && (
               <button
                 type="button"

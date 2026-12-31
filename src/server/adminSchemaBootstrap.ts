@@ -555,6 +555,82 @@ async function runSchemaBootstrap(): Promise<void> {
     DELETE FROM notifications WHERE entity_type IN ('group', 'page', 'story') OR type = 'group_activity';
     DELETE FROM reports WHERE target_type IN ('group', 'page', 'story');
 
+    CREATE TABLE IF NOT EXISTS gift_bundles (
+      id serial PRIMARY KEY,
+      slug text NOT NULL UNIQUE,
+      name text NOT NULL,
+      icon text NOT NULL DEFAULT '🎁',
+      gif_url text NOT NULL DEFAULT '',
+      coins integer NOT NULL CHECK (coins > 0),
+      amount_minor integer NOT NULL CHECK (amount_minor > 0),
+      currency text NOT NULL DEFAULT 'NGN',
+      badge_color text NOT NULL DEFAULT '#EC4899',
+      is_active boolean NOT NULL DEFAULT true,
+      sort_order integer NOT NULL DEFAULT 0,
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS gift_bundles_active_sort_idx ON gift_bundles(is_active, sort_order);
+
+    CREATE TABLE IF NOT EXISTS gift_orders (
+      id serial PRIMARY KEY,
+      reference text NOT NULL UNIQUE,
+      sender_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      post_id integer REFERENCES posts(id) ON DELETE SET NULL,
+      bundle_id integer NOT NULL REFERENCES gift_bundles(id) ON DELETE RESTRICT,
+      gift_name text NOT NULL DEFAULT 'Gift',
+      gift_icon text NOT NULL DEFAULT '🎁',
+      coins integer NOT NULL,
+      amount_minor integer NOT NULL,
+      currency text NOT NULL DEFAULT 'NGN',
+      platform_fee_minor integer NOT NULL DEFAULT 0,
+      creator_amount_minor integer NOT NULL DEFAULT 0,
+      note text NOT NULL DEFAULT '',
+      provider text NOT NULL DEFAULT 'paystack_test',
+      paystack_tx_id text UNIQUE,
+      status text NOT NULL DEFAULT 'pending',
+      paid_at timestamp,
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS gift_orders_sender_idx ON gift_orders(sender_id, created_at);
+    CREATE INDEX IF NOT EXISTS gift_orders_recipient_idx ON gift_orders(recipient_id, status, created_at);
+    CREATE INDEX IF NOT EXISTS gift_orders_post_idx ON gift_orders(post_id, status);
+
+    CREATE TABLE IF NOT EXISTS creator_wallets (
+      user_id integer PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      currency text NOT NULL DEFAULT 'NGN',
+      available_minor integer NOT NULL DEFAULT 0 CHECK (available_minor >= 0),
+      total_earned_minor integer NOT NULL DEFAULT 0 CHECK (total_earned_minor >= 0),
+      total_gifts_received integer NOT NULL DEFAULT 0,
+      total_coins_received integer NOT NULL DEFAULT 0,
+      updated_at timestamp NOT NULL DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS wallet_ledger (
+      id serial PRIMARY KEY,
+      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      tx_type text NOT NULL,
+      amount_minor integer NOT NULL,
+      balance_after_minor integer NOT NULL,
+      currency text NOT NULL DEFAULT 'NGN',
+      reference text NOT NULL UNIQUE,
+      order_id integer REFERENCES gift_orders(id) ON DELETE SET NULL,
+      description text NOT NULL DEFAULT '',
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS wallet_ledger_user_idx ON wallet_ledger(user_id, created_at);
+
+    INSERT INTO gift_bundles (slug, name, icon, gif_url, coins, amount_minor, currency, badge_color, is_active, sort_order)
+    VALUES
+      ('spark', 'Spark', '✨', '/assets/gifs/clap.gif', 10, 10000, 'NGN', '#F59E0B', true, 1),
+      ('rose', 'Love', '❤️', '/assets/gifs/heart.gif', 25, 25000, 'NGN', '#EC4899', true, 2),
+      ('fire', 'Fire', '🔥', '/assets/gifs/fire.gif', 50, 50000, 'NGN', '#F97316', true, 3),
+      ('party', 'Party', '🎉', '/assets/gifs/party.gif', 100, 100000, 'NGN', '#8B5CF6', true, 4),
+      ('rocket', 'Rocket', '🚀', '/assets/gifs/rocket.gif', 250, 250000, 'NGN', '#06B6D4', true, 5),
+      ('wow', 'Superstar', '🌟', '/assets/gifs/wow.gif', 500, 500000, 'NGN', '#EAB308', true, 6)
+    ON CONFLICT (slug) DO NOTHING;
+
     DO $$
     DECLARE
       tbl record;

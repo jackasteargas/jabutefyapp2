@@ -10,6 +10,7 @@ import {
   postReactions,
   posts,
   savedPosts,
+  systemSettings,
   users,
 } from '../db/schema.ts';
 import { canViewPost, getBlockedUserIds, getFriendIds, sanitizeUserPublic } from './privacy.ts';
@@ -255,6 +256,7 @@ export type HydratedPost = {
   author: ReturnType<typeof sanitizeUserPublic> & {
     friendshipStatus?: FollowStatus;
     followerCount?: number;
+    giftsApproved?: boolean;
   };
   eventId: number | null;
   sharedPostId: number | null;
@@ -346,6 +348,7 @@ export async function hydratePosts(
     sharedPostRows,
     friendshipRows,
     followCountsMap,
+    giftSettingRows,
   ] = await Promise.all([
     db.select().from(users).where(inArray(users.id, authorIds)),
     db
@@ -428,7 +431,27 @@ export async function hydratePosts(
           )
       : Promise.resolve([]),
     getUserFollowCountsMap(authorIds),
+    authorIds.length > 0
+      ? db
+          .select({ key: systemSettings.key, value: systemSettings.value })
+          .from(systemSettings)
+          .where(inArray(systemSettings.key, authorIds.map((id) => `creator_gift_settings:${id}`)))
+      : Promise.resolve([]),
   ]);
+
+  const giftApprovedSet = new Set<number>();
+  for (const row of giftSettingRows) {
+    if (!row.value) continue;
+    try {
+      const parsed = JSON.parse(row.value) as { approvedForGifts?: boolean };
+      if (parsed.approvedForGifts === true) {
+        const uid = Number(row.key.slice('creator_gift_settings:'.length));
+        if (Number.isInteger(uid) && uid > 0) giftApprovedSet.add(uid);
+      }
+    } catch {
+      // Ignore malformed settings JSON
+    }
+  }
 
   const followStatusMap = new Map<number, FollowStatus>();
   if (viewerId) {
@@ -455,6 +478,7 @@ export async function hydratePosts(
           ...sanitizeUserPublic(u, onlineSet),
           friendshipStatus: status,
           followerCount: followCountsMap.get(u.id)?.followerCount ?? 0,
+          giftsApproved: giftApprovedSet.has(u.id),
         },
       ];
     })
@@ -564,6 +588,7 @@ export async function hydratePosts(
       lastSeenAt: '',
       friendshipStatus: 'none' as FollowStatus,
       followerCount: 0,
+      giftsApproved: false,
     };
     return {
       id: p.id,

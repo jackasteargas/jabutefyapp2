@@ -22,6 +22,9 @@ export interface PostActionBarProps {
   onComment: () => void;
   onRepost: () => void;
   onShare: () => void;
+  onGift?: () => void;
+  showGift?: boolean;
+  giftCount?: number;
   className?: string;
 }
 
@@ -43,6 +46,9 @@ export function PostActionBar({
   onComment,
   onRepost,
   onShare,
+  onGift,
+  showGift = false,
+  giftCount = 0,
   className = '',
 }: PostActionBarProps) {
   const hasRated = myRating !== null && myRating >= 1 && myRating <= 5;
@@ -156,7 +162,7 @@ export function PostActionBar({
     <div
       role="group"
       aria-label="Post actions"
-      className={`mx-1 grid grid-cols-5 items-start bg-transparent sm:mx-2 ${className}`}
+      className={`mx-1 grid ${showGift ? 'grid-cols-5' : 'grid-cols-4'} items-start bg-transparent sm:mx-2 ${className}`}
     >
       {/* 1. Star Rating — tap to increment (1..5), long-press or hover pill for full picker/breakdown */}
       <div
@@ -349,18 +355,27 @@ export function PostActionBar({
         </span>
       </button>
 
-      {/* 5. Gift (icon only — reserved for future implementation) */}
-      <button
-        type="button"
-        aria-label="Gift (coming soon)"
-        title="Gift"
-        onClick={() => {}}
-        className={`${baseButton} cursor-default text-[#EC4899] dark:text-[#F472B6]`}
-      >
-        <span className={`${iconChip} bg-[#EC4899]/12 dark:bg-[#F472B6]/14`}>
-          <Gift className="h-[17px] w-[17px]" strokeWidth={1.9} aria-hidden="true" />
-        </span>
-      </button>
+      {/* 5. Gift Creator (only shown for approved creators) */}
+      {showGift && (
+        <button
+          type="button"
+          aria-label="Send a gift to creator"
+          title="Send Gift"
+          onClick={() => {
+            if (onGift) onGift();
+          }}
+          className={`${baseButton} cursor-pointer text-[#EC4899] hover:opacity-85 dark:text-[#F472B6]`}
+        >
+          <span className={`${iconChip} bg-[#EC4899]/12 transition-colors group-hover:bg-[#EC4899]/20 dark:bg-[#F472B6]/14 dark:group-hover:bg-[#F472B6]/24`}>
+            <Gift className="h-[17px] w-[17px] transition-transform duration-150 group-hover:scale-110" strokeWidth={1.9} aria-hidden="true" />
+          </span>
+          {giftCount > 0 && (
+            <span className="text-[0.75rem] font-semibold leading-none font-mono-tabular text-[#EC4899] dark:text-[#F472B6]">
+              {formatCompactCount(giftCount)}
+            </span>
+          )}
+        </button>
+      )}
     </div>
   );
 }

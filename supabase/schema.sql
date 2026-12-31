@@ -628,6 +628,73 @@ CREATE INDEX IF NOT EXISTS moderation_queue_target_idx ON public.moderation_queu
 CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_user_endpoint_unique ON public.push_subscriptions(user_id, endpoint);
 CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON public.push_subscriptions(user_id);
 
+-- Gifts & Creator Wallets (Paystack-ready, ledger-first)
+CREATE TABLE IF NOT EXISTS public.gift_bundles (
+  id serial PRIMARY KEY,
+  slug text NOT NULL UNIQUE,
+  name text NOT NULL,
+  icon text NOT NULL DEFAULT '🎁',
+  gif_url text NOT NULL DEFAULT '',
+  coins integer NOT NULL CHECK (coins > 0),
+  amount_minor integer NOT NULL CHECK (amount_minor > 0),
+  currency text NOT NULL DEFAULT 'NGN',
+  badge_color text NOT NULL DEFAULT '#EC4899',
+  is_active boolean NOT NULL DEFAULT true,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS gift_bundles_active_sort_idx ON public.gift_bundles(is_active, sort_order);
+
+CREATE TABLE IF NOT EXISTS public.gift_orders (
+  id serial PRIMARY KEY,
+  reference text NOT NULL UNIQUE,
+  sender_id integer NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  recipient_id integer NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  post_id integer REFERENCES public.posts(id) ON DELETE SET NULL,
+  bundle_id integer NOT NULL REFERENCES public.gift_bundles(id) ON DELETE RESTRICT,
+  gift_name text NOT NULL DEFAULT 'Gift',
+  gift_icon text NOT NULL DEFAULT '🎁',
+  coins integer NOT NULL,
+  amount_minor integer NOT NULL,
+  currency text NOT NULL DEFAULT 'NGN',
+  platform_fee_minor integer NOT NULL DEFAULT 0,
+  creator_amount_minor integer NOT NULL DEFAULT 0,
+  note text NOT NULL DEFAULT '',
+  provider text NOT NULL DEFAULT 'paystack_test',
+  paystack_tx_id text UNIQUE,
+  status text NOT NULL DEFAULT 'pending',
+  paid_at timestamp,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS gift_orders_sender_idx ON public.gift_orders(sender_id, created_at);
+CREATE INDEX IF NOT EXISTS gift_orders_recipient_idx ON public.gift_orders(recipient_id, status, created_at);
+CREATE INDEX IF NOT EXISTS gift_orders_post_idx ON public.gift_orders(post_id, status);
+
+CREATE TABLE IF NOT EXISTS public.creator_wallets (
+  user_id integer PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+  currency text NOT NULL DEFAULT 'NGN',
+  available_minor integer NOT NULL DEFAULT 0 CHECK (available_minor >= 0),
+  total_earned_minor integer NOT NULL DEFAULT 0 CHECK (total_earned_minor >= 0),
+  total_gifts_received integer NOT NULL DEFAULT 0,
+  total_coins_received integer NOT NULL DEFAULT 0,
+  updated_at timestamp NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.wallet_ledger (
+  id serial PRIMARY KEY,
+  user_id integer NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  tx_type text NOT NULL,
+  amount_minor integer NOT NULL,
+  balance_after_minor integer NOT NULL,
+  currency text NOT NULL DEFAULT 'NGN',
+  reference text NOT NULL UNIQUE,
+  order_id integer REFERENCES public.gift_orders(id) ON DELETE SET NULL,
+  description text NOT NULL DEFAULT '',
+  created_at timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS wallet_ledger_user_idx ON public.wallet_ledger(user_id, created_at);
+
 -- Security Hardening: Enable RLS on ALL tables in public schema and block direct
 -- PostgREST access for anon/authenticated roles (API server uses owner/service role).
 DO $$

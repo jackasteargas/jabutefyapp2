@@ -736,3 +736,101 @@ export const aiMediaScans = pgTable(
     index('ai_media_scans_asset_idx').on(table.mediaAssetId),
   ]
 );
+
+export const giftBundles = pgTable(
+  'gift_bundles',
+  {
+    id: serial('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    name: text('name').notNull(),
+    icon: text('icon').notNull().default('🎁'),
+    gifUrl: text('gif_url').notNull().default(''),
+    coins: integer('coins').notNull(),
+    amountMinor: integer('amount_minor').notNull(),
+    currency: text('currency').notNull().default('NGN'),
+    badgeColor: text('badge_color').notNull().default('#EC4899'),
+    isActive: boolean('is_active').notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('gift_bundles_active_sort_idx').on(table.isActive, table.sortOrder),
+    check('gift_bundles_coins_pos', sql`${table.coins} > 0`),
+    check('gift_bundles_amount_pos', sql`${table.amountMinor} > 0`),
+  ]
+);
+
+export const giftOrders = pgTable(
+  'gift_orders',
+  {
+    id: serial('id').primaryKey(),
+    reference: text('reference').notNull().unique(),
+    senderId: integer('sender_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    recipientId: integer('recipient_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    postId: integer('post_id').references(() => posts.id, { onDelete: 'set null' }),
+    bundleId: integer('bundle_id')
+      .references(() => giftBundles.id, { onDelete: 'restrict' })
+      .notNull(),
+    giftName: text('gift_name').notNull().default('Gift'),
+    giftIcon: text('gift_icon').notNull().default('🎁'),
+    coins: integer('coins').notNull(),
+    amountMinor: integer('amount_minor').notNull(),
+    currency: text('currency').notNull().default('NGN'),
+    platformFeeMinor: integer('platform_fee_minor').notNull().default(0),
+    creatorAmountMinor: integer('creator_amount_minor').notNull().default(0),
+    note: text('note').notNull().default(''),
+    provider: text('provider').notNull().default('paystack_test'), // paystack | paystack_test
+    paystackTxId: text('paystack_tx_id').unique(),
+    status: text('status').notNull().default('pending'), // pending | paid | failed | refunded
+    paidAt: timestamp('paid_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('gift_orders_sender_idx').on(table.senderId, table.createdAt),
+    index('gift_orders_recipient_idx').on(table.recipientId, table.status, table.createdAt),
+    index('gift_orders_post_idx').on(table.postId, table.status),
+  ]
+);
+
+export const creatorWallets = pgTable(
+  'creator_wallets',
+  {
+    userId: integer('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    currency: text('currency').notNull().default('NGN'),
+    availableMinor: integer('available_minor').notNull().default(0),
+    totalEarnedMinor: integer('total_earned_minor').notNull().default(0),
+    totalGiftsReceived: integer('total_gifts_received').notNull().default(0),
+    totalCoinsReceived: integer('total_coins_received').notNull().default(0),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    check('creator_wallets_avail_nonneg', sql`${table.availableMinor} >= 0`),
+    check('creator_wallets_earned_nonneg', sql`${table.totalEarnedMinor} >= 0`),
+  ]
+);
+
+export const walletLedger = pgTable(
+  'wallet_ledger',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    txType: text('tx_type').notNull(), // gift_received | refund | payout | adjustment
+    amountMinor: integer('amount_minor').notNull(),
+    balanceAfterMinor: integer('balance_after_minor').notNull(),
+    currency: text('currency').notNull().default('NGN'),
+    reference: text('reference').notNull().unique(),
+    orderId: integer('order_id').references(() => giftOrders.id, { onDelete: 'set null' }),
+    description: text('description').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('wallet_ledger_user_idx').on(table.userId, table.createdAt)]
+);
