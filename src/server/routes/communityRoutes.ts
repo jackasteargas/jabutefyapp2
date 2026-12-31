@@ -308,6 +308,10 @@ export function registerCommunityRoutes(app: Express) {
       if (!members.some((m) => m.userId === me.id)) {
         return res.status(403).json({ error: 'Not a conversation member' });
       }
+      const blockedIds = await getBlockedUserIds(me.id);
+      if (members.some((m) => m.userId !== me.id && blockedIds.has(m.userId))) {
+        return res.status(403).json({ error: 'Cannot send messages in a conversation with a blocked user' });
+      }
 
       const [created] = await db
         .insert(messages)
@@ -624,7 +628,7 @@ export function registerCommunityRoutes(app: Express) {
         .where(eq(marketplaceListings.id, listingId))
         .limit(1);
       if (!existing[0]) return res.status(404).json({ error: 'Listing not found' });
-      if (existing[0].sellerId !== me.id && me.role !== 'admin') {
+      if (existing[0].sellerId !== me.id && me.role !== 'admin' && me.role !== 'super_admin') {
         return res.status(403).json({ error: 'Not authorized' });
       }
       await db
@@ -764,7 +768,33 @@ export function registerCommunityRoutes(app: Express) {
       ) {
         return res.status(403).json({ error: 'Private event access restricted' });
       }
-      const hydratedPosts = await hydratePosts(postRows, viewer?.id ?? null);
+      const [friendIds, blockedIds] = await Promise.all([
+        viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+        viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+      ]);
+      const postAuthorIds = Array.from(new Set(postRows.map((p) => p.authorId)));
+      const postAuthorRows =
+        postAuthorIds.length > 0
+          ? await db
+              .select({ id: users.id, privacyPosts: users.privacyPosts, status: users.status })
+              .from(users)
+              .where(inArray(users.id, postAuthorIds))
+          : [];
+      const postAuthorMap = new Map(postAuthorRows.map((u) => [u.id, u]));
+      const visibleEventPosts = postRows.filter((p) => {
+        if (p.moderationStatus === 'hidden' || p.moderationStatus === 'removed') return false;
+        const author = postAuthorMap.get(p.authorId);
+        if (!author || author.status !== 'active') return false;
+        return canViewPost({
+          viewerId: viewer?.id ?? null,
+          authorId: p.authorId,
+          audience: p.audience,
+          authorPrivacyPosts: author.privacyPosts,
+          friendIds,
+          blockedIds,
+        });
+      });
+      const hydratedPosts = await hydratePosts(visibleEventPosts, viewer?.id ?? null);
       const myInvite = viewer ? inviteRows.find((i) => i.userId === viewer.id) : null;
 
       return res.json({
@@ -791,6 +821,19 @@ export function registerCommunityRoutes(app: Express) {
       return res.status(400).json({ error: 'Invalid RSVP status' });
     }
     try {
+      const eventRows = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+      const ev = eventRows[0];
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      if (ev.visibility === 'private' && ev.creatorId !== me.id) {
+        const existingInvite = await db
+          .select({ id: eventInvitations.id })
+          .from(eventInvitations)
+          .where(and(eq(eventInvitations.eventId, eventId), eq(eventInvitations.userId, me.id)))
+          .limit(1);
+        if (existingInvite.length === 0) {
+          return res.status(403).json({ error: 'Private event RSVP requires an invitation' });
+        }
+      }
       await db
         .insert(eventInvitations)
         .values({ eventId, userId: me.id, rsvpStatus: rsvp, updatedAt: new Date() })

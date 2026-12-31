@@ -2,16 +2,43 @@ import type { Server as HttpServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { users } from '../db/schema.ts';
-import { verifyTokenAndLoadUser } from './auth.ts';
+import { conversationMembers, users } from '../db/schema.ts';
+import { parseCookies, SESSION_COOKIE_NAME, verifyTokenAndLoadUser } from './auth.ts';
+import { buildAllowedCorsOrigins, isOriginAllowed } from './cors.ts';
 import { isAdminPanelRole } from './permissions.ts';
+
+// Only explicitly allowlisted public events may be published to the public
+// Supabase Realtime broadcast topic. Private DMs, notifications, user status,
+// and admin events are delivered exclusively over authenticated WebSockets.
+const PUBLIC_REALTIME_EVENTS = new Set([
+  'post:view',
+  'post:reaction',
+  'post:rating',
+  'post:repost',
+  'post:comment_count',
+  'post:created',
+  'post:updated',
+  'post:deleted',
+  'post:moderated',
+  'comment:created',
+  'comment:updated',
+  'comment:deleted',
+  'comment:reaction',
+  'media:deleted',
+  'sponsored:updated',
+  'settings:updated',
+  'user:follow_counts',
+  'user:verified',
+  'user:moderated',
+  'community:deleted',
+]);
 
 function publishSupabaseRealtime(payload: {
   event: string;
   data: unknown;
-  targetUserIds?: number[];
-  adminOnly?: boolean;
 }) {
+  if (!PUBLIC_REALTIME_EVENTS.has(payload.event)) return;
+
   const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
     .trim()
     .replace(/\/rest\/v1\/?$/i, '')
@@ -53,7 +80,6 @@ export function getOnlineUserIds(): Set<number> {
 }
 
 export function broadcastToUser(userId: number, event: string, data: unknown) {
-  publishSupabaseRealtime({ event, data, targetUserIds: [userId] });
   const sockets = userSockets.get(userId);
   if (!sockets || sockets.size === 0) return;
   const payload = JSON.stringify({ event, data });
@@ -65,9 +91,6 @@ export function broadcastToUser(userId: number, event: string, data: unknown) {
 }
 
 export function broadcastToUsers(userIds: number[], event: string, data: unknown) {
-  if (userIds.length > 0) {
-    publishSupabaseRealtime({ event, data, targetUserIds: userIds });
-  }
   for (const uid of userIds) {
     const sockets = userSockets.get(uid);
     if (!sockets || sockets.size === 0) continue;
@@ -95,7 +118,6 @@ export function setAdminSocketRole(userId: number, isAdmin: boolean) {
 }
 
 export function broadcastToAdmins(event: string, data: unknown) {
-  publishSupabaseRealtime({ event, data, adminOnly: true });
   const payload = JSON.stringify({ event, data });
   for (const uid of adminUserIds) {
     const sockets = userSockets.get(uid);
@@ -126,7 +148,8 @@ export function broadcastAll(event: string, data: unknown) {
 }
 
 export function setupWebSocketServer(server: HttpServer) {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+  const allowedOrigins = buildAllowedCorsOrigins();
 
   server.on('upgrade', async (req, socket, head) => {
     try {
@@ -135,7 +158,18 @@ export function setupWebSocketServer(server: HttpServer) {
         return;
       }
 
-      const token = url.searchParams.get('token') || '';
+      const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+      if (rawOrigin) {
+        const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+        if (!isOriginAllowed(rawOrigin, hostHeader, allowedOrigins)) {
+          socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+      }
+
+      const cookies = parseCookies(req.headers.cookie);
+      const token = (url.searchParams.get('token') || cookies[SESSION_COOKIE_NAME] || '').trim();
       const user = token ? await verifyTokenAndLoadUser(token) : null;
       if (token && (!user || user.status !== 'active')) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
@@ -181,22 +215,33 @@ export function setupWebSocketServer(server: HttpServer) {
 
     ws.send(JSON.stringify({ event: 'connected', data: { userId } }));
 
-    ws.on('message', (raw) => {
+    ws.on('message', async (raw) => {
       try {
         const parsed = JSON.parse(raw.toString()) as {
           event?: string;
           data?: { recipientIds?: number[]; conversationId?: number; isTyping?: boolean };
         };
-        if (parsed.event === 'typing' && parsed.data?.conversationId && Array.isArray(parsed.data.recipientIds)) {
-          broadcastToUsers(
-            parsed.data.recipientIds.filter((id) => id !== userId),
-            'typing',
-            {
-              conversationId: parsed.data.conversationId,
+        if (
+          parsed.event === 'typing' &&
+          Number.isInteger(parsed.data?.conversationId) &&
+          Array.isArray(parsed.data?.recipientIds)
+        ) {
+          const convId = Number(parsed.data!.conversationId);
+          const members = await db
+            .select({ userId: conversationMembers.userId })
+            .from(conversationMembers)
+            .where(eq(conversationMembers.conversationId, convId));
+          const memberSet = new Set(members.map((m) => m.userId));
+          if (!memberSet.has(userId)) return;
+          const validRecipients = parsed.data!.recipientIds
+            .filter((id) => typeof id === 'number' && id !== userId && memberSet.has(id));
+          if (validRecipients.length > 0) {
+            broadcastToUsers(validRecipients, 'typing', {
+              conversationId: convId,
               userId,
-              isTyping: Boolean(parsed.data.isTyping),
-            }
-          );
+              isTyping: Boolean(parsed.data!.isTyping),
+            });
+          }
         }
       } catch {
         // Ignore malformed client frames

@@ -627,3 +627,23 @@ CREATE INDEX IF NOT EXISTS moderation_queue_status_idx ON public.moderation_queu
 CREATE INDEX IF NOT EXISTS moderation_queue_target_idx ON public.moderation_queue(target_type, target_id);
 CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_user_endpoint_unique ON public.push_subscriptions(user_id, endpoint);
 CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON public.push_subscriptions(user_id);
+
+-- Security Hardening: Enable RLS on ALL tables in public schema and block direct
+-- PostgREST access for anon/authenticated roles (API server uses owner/service role).
+DO $$
+DECLARE
+  tbl record;
+BEGIN
+  FOR tbl IN
+    SELECT tablename
+    FROM pg_tables
+    WHERE schemaname = 'public'
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl.tablename);
+    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon;', tbl.tablename);
+    IF tbl.tablename <> 'post_ratings' THEN
+      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM authenticated;', tbl.tablename);
+    END IF;
+  END LOOP;
+END;
+$$;

@@ -75,10 +75,18 @@ async function startServer() {
         } catch {
           currentUrl = `${origin}/`;
         }
-        const bannerUrl = `${origin}/src/assets/images/jabutefy_share_banner_1797712450113.jpg`;
+        const escapeHtmlAttr = (val: string) =>
+          val
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+        const safeCurrentUrl = escapeHtmlAttr(currentUrl);
+        const bannerUrl = escapeHtmlAttr(`${origin}/src/assets/images/jabutefy_share_banner_1797712450113.jpg`);
         const resolvedHtml = rawHtml
-          .replace('</head>', `<link rel="canonical" href="${currentUrl}" />\n  </head>`)
-          .replace('<meta property="og:url" content="" />', `<meta property="og:url" content="${currentUrl}" />`)
+          .replace('</head>', `<link rel="canonical" href="${safeCurrentUrl}" />\n  </head>`)
+          .replace('<meta property="og:url" content="" />', `<meta property="og:url" content="${safeCurrentUrl}" />`)
           .replaceAll('content="/src/assets/images/jabutefy_share_banner_1797712450113.jpg"', `content="${bannerUrl}"`)
           .replaceAll('"/src/assets/images/jabutefy_share_banner_1797712450113.jpg"', `"${bannerUrl}"`);
         res.type('text/html').send(resolvedHtml);

@@ -60,21 +60,23 @@ export function isOriginAllowed(
     return originHeader;
   }
 
-  // Allow Capacitor / local dev loopback origins on any port (e.g. cap run -l, localhost:5173)
-  try {
-    const parsed = new URL(originHeader);
-    const hostname = parsed.hostname.toLowerCase();
-    if (
-      (parsed.protocol === 'http:' ||
-        parsed.protocol === 'https:' ||
-        parsed.protocol === 'capacitor:' ||
-        parsed.protocol === 'ionic:') &&
-      (hostname === 'localhost' || hostname === '127.0.0.1')
-    ) {
-      return originHeader;
+  // Allow arbitrary localhost/127.0.0.1 ports only outside production
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      const parsed = new URL(originHeader);
+      const hostname = parsed.hostname.toLowerCase();
+      if (
+        (parsed.protocol === 'http:' ||
+          parsed.protocol === 'https:' ||
+          parsed.protocol === 'capacitor:' ||
+          parsed.protocol === 'ionic:') &&
+        (hostname === 'localhost' || hostname === '127.0.0.1')
+      ) {
+        return originHeader;
+      }
+    } catch {
+      return null;
     }
-  } catch {
-    return null;
   }
 
   // Always allow exact same-host requests (handles reverse proxies & dynamic preview domains)

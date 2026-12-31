@@ -280,14 +280,31 @@ export function registerMediaRoutes(app: Express) {
       return res.status(403).json({ error: 'Invalid object key prefix' });
     }
 
+    const headMeta = await adapter.headObject(normalizedKey).catch(() => null);
+    if (!headMeta || headMeta.contentLength <= 0) {
+      return res.status(404).json({ error: 'Uploaded media object not found in storage' });
+    }
+    if (headMeta.contentLength > MAX_UPLOAD_BYTES) {
+      await adapter.delete(normalizedKey).catch(() => {});
+      return res.status(413).json({ error: 'Uploaded file exceeds maximum allowed size' });
+    }
+    const verifiedMime =
+      resolveSafeMime({ originalname: normalizedKey, mimetype: headMeta.contentType }) ||
+      resolveSafeMime({ originalname: normalizedKey, mimetype: parsed.data.mimeType });
+    if (!verifiedMime) {
+      await adapter.delete(normalizedKey).catch(() => {});
+      return res.status(400).json({ error: 'Unsupported uploaded file type' });
+    }
+    const verifiedSize = headMeta.contentLength;
+
     const canonicalUrl = adapter.getPublicUrl(normalizedKey);
     const ext = path.extname(normalizedKey).toLowerCase();
     const isVideoExt = ['.mp4', '.webm', '.mov', '.m4v', '.3gp', '.3g2', '.ogv', '.mkv'].includes(ext);
     const isImageExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.heic', '.heif'].includes(ext);
     const kind =
-      parsed.data.mimeType.startsWith('video/') || isVideoExt
+      verifiedMime.startsWith('video/') || isVideoExt
         ? 'video'
-        : parsed.data.mimeType.startsWith('image/') || isImageExt
+        : verifiedMime.startsWith('image/') || isImageExt
           ? 'image'
           : 'file';
 
@@ -309,8 +326,8 @@ export function registerMediaRoutes(app: Express) {
           storageKey: normalizedKey,
           url: canonicalUrl,
           thumbnailUrl: kind === 'image' ? canonicalUrl : '',
-          mimeType: parsed.data.mimeType,
-          sizeBytes: parsed.data.sizeBytes,
+          mimeType: verifiedMime,
+          sizeBytes: verifiedSize,
           processingStatus: runAiScan ? 'scanning' : 'ready',
           visibility: runAiScan ? 'pending' : 'public',
         })
@@ -322,7 +339,7 @@ export function registerMediaRoutes(app: Express) {
           uploaderId: req.currentUser.id,
           mediaKind: kind,
           storageKey: normalizedKey,
-          mimeType: parsed.data.mimeType,
+          mimeType: verifiedMime,
           publicUrl: canonicalUrl.startsWith('https://') ? canonicalUrl : undefined,
           keyframes: sanitizeKeyframes(parsed.data.keyframes, 4),
           previewDataUrl: sanitizePreviewDataUrl(parsed.data.previewDataUrl),
@@ -607,7 +624,7 @@ export function registerMediaRoutes(app: Express) {
         }
       }
     } catch {
-      // Allow stream attempt if lookup fails transiently
+      return res.status(503).json({ error: 'Unable to verify media visibility right now.' });
     }
 
     const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : undefined;

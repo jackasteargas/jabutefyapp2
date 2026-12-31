@@ -12,7 +12,7 @@ import {
   savedPosts,
   users,
 } from '../db/schema.ts';
-import { sanitizeUserPublic } from './privacy.ts';
+import { canViewPost, getBlockedUserIds, getFriendIds, sanitizeUserPublic } from './privacy.ts';
 import { broadcastToUser, getOnlineUserIds } from './ws.ts';
 import { buildPushDeepLink, dispatchPushToUser, shouldSendPushForUser } from './push.ts';
 
@@ -520,8 +520,32 @@ export async function hydratePosts(
 
   let sharedMap = new Map<number, HydratedPost>();
   if (sharedPostRows.length > 0 && depth === 0) {
-    const hydratedShared = await hydratePosts(sharedPostRows, viewerId, 1);
-    sharedMap = new Map(hydratedShared.map((sp) => [sp.id, sp]));
+    const [sharedAuthorRows, viewerFriendIds, viewerBlockedIds] = await Promise.all([
+      db
+        .select({ id: users.id, privacyPosts: users.privacyPosts, status: users.status })
+        .from(users)
+        .where(inArray(users.id, Array.from(new Set(sharedPostRows.map((sp) => sp.authorId))))),
+      viewerId ? getFriendIds(viewerId) : Promise.resolve(new Set<number>()),
+      viewerId ? getBlockedUserIds(viewerId) : Promise.resolve(new Set<number>()),
+    ]);
+    const sharedAuthorMap = new Map(sharedAuthorRows.map((u) => [u.id, u]));
+    const visibleSharedPosts = sharedPostRows.filter((sp) => {
+      if (sp.moderationStatus === 'hidden' || sp.moderationStatus === 'removed') return false;
+      const spAuthor = sharedAuthorMap.get(sp.authorId);
+      if (!spAuthor || spAuthor.status !== 'active') return false;
+      return canViewPost({
+        viewerId,
+        authorId: sp.authorId,
+        audience: sp.audience,
+        authorPrivacyPosts: spAuthor.privacyPosts,
+        friendIds: viewerFriendIds,
+        blockedIds: viewerBlockedIds,
+      });
+    });
+    if (visibleSharedPosts.length > 0) {
+      const hydratedShared = await hydratePosts(visibleSharedPosts, viewerId, 1);
+      sharedMap = new Map(hydratedShared.map((sp) => [sp.id, sp]));
+    }
   }
 
   return rawPosts.map((p) => {

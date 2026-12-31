@@ -11,6 +11,7 @@ import { registerAdminRoutes } from './routes/adminRoutes.ts';
 import { primeSmartStudioCache, registerSmartStudioRoutes } from './smart-studio/index.ts';
 import { registerAiMediaRoutes } from './ai-media/index.ts';
 import { registerPushRoutes } from './routes/pushRoutes.ts';
+import { requireAuth, requireMainAdmin } from './auth.ts';
 import { registerWellKnownRoutes } from './seoAndLinks.ts';
 import { openApiSpec } from './openapi.ts';
 import { isDatabaseConfigured } from '../db/index.ts';
@@ -21,14 +22,19 @@ export async function createExpressApp(): Promise<Express> {
   await primeSmartStudioCache().catch(() => {});
 
   const app = express();
-  app.set('trust proxy', true);
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(createCorsMiddleware());
   app.use(express.json({ limit: '4mb' }));
 
-  // Basic security headers (avoiding X-Frame-Options so embedded previews work)
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+    if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
 
@@ -36,13 +42,7 @@ export async function createExpressApp(): Promise<Express> {
     const dbReady = isDatabaseConfigured;
     const r2Ready = isR2Configured();
     res.json({
-      status: 'ok',
-      service: 'jabutefy-api',
-      runtime: process.env.VERCEL ? 'vercel' : 'node',
-      databaseConfigured: dbReady,
-      databaseProvider: dbReady ? 'supabase_postgres' : 'unconfigured',
-      r2Configured: r2Ready,
-      storageProvider: r2Ready ? 'cloudflare_r2' : 'unconfigured',
+      status: dbReady && r2Ready ? 'ok' : 'degraded',
     });
   });
 
@@ -88,7 +88,7 @@ export async function createExpressApp(): Promise<Express> {
     res.type('application/xml').send(`${xml}\n`);
   });
 
-  app.get('/api/docs', (_req, res) => {
+  app.get('/api/docs', requireAuth, requireMainAdmin, (_req, res) => {
     res.json(openApiSpec);
   });
 

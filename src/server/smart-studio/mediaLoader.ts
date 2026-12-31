@@ -65,12 +65,26 @@ async function readStreamLimited(stream: Readable, maxBytes: number): Promise<Bu
 
 async function loadLocalMediaRouteImage(urlPath: string): Promise<MultimodalInputBlock | null> {
   const rawKey = urlPath.slice('/api/media/file/'.length).split('?')[0];
-  if (!rawKey || rawKey.includes('..')) return null;
-  const decodedKey = rawKey
-    .split('/')
-    .map((seg) => decodeURIComponent(seg))
-    .join('/')
-    .replace(/^\/+/, '');
+  if (!rawKey) return null;
+  let decodedKey: string;
+  try {
+    decodedKey = rawKey
+      .split('/')
+      .map((seg) => decodeURIComponent(seg))
+      .join('/')
+      .replace(/^\/+/, '');
+  } catch {
+    return null;
+  }
+  if (
+    !decodedKey ||
+    decodedKey.length > 400 ||
+    decodedKey.includes('..') ||
+    decodedKey.includes('\\') ||
+    !/^[a-zA-Z0-9/_.-]+$/.test(decodedKey)
+  ) {
+    return null;
+  }
   const adapter = getR2StorageAdapter();
   if (!adapter) return null;
   const obj = await adapter.getObjectStream(decodedKey);

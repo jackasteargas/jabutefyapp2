@@ -245,7 +245,7 @@ export function registerAuthRoutes(app: Express) {
       }
 
       const anyUser = await db.select({ id: users.id }).from(users).limit(1);
-      const isInitialAdmin = anyUser.length === 0 || email === 'jackasteargas@gmail.com';
+      const isInitialAdmin = anyUser.length === 0;
       const uid = `local:${crypto.randomUUID()}`;
 
       const cleanFirst = validatePersonName(parsed.data.firstName, {
@@ -520,17 +520,15 @@ export function registerAuthRoutes(app: Express) {
 
   app.post('/api/auth/verify-email', requireAuth, async (req: AuthRequest, res: Response) => {
     if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
-    try {
-      const [updated] = await db
-        .update(users)
-        .set({ emailVerified: true, updatedAt: new Date() })
-        .where(eq(users.id, req.currentUser.id))
-        .returning();
-      const perms = await loadUserPermissions(updated);
-      return res.json({ user: { ...sanitizeSelfUser(updated), ...perms } });
-    } catch {
-      return res.status(500).json({ error: 'Failed to verify email' });
+    if (req.currentUser.emailVerified) {
+      const perms = await loadUserPermissions(req.currentUser);
+      return res.json({ user: { ...sanitizeSelfUser(req.currentUser), ...perms } });
     }
+    return res.status(403).json({
+      error:
+        'Email verification requires confirming ownership via your identity provider email link.',
+      code: 'VERIFICATION_REQUIRED',
+    });
   });
 
   app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res: Response) => {
@@ -590,6 +588,13 @@ export function registerAuthRoutes(app: Express) {
 
   app.delete('/api/auth/me', requireAuth, async (req: AuthRequest, res: Response) => {
     if (!req.currentUser) return res.status(401).json({ error: 'Unauthorized' });
+    const currentPassword =
+      typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    if (req.currentUser.passwordHash) {
+      if (!currentPassword || !verifyPassword(currentPassword, req.currentUser.passwordHash)) {
+        return res.status(400).json({ error: 'Enter your current password to delete your account' });
+      }
+    }
     try {
       await db
         .update(users)

@@ -34,10 +34,10 @@ const config: CapacitorConfig = {
     ...(liveServerUrl ? { url: liveServerUrl } : {}),
     errorPath: 'offline.html',
     androidScheme: 'https',
-    cleartext: true,
+    cleartext: false,
   },
   android: {
-    allowMixedContent: true,
+    allowMixedContent: false,
   },
   plugins: {
     StatusBar: {

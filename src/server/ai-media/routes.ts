@@ -8,6 +8,7 @@ import { aiMediaScans, mediaAssets, postMedia, posts, users } from '../../db/sch
 import { requireAuth, requirePermission, type AuthRequest } from '../auth.ts';
 import { writeAuditLog } from '../helpers.ts';
 import { isClassificationEngineReady } from '../smart-studio/geminiClient.ts';
+import { assertPublicHttpUrl } from '../linkPreview.ts';
 import { deleteStoredObject } from '../storage.ts';
 import { broadcastAll, broadcastToAdmins, broadcastToUser } from '../ws.ts';
 import {
@@ -466,18 +467,37 @@ export function registerAiMediaRoutes(app: Express) {
           }
         } else if (mediaUrl && mediaUrl.startsWith('https://')) {
           try {
-            const resp = await fetch(mediaUrl, {
+            const safeUrl = await assertPublicHttpUrl(mediaUrl);
+            const resp = await fetch(safeUrl.toString(), {
               method: 'GET',
               redirect: 'manual',
               signal: AbortSignal.timeout(6000),
             });
-            if (resp.ok) {
+            if (resp.ok && resp.status < 300) {
               const ct = (resp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-              if (ct.startsWith('image/') || ct.startsWith('video/')) {
+              const MAX_SCAN_BYTES = 15 * 1024 * 1024;
+              const declaredLen = Number(resp.headers.get('content-length') || 0);
+              if (
+                (ct.startsWith('image/') || ct.startsWith('video/')) &&
+                declaredLen <= MAX_SCAN_BYTES &&
+                resp.body
+              ) {
+                const reader = resp.body.getReader();
+                const chunks: Uint8Array[] = [];
+                let total = 0;
+                while (total <= MAX_SCAN_BYTES) {
+                  const { value, done } = await reader.read();
+                  if (done || !value) break;
+                  total += value.byteLength;
+                  if (total > MAX_SCAN_BYTES) {
+                    await reader.cancel().catch(() => {});
+                    throw new Error('Remote media exceeds 15MB scan limit');
+                  }
+                  chunks.push(value);
+                }
                 mimeType = ct;
                 mediaKind = ct.startsWith('video/') ? 'video' : 'image';
-                const ab = await resp.arrayBuffer();
-                const full = Buffer.from(ab);
+                const full = Buffer.concat(chunks);
                 headerBuffer = full.subarray(0, Math.min(full.length, 262_144));
                 if (mediaKind === 'image' && keyframes.length === 0 && full.length <= 4 * 1024 * 1024) {
                   keyframes = [

@@ -554,6 +554,26 @@ async function runSchemaBootstrap(): Promise<void> {
     DROP TABLE IF EXISTS story_views, stories, page_admins, page_followers, pages, group_members, groups CASCADE;
     DELETE FROM notifications WHERE entity_type IN ('group', 'page', 'story') OR type = 'group_activity';
     DELETE FROM reports WHERE target_type IN ('group', 'page', 'story');
+
+    DO $$
+    DECLARE
+      tbl record;
+    BEGIN
+      FOR tbl IN
+        SELECT tablename
+        FROM pg_tables
+        WHERE schemaname = 'public'
+      LOOP
+        EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl.tablename);
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+          EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon;', tbl.tablename);
+        END IF;
+        IF tbl.tablename <> 'post_ratings' AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+          EXECUTE format('REVOKE ALL ON TABLE public.%I FROM authenticated;', tbl.tablename);
+        END IF;
+      END LOOP;
+    END;
+    $$;
   `);
 
   const superAdmins = await db

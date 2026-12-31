@@ -18,6 +18,25 @@ const registerPushSchema = z.object({
   fcmToken: z.string().min(10).max(1024).optional(),
 });
 
+const ALLOWED_PUSH_HOST_PATTERNS = [
+  /^fcm\.googleapis\.com$/i,
+  /^android\.googleapis\.com$/i,
+  /^updates\.push\.services\.mozilla\.com$/i,
+  /^web\.push\.apple\.com$/i,
+  /\.notify\.windows\.com$/i,
+  /\.push\.apple\.com$/i,
+];
+
+function isAllowedWebPushEndpoint(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return false;
+    return ALLOWED_PUSH_HOST_PATTERNS.some((re) => re.test(parsed.hostname));
+  } catch {
+    return false;
+  }
+}
+
 export function registerPushRoutes(app: Express) {
   app.get('/api/push/config', (_req, res: Response) => {
     const publicKey = getWebPushPublicKey();
@@ -40,8 +59,8 @@ export function registerPushRoutes(app: Express) {
     let endpoint = rawEndpoint;
 
     if (platform === 'web') {
-      if (!endpoint || !/^https?:\/\//i.test(endpoint) || !keys?.p256dh || !keys?.auth) {
-        return res.status(400).json({ error: 'Web push endpoint and encryption keys are required' });
+      if (!endpoint || !isAllowedWebPushEndpoint(endpoint) || !keys?.p256dh || !keys?.auth) {
+        return res.status(400).json({ error: 'Valid HTTPS web push endpoint and encryption keys are required' });
       }
     } else {
       if (!fcmToken) {

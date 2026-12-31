@@ -268,11 +268,19 @@ export async function upsertSupabaseUserWithMeta(params: {
 
   if (existingByEmail.length > 0) {
     const current = existingByEmail[0];
+    // Never link or overwrite an existing account's UID unless the identity provider
+    // verified ownership of the email address.
+    if (!params.emailVerified) {
+      throw new Error('Cannot link account: email address is not verified by identity provider');
+    }
+    if (current.uid && !current.uid.startsWith('local:') && current.uid !== params.uid) {
+      throw new Error('Cannot link account: email is already associated with another identity');
+    }
     const [updated] = await db
       .update(users)
       .set({
         uid: params.uid,
-        emailVerified: params.emailVerified ?? current.emailVerified,
+        emailVerified: true,
         lastSeenAt: new Date(),
         updatedAt: new Date(),
       })
@@ -282,8 +290,10 @@ export async function upsertSupabaseUserWithMeta(params: {
   }
 
   const allExisting = await db.select({ id: users.id }).from(users).limit(1);
+  const configuredAdminEmail = (process.env.INITIAL_ADMIN_EMAIL || '').trim().toLowerCase();
   const isInitialAdmin =
-    allExisting.length === 0 || normalizedEmail === 'jackasteargas@gmail.com';
+    allExisting.length === 0 ||
+    Boolean(configuredAdminEmail && params.emailVerified && normalizedEmail === configuredAdminEmail);
 
   const { firstName, lastName } = sanitizeOAuthPersonNames(params.name, normalizedEmail);
   const username = await generateUniqueUsername(normalizedEmail.split('@')[0] || firstName);

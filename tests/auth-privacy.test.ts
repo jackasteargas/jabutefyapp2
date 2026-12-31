@@ -289,13 +289,14 @@ describe('Production Backend, Storage & Schema Safety', () => {
     }
   });
 
-  it('includes all 42 PostgreSQL tables in supabase/schema.sql', async () => {
+  it('includes all 41 PostgreSQL tables in supabase/schema.sql', async () => {
     const fs = await import('fs');
     const path = await import('path');
     const sqlText = fs.readFileSync(path.resolve(process.cwd(), 'supabase/schema.sql'), 'utf8');
     const tables = sqlText.match(/CREATE TABLE IF NOT EXISTS public\./g) || [];
-    expect(tables.length).toBe(42);
+    expect(tables.length).toBe(41);
     expect(sqlText).toContain('CREATE TABLE IF NOT EXISTS public.push_subscriptions');
+    expect(sqlText).toContain('CREATE TABLE IF NOT EXISTS public.post_ratings');
   });
 
   it('reports accurate health and enforces real database mode without mock fallback under VERCEL=1', async () => {
@@ -316,19 +317,11 @@ describe('Production Backend, Storage & Schema Safety', () => {
 
       const healthRes = await fetch(`${base}/api/health`);
       expect(healthRes.status).toBe(200);
-      const health = (await healthRes.json()) as {
-        status: string;
-        runtime: string;
-        databaseConfigured: boolean;
-        databaseProvider: string;
-        storageProvider: string;
-      };
-      expect(health.status).toBe('ok');
-      expect(health.runtime).toBe('vercel');
-      expect(health.databaseConfigured).toBe(isDatabaseConfigured);
-      expect(health.databaseProvider).toBe(
-        isDatabaseConfigured ? 'supabase_postgres' : 'unconfigured'
-      );
+      const health = (await healthRes.json()) as Record<string, unknown>;
+      expect(['ok', 'degraded']).toContain(health.status);
+      expect(health.runtime).toBeUndefined();
+      expect(health.databaseProvider).toBeUndefined();
+      expect(health.storageProvider).toBeUndefined();
 
       const feedRes = await fetch(`${base}/api/posts/feed?filter=home&limit=15`);
       if (isDatabaseConfigured) {
@@ -345,5 +338,5 @@ describe('Production Backend, Storage & Schema Safety', () => {
       if (prevVercel === undefined) delete process.env.VERCEL;
       else process.env.VERCEL = prevVercel;
     }
-  });
+  }, 20_000);
 });

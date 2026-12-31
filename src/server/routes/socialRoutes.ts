@@ -1557,16 +1557,48 @@ export function registerSocialRoutes(app: Express) {
       if (!existing[0] || existing[0].isDeleted) {
         return res.status(404).json({ error: 'Post not found' });
       }
-      if (existing[0].authorId !== me.id && me.role !== 'admin') {
+      if (existing[0].authorId !== me.id && me.role !== 'admin' && me.role !== 'super_admin') {
         return res.status(403).json({ error: 'Only the author can edit this post' });
+      }
+      const nextContent = parsed.data.content ?? existing[0].content;
+      const filterEval =
+        parsed.data.content !== undefined && existing[0].authorId === me.id
+          ? await evaluateContentFilters({
+              targetType: classifyPostTargetType(existing[0].postType),
+              content: nextContent,
+              linkUrl: existing[0].linkUrl,
+              linkTitle: existing[0].linkTitle,
+              authorId: me.id,
+            })
+          : null;
+      if (filterEval?.decision === 'block_upload') {
+        return res.status(400).json({ error: `Edit blocked by content policy: ${filterEval.reason}` });
       }
       const [updated] = await db
         .update(posts)
-        .set({ ...parsed.data, updatedAt: new Date() })
+        .set({
+          ...parsed.data,
+          ...(filterEval && filterEval.decision !== 'allow'
+            ? {
+                moderationStatus: filterEval.moderationStatus,
+                moderationReason: filterEval.reason,
+                isDeleted: filterEval.decision === 'auto_delete',
+              }
+            : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(posts.id, postId))
         .returning();
+      if (filterEval && filterEval.decision !== 'allow') {
+        await recordModerationHits({
+          targetType: classifyPostTargetType(existing[0].postType),
+          targetId: postId,
+          authorId: me.id,
+          evaluation: filterEval,
+        });
+      }
       const [hydrated] = await hydratePosts([updated], me.id);
-      if (updated.audience !== 'only_me') {
+      if (updated.audience === 'public' && updated.moderationStatus !== 'hidden' && updated.moderationStatus !== 'removed') {
         broadcastAll('post:updated', {
           postId,
           content: updated.content,
@@ -1596,7 +1628,7 @@ export function registerSocialRoutes(app: Express) {
       if (!existing[0] || existing[0].isDeleted) {
         return res.status(404).json({ error: 'Post not found' });
       }
-      if (existing[0].authorId !== me.id && me.role !== 'admin' && me.role !== 'moderator') {
+      if (existing[0].authorId !== me.id && me.role !== 'admin' && me.role !== 'super_admin' && me.role !== 'moderator') {
         return res.status(403).json({ error: 'Not authorized to delete this post' });
       }
       await db.update(posts).set({ isDeleted: true, updatedAt: new Date() }).where(eq(posts.id, postId));
@@ -2200,10 +2232,47 @@ export function registerSocialRoutes(app: Express) {
     if (!Number.isInteger(postId)) return res.status(400).json({ error: 'Invalid post ID' });
 
     try {
+      const postRows = await db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.id, postId), eq(posts.isDeleted, false)))
+        .limit(1);
+      const targetPost = postRows[0];
+      if (!targetPost) return res.status(404).json({ error: 'Post not found' });
+
+      const [postAuthorRows, friendIds, blockedIds] = await Promise.all([
+        db.select().from(users).where(eq(users.id, targetPost.authorId)).limit(1),
+        viewer ? getFriendIds(viewer.id) : Promise.resolve(new Set<number>()),
+        viewer ? getBlockedUserIds(viewer.id) : Promise.resolve(new Set<number>()),
+      ]);
+      const postAuthor = postAuthorRows[0];
+      if (
+        !postAuthor ||
+        postAuthor.status !== 'active' ||
+        targetPost.moderationStatus === 'hidden' ||
+        targetPost.moderationStatus === 'removed' ||
+        !canViewPost({
+          viewerId: viewer?.id ?? null,
+          authorId: targetPost.authorId,
+          audience: targetPost.audience,
+          authorPrivacyPosts: postAuthor.privacyPosts,
+          friendIds,
+          blockedIds,
+        })
+      ) {
+        return res.status(403).json({ error: 'You do not have access to this post' });
+      }
+
       const rows = await db
         .select()
         .from(comments)
-        .where(and(eq(comments.postId, postId), eq(comments.isDeleted, false)))
+        .where(
+          and(
+            eq(comments.postId, postId),
+            eq(comments.isDeleted, false),
+            sql`${comments.moderationStatus} NOT IN ('hidden', 'removed')`
+          )
+        )
         .orderBy(comments.createdAt);
 
       if (rows.length === 0) return res.json({ comments: [] });
@@ -2444,8 +2513,8 @@ export function registerSocialRoutes(app: Express) {
     const me = req.currentUser!;
     const commentId = Number(req.params.id);
     const content = String(req.body?.content || '').trim();
-    if (!Number.isInteger(commentId) || !content) {
-      return res.status(400).json({ error: 'Invalid comment update' });
+    if (!Number.isInteger(commentId) || !content || content.length > 2000) {
+      return res.status(400).json({ error: 'Comment must be between 1 and 2000 characters' });
     }
     try {
       const existing = await db.select().from(comments).where(eq(comments.id, commentId)).limit(1);
@@ -2455,11 +2524,37 @@ export function registerSocialRoutes(app: Express) {
       if (existing[0].authorId !== me.id) {
         return res.status(403).json({ error: 'Only author can edit comment' });
       }
+      const filterEval = await evaluateContentFilters({
+        targetType: 'comment',
+        content,
+        authorId: me.id,
+      });
+      if (filterEval.decision === 'block_upload') {
+        return res.status(400).json({ error: `Edit blocked by content policy: ${filterEval.reason}` });
+      }
       const [updated] = await db
         .update(comments)
-        .set({ content, updatedAt: new Date() })
+        .set({
+          content,
+          ...(filterEval.decision !== 'allow'
+            ? {
+                moderationStatus: filterEval.moderationStatus,
+                moderationReason: filterEval.reason,
+                isDeleted: filterEval.decision === 'auto_delete',
+              }
+            : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(comments.id, commentId))
         .returning();
+      if (filterEval.decision !== 'allow') {
+        await recordModerationHits({
+          targetType: 'comment',
+          targetId: commentId,
+          authorId: me.id,
+          evaluation: filterEval,
+        });
+      }
       broadcastAll('comment:updated', {
         postId: existing[0].postId,
         commentId,
@@ -2481,7 +2576,7 @@ export function registerSocialRoutes(app: Express) {
       if (!existing[0] || existing[0].isDeleted) {
         return res.status(404).json({ error: 'Comment not found' });
       }
-      if (existing[0].authorId !== me.id && me.role !== 'admin') {
+      if (existing[0].authorId !== me.id && me.role !== 'admin' && me.role !== 'super_admin' && me.role !== 'moderator') {
         return res.status(403).json({ error: 'Not authorized to delete comment' });
       }
       await db.update(comments).set({ isDeleted: true }).where(eq(comments.id, commentId));
