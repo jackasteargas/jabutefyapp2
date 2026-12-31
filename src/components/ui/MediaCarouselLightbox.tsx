@@ -17,6 +17,13 @@ import type { SelfUser } from '../../store/useAppStore';
 import { useAppStore } from '../../store/useAppStore';
 import { RichText } from './RichText';
 
+export interface MediaFramingItem {
+  crop?: 'original' | '4:5' | '1:1' | '16:9';
+  focusX?: number;
+  focusY?: number;
+  zoom?: number;
+}
+
 export interface MediaSlideItem {
   id: number;
   url: string;
@@ -26,6 +33,29 @@ export interface MediaSlideItem {
   width?: number;
   height?: number;
   blurDataUrl?: string;
+  framing?: MediaFramingItem | null;
+}
+
+function getFramingImgStyle(framing?: MediaFramingItem | null): React.CSSProperties | undefined {
+  if (!framing) return undefined;
+  const x = typeof framing.focusX === 'number' && Number.isFinite(framing.focusX) ? Math.max(0, Math.min(100, framing.focusX)) : 50;
+  const y = typeof framing.focusY === 'number' && Number.isFinite(framing.focusY) ? Math.max(0, Math.min(100, framing.focusY)) : 50;
+  const z = typeof framing.zoom === 'number' && Number.isFinite(framing.zoom) ? Math.max(1, Math.min(2.5, framing.zoom)) : 1;
+  const style: React.CSSProperties = {
+    objectPosition: `${x}% ${y}%`,
+  };
+  if (z > 1.001) {
+    style.transform = `scale(${z})`;
+    style.transformOrigin = `${x}% ${y}%`;
+  }
+  return style;
+}
+
+function getPresetRatio(crop?: MediaFramingItem['crop']): number | null {
+  if (crop === '4:5') return 4 / 5;
+  if (crop === '1:1') return 1;
+  if (crop === '16:9') return 16 / 9;
+  return null;
 }
 
 export interface HeartBurstPoint {
@@ -296,10 +326,16 @@ export function FeedMediaCarousel({
     const knownWidth = item.width && item.width > 0 ? item.width : singleDimensions?.width;
     const knownHeight = item.height && item.height > 0 ? item.height : singleDimensions?.height;
     const naturalRatio = knownWidth && knownHeight ? knownWidth / knownHeight : null;
+    const presetRatio = getPresetRatio(item.framing?.crop);
+    // Soft adaptive aspect ratio clamped between 4:5 (0.8) and 1.91:1 so portrait photos
+    // zoom out naturally with zero dark bars while preserving each photo's relative size.
     const clampedPhotoRatio =
-      naturalRatio !== null && Number.isFinite(naturalRatio) && naturalRatio > 0
-        ? Math.max(0.8, Math.min(2.4, naturalRatio))
-        : null;
+      presetRatio !== null
+        ? presetRatio
+        : naturalRatio !== null && Number.isFinite(naturalRatio) && naturalRatio > 0
+          ? Math.max(0.8, Math.min(1.91, naturalRatio))
+          : null;
+    const framingImgStyle = getFramingImgStyle(item.framing);
 
     if (compact) {
       return (
@@ -327,11 +363,12 @@ export function FeedMediaCarousel({
                   ? { aspectRatio: String(clampedPhotoRatio), maxHeight: '34dvh' }
                   : undefined
               }
+              imgStyle={framingImgStyle}
               wrapperClassName="bg-transparent dark:bg-transparent"
               className={
                 clampedPhotoRatio !== null
-                  ? 'h-full w-full object-cover'
-                  : 'block w-full max-h-[34dvh] object-cover'
+                  ? 'h-full w-full object-cover object-center'
+                  : 'block w-full max-h-[34dvh] object-cover object-center'
               }
             />
             <DoubleTapHeartOverlay bursts={bursts} />
@@ -343,6 +380,14 @@ export function FeedMediaCarousel({
     return (
       <div
         className="relative w-full cursor-pointer touch-manipulation overflow-hidden rounded-2xl border border-[var(--fb-border)]/70 select-none"
+        style={
+          clampedPhotoRatio !== null
+            ? {
+                aspectRatio: String(clampedPhotoRatio),
+                maxHeight: '72svh',
+              }
+            : undefined
+        }
         onClick={(e) => handleMediaClick(e, () => onOpenLightbox(0))}
       >
         <SmoothImage
@@ -350,16 +395,12 @@ export function FeedMediaCarousel({
           blurDataUrl={item.blurDataUrl}
           alt={item.caption || 'Post photo'}
           onDimensions={handleSingleDimensions}
-          wrapperStyle={
-            clampedPhotoRatio !== null
-              ? { aspectRatio: String(clampedPhotoRatio) }
-              : undefined
-          }
-          wrapperClassName="bg-transparent dark:bg-transparent"
+          wrapperClassName="h-full w-full bg-transparent dark:bg-transparent"
+          imgStyle={framingImgStyle}
           className={
             clampedPhotoRatio !== null
-              ? 'h-full w-full object-cover'
-              : 'block w-full max-h-[680px] object-cover'
+              ? 'h-full w-full object-cover object-center'
+              : 'block w-full max-h-[72svh] object-cover object-center'
           }
         />
         <DoubleTapHeartOverlay bursts={bursts} />
@@ -420,11 +461,13 @@ export function FeedMediaCarousel({
         onScroll={handleScrollSync}
         className="flex snap-x snap-mandatory overflow-x-auto no-scrollbar"
       >
-        {media.map((m, idx) => (
+        {media.map((m, idx) => {
+          const slideImgStyle = getFramingImgStyle(m.framing);
+          return (
           <div
             key={m.id}
-            className={`relative aspect-[4/4.3] w-full shrink-0 snap-center bg-black ${
-              compact ? 'max-h-[34dvh]' : 'max-h-[540px]'
+            className={`relative aspect-[4/4.5] w-full shrink-0 snap-center overflow-hidden bg-black ${
+              compact ? 'max-h-[34dvh]' : 'max-h-[72svh] md:max-h-[600px]'
             }`}
           >
             {m.mediaType === 'image' ? (
@@ -433,14 +476,15 @@ export function FeedMediaCarousel({
                   if (didDragRef.current) return;
                   handleMediaClick(e, () => onOpenLightbox(idx));
                 }}
-                className="h-full w-full cursor-pointer touch-manipulation"
+                className="relative h-full w-full cursor-pointer touch-manipulation"
               >
                 <SmoothImage
                   src={m.url}
                   blurDataUrl={m.blurDataUrl}
                   alt={m.caption || `Photo ${idx + 1}`}
+                  imgStyle={slideImgStyle}
                   wrapperClassName="h-full bg-black"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover object-center"
                 />
               </div>
             ) : (
@@ -456,7 +500,8 @@ export function FeedMediaCarousel({
               />
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <DoubleTapHeartOverlay bursts={bursts} />

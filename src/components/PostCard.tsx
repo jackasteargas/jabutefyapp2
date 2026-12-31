@@ -1303,9 +1303,9 @@ export function PostCard({
         />
       )}
 
-      {/* X.com-style inset rounded Media */}
+      {/* Edge-to-edge rounded Media */}
       {post.media.length > 0 && (
-        <div className="mx-[var(--apk-card-px)] mt-2 sm:mx-3.5">
+        <div className="mx-1 mt-2 sm:mx-3.5">
           <FeedMediaCarousel
             media={post.media}
             videoStateRef={feedVideoStateRef}

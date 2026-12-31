@@ -107,10 +107,20 @@ export function warmReelsViewIdle(): () => void {
     reelsIdleWarmStarted = true;
     prefetchedChunks.add('reels');
     prefetchedChunks.add('video');
-    loadReelsView().catch(() => {
-      reelsIdleWarmStarted = false;
-      prefetchedChunks.delete('reels');
-      prefetchedChunks.delete('video');
+    prefetchedChunks.add('messages');
+    prefetchedChunks.add('profile');
+    void Promise.allSettled([
+      loadReelsView(),
+      loadMessagingView(),
+      loadProfileView(),
+    ]).then((results) => {
+      if (results[0].status === 'rejected') {
+        reelsIdleWarmStarted = false;
+        prefetchedChunks.delete('reels');
+        prefetchedChunks.delete('video');
+      }
+      if (results[1].status === 'rejected') prefetchedChunks.delete('messages');
+      if (results[2].status === 'rejected') prefetchedChunks.delete('profile');
     });
   };
 

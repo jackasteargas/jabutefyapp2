@@ -1243,6 +1243,15 @@ export function registerSocialRoutes(app: Express) {
             .regex(/^(?:data:image\/(?:jpeg|webp|png);base64,[A-Za-z0-9+/=]+)?$/)
             .optional()
             .default(''),
+          framing: z
+            .object({
+              crop: z.enum(['original', '4:5', '1:1', '16:9']).optional(),
+              focusX: z.number().min(0).max(100).optional(),
+              focusY: z.number().min(0).max(100).optional(),
+              zoom: z.number().min(1).max(2.5).optional(),
+            })
+            .optional()
+            .nullable(),
           subtitles: z
             .array(
               z.object({
@@ -1470,6 +1479,7 @@ export function registerSocialRoutes(app: Express) {
             allowDownloads: m.allowDownloads ?? true,
             subtitlesJson: JSON.stringify(m.subtitles ?? []),
             blurDataUrl: m.blurDataUrl || '',
+            framingJson: m.framing ? JSON.stringify(m.framing) : '',
             sortOrder: idx,
           }))
         );

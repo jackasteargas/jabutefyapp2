@@ -374,6 +374,7 @@ export function SmoothImage({
   className = '',
   wrapperClassName = '',
   wrapperStyle,
+  imgStyle,
   loading = 'lazy',
   draggable = false,
   onDimensions,
@@ -384,6 +385,7 @@ export function SmoothImage({
   className?: string;
   wrapperClassName?: string;
   wrapperStyle?: React.CSSProperties;
+  imgStyle?: React.CSSProperties;
   loading?: 'lazy' | 'eager';
   draggable?: boolean;
   onDimensions?: (width: number, height: number) => void;
@@ -442,6 +444,7 @@ export function SmoothImage({
         loading={loading}
         decoding="async"
         draggable={draggable}
+        style={imgStyle}
         onLoad={(e) => {
           setLoaded(true);
           const img = e.currentTarget;

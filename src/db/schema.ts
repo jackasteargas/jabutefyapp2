@@ -203,6 +203,7 @@ export const postMedia = pgTable(
     allowDownloads: boolean('allow_downloads').notNull().default(true),
     subtitlesJson: text('subtitles_json').notNull().default('[]'),
     blurDataUrl: text('blur_data_url').notNull().default(''),
+    framingJson: text('framing_json').notNull().default(''),
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (table) => [index('post_media_post_idx').on(table.postId)]

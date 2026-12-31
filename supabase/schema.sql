@@ -179,6 +179,7 @@ CREATE TABLE IF NOT EXISTS public.post_media (
   allow_downloads boolean NOT NULL DEFAULT true,
   subtitles_json text NOT NULL DEFAULT '[]',
   blur_data_url text NOT NULL DEFAULT '',
+  framing_json text NOT NULL DEFAULT '',
   sort_order integer NOT NULL DEFAULT 0
 );
 

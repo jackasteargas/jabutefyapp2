@@ -83,10 +83,16 @@ interface DraftMediaItem {
   flipX?: boolean;
   filter?: ImageFilterPreset;
   crop?: ImageCropPreset;
+  focusX?: number;
+  focusY?: number;
+  zoom?: number;
   draftRotateDeg?: number;
   draftFlipX?: boolean;
   draftFilter?: ImageFilterPreset;
   draftCrop?: ImageCropPreset;
+  draftFocusX?: number;
+  draftFocusY?: number;
+  draftZoom?: number;
   editingOpen?: boolean;
   captionOpen?: boolean;
   processing?: boolean;
@@ -567,10 +573,16 @@ export function CreateView() {
               flipX: false,
               filter: 'original',
               crop: 'original',
+              focusX: 50,
+              focusY: 50,
+              zoom: 1,
               draftRotateDeg: 0,
               draftFlipX: false,
               draftFilter: 'original',
               draftCrop: 'original',
+              draftFocusX: 50,
+              draftFocusY: 50,
+              draftZoom: 1,
             },
           });
         }
@@ -695,6 +707,34 @@ export function CreateView() {
     const nextFlipX = target.draftFlipX ?? target.flipX ?? false;
     const nextFilter = target.draftFilter ?? target.filter ?? 'original';
     const nextCrop = target.draftCrop ?? target.crop ?? 'original';
+    const nextFocusX = Math.max(0, Math.min(100, target.draftFocusX ?? target.focusX ?? 50));
+    const nextFocusY = Math.max(0, Math.min(100, target.draftFocusY ?? target.focusY ?? 50));
+    const nextZoom = Math.max(1, Math.min(2.5, target.draftZoom ?? target.zoom ?? 1));
+
+    const pixelChanged =
+      nextRotate !== (target.rotateDeg ?? 0) ||
+      nextFlipX !== (target.flipX ?? false) ||
+      nextFilter !== (target.filter ?? 'original');
+
+    // Non-destructive framing-only edit: keep full original image untouched, no re-upload needed!
+    if (!pixelChanged) {
+      setMedia((prev) =>
+        prev.map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                crop: nextCrop,
+                focusX: nextFocusX,
+                focusY: nextFocusY,
+                zoom: nextZoom,
+                editingOpen: false,
+                processing: false,
+              }
+            : m
+        )
+      );
+      return;
+    }
 
     setMedia((prev) => prev.map((m) => (m.id === id ? { ...m, processing: true } : m)));
     setErrorMsg(null);
@@ -703,7 +743,7 @@ export function CreateView() {
         rotateDeg: nextRotate,
         flipX: nextFlipX,
         filter: nextFilter,
-        crop: nextCrop,
+        crop: 'original',
       });
       const res = await uploadMediaWithProgress(processed.file);
       const nextLocalUrl = registerLocalUrl(URL.createObjectURL(processed.file));
@@ -723,6 +763,9 @@ export function CreateView() {
                 flipX: nextFlipX,
                 filter: nextFilter,
                 crop: nextCrop,
+                focusX: nextFocusX,
+                focusY: nextFocusY,
+                zoom: nextZoom,
                 editingOpen: false,
                 processing: false,
                 status: 'ready',
@@ -962,6 +1005,15 @@ export function CreateView() {
             width: m.width || 0,
             height: m.height || 0,
             blurDataUrl: m.blurDataUrl || '',
+            framing:
+              m.mediaType === 'image'
+                ? {
+                    crop: m.crop || 'original',
+                    focusX: Math.round((m.focusX ?? 50) * 10) / 10,
+                    focusY: Math.round((m.focusY ?? 50) * 10) / 10,
+                    zoom: Math.round((m.zoom ?? 1) * 100) / 100,
+                  }
+                : null,
             allowDownloads: m.mediaType === 'video' ? allowDownloads : true,
           })),
         }),
@@ -1714,7 +1766,16 @@ export function CreateView() {
                             : 'original';
                           const previewCrop = item.editingOpen
                             ? item.draftCrop ?? item.crop ?? 'original'
-                            : 'original';
+                            : item.crop ?? 'original';
+                          const previewFocusX = item.editingOpen
+                            ? item.draftFocusX ?? item.focusX ?? 50
+                            : item.focusX ?? 50;
+                          const previewFocusY = item.editingOpen
+                            ? item.draftFocusY ?? item.focusY ?? 50
+                            : item.focusY ?? 50;
+                          const previewZoom = item.editingOpen
+                            ? item.draftZoom ?? item.zoom ?? 1
+                            : item.zoom ?? 1;
                           const cropObj = CROP_PRESETS.find((c) => c.id === previewCrop);
 
                           return (
@@ -1723,7 +1784,45 @@ export function CreateView() {
                               className="overflow-hidden rounded-xl border border-black/[0.08] bg-[#F7F8FA] dark:border-white/[0.09] dark:bg-[#242526]"
                             >
                               <div
+                                onPointerDown={(e) => {
+                                  if (!item.editingOpen || item.mediaType !== 'image') return;
+                                  e.currentTarget.setPointerCapture(e.pointerId);
+                                  e.currentTarget.dataset.dragging = '1';
+                                  e.currentTarget.dataset.startX = String(e.clientX);
+                                  e.currentTarget.dataset.startY = String(e.clientY);
+                                  e.currentTarget.dataset.baseFx = String(previewFocusX);
+                                  e.currentTarget.dataset.baseFy = String(previewFocusY);
+                                }}
+                                onPointerMove={(e) => {
+                                  if (!item.editingOpen || e.currentTarget.dataset.dragging !== '1') return;
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const startX = Number(e.currentTarget.dataset.startX || 0);
+                                  const startY = Number(e.currentTarget.dataset.startY || 0);
+                                  const baseFx = Number(e.currentTarget.dataset.baseFx || 50);
+                                  const baseFy = Number(e.currentTarget.dataset.baseFy || 50);
+                                  const dxPct = ((e.clientX - startX) / Math.max(1, rect.width)) * 100;
+                                  const dyPct = ((e.clientY - startY) / Math.max(1, rect.height)) * 100;
+                                  const nextFx = Math.max(0, Math.min(100, baseFx - dxPct));
+                                  const nextFy = Math.max(0, Math.min(100, baseFy - dyPct));
+                                  setMedia((prev) =>
+                                    prev.map((m) =>
+                                      m.id === item.id
+                                        ? { ...m, draftFocusX: nextFx, draftFocusY: nextFy }
+                                        : m
+                                    )
+                                  );
+                                }}
+                                onPointerUp={(e) => {
+                                  if (e.currentTarget.dataset.dragging === '1') {
+                                    e.currentTarget.dataset.dragging = '0';
+                                    e.currentTarget.releasePointerCapture(e.pointerId);
+                                  }
+                                }}
                                 className={`relative flex items-center justify-center overflow-hidden bg-black ${
+                                  item.editingOpen && item.mediaType === 'image'
+                                    ? 'cursor-grab active:cursor-grabbing touch-none'
+                                    : ''
+                                } ${
                                   cropObj?.aspectClass ||
                                   (media.length === 1 ? 'max-h-[420px] min-h-[220px]' : 'aspect-[4/3]')
                                 }`}
@@ -1733,11 +1832,14 @@ export function CreateView() {
                                     src={item.localUrl || item.url}
                                     alt={item.caption || 'Upload preview'}
                                     referrerPolicy="no-referrer"
+                                    draggable={false}
                                     style={{
                                       filter: IMAGE_FILTER_CSS[previewFilter],
-                                      transform: `${previewFlip ? 'scaleX(-1) ' : ''}rotate(${previewRotate}deg)`,
+                                      objectPosition: `${previewFocusX}% ${previewFocusY}%`,
+                                      transformOrigin: `${previewFocusX}% ${previewFocusY}%`,
+                                      transform: `${previewFlip ? 'scaleX(-1) ' : ''}rotate(${previewRotate}deg) scale(${previewZoom})`,
                                     }}
-                                    className={`h-full w-full transition-transform duration-200 ${
+                                    className={`h-full w-full select-none transition-transform duration-75 ${
                                       cropObj?.aspectClass || media.length > 1
                                         ? 'object-cover'
                                         : 'max-h-[420px] object-contain'
@@ -2014,6 +2116,57 @@ export function CreateView() {
                                           {cp.label}
                                         </button>
                                       ))}
+                                    </div>
+
+                                    {/* Non-destructive Zoom & Drag Focal Point controls */}
+                                    <div className="flex flex-wrap items-center gap-2.5 rounded-lg bg-white/80 px-2.5 py-2 text-[0.75rem] dark:bg-[#3A3B3C]/70">
+                                      <span className="font-semibold text-[#65676B] dark:text-[#E4E6EB]">
+                                        Zoom
+                                      </span>
+                                      <input
+                                        type="range"
+                                        min={1}
+                                        max={2.5}
+                                        step={0.05}
+                                        value={previewZoom}
+                                        onChange={(e) => {
+                                          const val = Number(e.target.value);
+                                          setMedia((prev) =>
+                                            prev.map((m) =>
+                                              m.id === item.id ? { ...m, draftZoom: val } : m
+                                            )
+                                          );
+                                        }}
+                                        aria-label="Photo zoom"
+                                        className="h-1.5 flex-1 min-w-[100px] accent-[#0866FF]"
+                                      />
+                                      <span className="w-9 text-right font-mono-tabular font-semibold text-[#050505] dark:text-white">
+                                        {previewZoom.toFixed(1)}×
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setMedia((prev) =>
+                                            prev.map((m) =>
+                                              m.id === item.id
+                                                ? {
+                                                    ...m,
+                                                    draftFocusX: 50,
+                                                    draftFocusY: 50,
+                                                    draftZoom: 1,
+                                                    draftCrop: 'original',
+                                                  }
+                                                : m
+                                            )
+                                          )
+                                        }
+                                        className="rounded-md border border-black/10 px-2 py-0.5 text-[0.7rem] font-semibold text-[#65676B] hover:bg-black/5 dark:border-white/15 dark:text-[#E4E6EB]"
+                                      >
+                                        Reset
+                                      </button>
+                                      <span className="w-full text-[0.68rem] text-[#65676B] dark:text-[#B0B3B8]">
+                                        Drag the photo above to choose what stays visible. Full original resolution is always preserved.
+                                      </span>
                                     </div>
 
                                     {/* Live filter preview strip */}

@@ -250,6 +250,13 @@ export type SubtitleTrack = {
   url: string;
 };
 
+export type MediaFraming = {
+  crop?: 'original' | '4:5' | '1:1' | '16:9';
+  focusX?: number; // 0..100
+  focusY?: number; // 0..100
+  zoom?: number;   // 1..2.5
+};
+
 export type HydratedPost = {
   id: number;
   authorId: number;
@@ -283,6 +290,7 @@ export type HydratedPost = {
     height: number;
     allowDownloads: boolean;
     blurDataUrl?: string;
+    framing?: MediaFraming | null;
     subtitles: SubtitleTrack[];
   }>;
   reactionCounts: Record<string, number>;
@@ -296,6 +304,33 @@ export type HydratedPost = {
   commentCount: number;
   isSaved: boolean;
 };
+
+function parseFramingJson(raw: string | null | undefined): MediaFraming | null {
+  if (!raw) return null;
+  try {
+    const obj = JSON.parse(raw) as Partial<MediaFraming>;
+    if (!obj || typeof obj !== 'object') return null;
+    const crop =
+      obj.crop === 'original' || obj.crop === '4:5' || obj.crop === '1:1' || obj.crop === '16:9'
+        ? obj.crop
+        : 'original';
+    const focusX =
+      typeof obj.focusX === 'number' && Number.isFinite(obj.focusX)
+        ? Math.max(0, Math.min(100, Math.round(obj.focusX * 10) / 10))
+        : 50;
+    const focusY =
+      typeof obj.focusY === 'number' && Number.isFinite(obj.focusY)
+        ? Math.max(0, Math.min(100, Math.round(obj.focusY * 10) / 10))
+        : 50;
+    const zoom =
+      typeof obj.zoom === 'number' && Number.isFinite(obj.zoom)
+        ? Math.max(1, Math.min(2.5, Math.round(obj.zoom * 100) / 100))
+        : 1;
+    return { crop, focusX, focusY, zoom };
+  } catch {
+    return null;
+  }
+}
 
 function parseSubtitlesJson(raw: string | null | undefined): SubtitleTrack[] {
   if (!raw) return [];
@@ -498,6 +533,7 @@ export async function hydratePosts(
       height: m.height || 0,
       allowDownloads: m.allowDownloads ?? true,
       blurDataUrl: m.blurDataUrl || '',
+      framing: parseFramingJson(m.framingJson),
       subtitles: parseSubtitlesJson(m.subtitlesJson),
     });
   }

@@ -110,6 +110,8 @@ export function MobileMenuView() {
   const uiScale = useAppStore((s) => s.uiScale);
   const setUiScale = useAppStore((s) => s.setUiScale);
   const navigate = useAppStore((s) => s.navigate);
+  const homeFeedFilter = useAppStore((s) => s.homeFeedFilter);
+  const setHomeFeedFilter = useAppStore((s) => s.setHomeFeedFilter);
   const openAuthModal = useAppStore((s) => s.openAuthModal);
   const openPrivacyCenter = useAppStore((s) => s.openPrivacyCenter);
   const signOutState = useAppStore((s) => s.signOutState);
@@ -211,6 +213,42 @@ export function MobileMenuView() {
           </div>
         </button>
       )}
+
+      {/* Home Feed Filter Selector (moved from top of Home feed) */}
+      <div className="mb-3.5">
+        <p className="mb-2 px-1 text-[0.75rem] font-bold uppercase tracking-wider text-[var(--fb-ink-muted)]">
+          Feed
+        </p>
+        <div className="grid grid-cols-3 gap-2">
+          {(
+            [
+              ['for_you', 'For you'],
+              ['trending', 'Trending'],
+              ['following', 'Following'],
+            ] as const
+          ).map(([key, label]) => {
+            const isActive = homeFeedFilter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => {
+                  setHomeFeedFilter(key);
+                  navigate('home');
+                }}
+                className={`flex min-h-[42px] items-center justify-center rounded-xl border text-[0.8125rem] font-bold transition-colors active:scale-95 ${
+                  isActive
+                    ? 'border-[var(--fb-blue)] bg-[var(--fb-blue)]/10 text-[var(--fb-blue)]'
+                    : 'border-[var(--fb-border)] bg-[var(--fb-surface)] text-[var(--fb-ink)] hover:bg-[var(--fb-surface-alt)]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* 2-Column Shortcut Tile Grid */}
       <div className="grid grid-cols-2 gap-2.5">
@@ -944,8 +982,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
     !isWatchPlayerOpen &&
     (activeNav === 'home' ||
       activeNav === 'video' ||
+      activeNav === 'messages' ||
       activeNav === 'notifications' ||
       isOwnProfile);
+  const bottomNavVisible =
+    activeNav === 'messages' || activeNav === 'video' ? true : topNavHidden;
   const showBackNavControls = !showMobileBottomNav && !isReels && !isCreate && !isAdminView;
 
   // Hide top navigation cleanly when scrolling down and bring it back when scrolling up
@@ -988,7 +1029,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         if (delta > 4 && y > 24) {
           setTopNavHidden(true);
-          setFeedTabsHidden(false);
+          setFeedTabsHidden(true);
           lastHeaderScrollYRef.current = y;
         } else if (delta < -4) {
           setTopNavHidden(false);
@@ -1163,8 +1204,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
             aria-hidden={topNavHidden}
             className={`fixed left-0 right-0 top-0 z-40 w-full border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity] fb-header-shadow md:hidden ${
               topNavHidden
-                ? 'pointer-events-none -translate-y-full opacity-0'
-                : 'translate-y-0 opacity-100'
+                ? 'pointer-events-none delay-150 -translate-y-full opacity-0'
+                : 'delay-0 translate-y-0 opacity-100'
             }`}
           >
             <div className="flex h-[var(--mobile-header-h)] w-full items-center justify-between px-3">
@@ -2220,11 +2261,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION — Transparent background, compact spacing, clean icons with no circles or boxes */}
+      {/* MOBILE BOTTOM NAVIGATION — Tight strip with clean background, opposite slide/fade + hide delay */}
       {showMobileBottomNav && (
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t-0 bg-transparent pb-[env(safe-area-inset-bottom,0px)] shadow-none md:hidden"
+        aria-hidden={!bottomNavVisible}
+        className={`fixed bottom-0 left-0 right-0 z-40 flex w-full items-center justify-around border-t border-[var(--fb-border)]/50 bg-[var(--fb-surface)]/92 px-2 py-0 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[transform,opacity] md:hidden ${
+          bottomNavVisible
+            ? 'delay-0 translate-y-0 opacity-100'
+            : 'pointer-events-none delay-150 translate-y-full opacity-0'
+        }`}
       >
         {[
           {
@@ -2260,20 +2306,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
               onPointerEnter={() => warmRoute(tab.id)}
               onTouchStart={() => warmRoute(tab.id)}
               onClick={() => (tab.id === 'home' ? handleHomeNavClick() : navigate(tab.id))}
-              className={`relative flex h-[40px] min-h-[40px] items-center justify-center border-0 bg-transparent py-0.5 outline-none transition-[transform,color] duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent] ${
+              className={`relative flex h-[34px] min-h-[34px] flex-1 items-center justify-center border-0 bg-transparent p-0 outline-none transition-[transform,color] duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent] ${
                 isActive
-                  ? 'text-[var(--fb-blue)] drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
-                  : 'text-[#0E1B36] drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)] dark:text-[#BCC2CA] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
+                  ? 'text-[var(--fb-blue)] drop-shadow-[0_1px_2px_rgba(255,255,255,0.85)] dark:drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]'
+                  : 'text-[#0E1B36] drop-shadow-[0_1px_2px_rgba(255,255,255,0.85)] dark:text-[#E4E6EB] dark:drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]'
               }`}
             >
               <span className="relative flex items-center justify-center bg-transparent">
                 <Icon
-                  className={`h-[1.3rem] w-[1.3rem] ${
-                    isActive ? 'stroke-[2.3]' : 'stroke-[2.1]'
+                  className={`h-[1.45rem] w-[1.45rem] ${
+                    isActive ? 'stroke-[2.3]' : 'stroke-[2]'
                   }`}
                 />
                 {tab.badge && tab.badge > 0 ? (
-                  <span className="absolute -right-2 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[0.625rem] font-bold text-white font-mono-tabular">
+                  <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-[#E41E3F] px-1 text-[0.625rem] font-bold text-white font-mono-tabular">
                     {tab.badge > 9 ? '9+' : tab.badge}
                   </span>
                 ) : null}
@@ -2295,10 +2341,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
             }
             navigate('profile', { username: user.username });
           }}
-          className={`relative flex h-[40px] min-h-[40px] items-center justify-center border-0 bg-transparent py-0.5 outline-none transition-[transform,color] duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent] ${
+          className={`relative flex h-[34px] min-h-[34px] flex-1 items-center justify-center border-0 bg-transparent p-0 outline-none transition-[transform,color] duration-100 active:scale-90 focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--fb-blue)] [-webkit-tap-highlight-color:transparent] ${
             isOwnProfile
-              ? 'text-[var(--fb-blue)] drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
-              : 'text-[#0E1B36] drop-shadow-[0_1px_1px_rgba(255,255,255,0.85)] dark:text-[#BCC2CA] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
+              ? 'text-[var(--fb-blue)] drop-shadow-[0_1px_2px_rgba(255,255,255,0.85)] dark:drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]'
+              : 'text-[#0E1B36] drop-shadow-[0_1px_2px_rgba(255,255,255,0.85)] dark:text-[#E4E6EB] dark:drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]'
           }`}
         >
           {user?.avatarUrl ? (
@@ -2306,12 +2352,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
               src={user.avatarUrl}
               name={user.fullName || 'Me'}
               size="xs"
-              className="h-[22px] w-[22px] text-[0.625rem]"
+              className={`h-[24px] w-[24px] text-[0.625rem] ${
+                isOwnProfile ? 'ring-2 ring-[var(--fb-blue)]' : ''
+              }`}
             />
           ) : (
             <User
-              className={`h-[1.3rem] w-[1.3rem] ${
-                isOwnProfile ? 'stroke-[2.3]' : 'stroke-[2.1]'
+              className={`h-[1.45rem] w-[1.45rem] ${
+                isOwnProfile ? 'stroke-[2.3]' : 'stroke-[2]'
               }`}
             />
           )}

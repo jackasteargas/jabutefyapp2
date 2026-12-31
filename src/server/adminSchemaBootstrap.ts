@@ -447,7 +447,8 @@ async function runSchemaBootstrap(): Promise<void> {
     ALTER TABLE post_media
       ADD COLUMN IF NOT EXISTS thumbnail_url text NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS subtitles_json text NOT NULL DEFAULT '[]',
-      ADD COLUMN IF NOT EXISTS blur_data_url text NOT NULL DEFAULT '';
+      ADD COLUMN IF NOT EXISTS blur_data_url text NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS framing_json text NOT NULL DEFAULT '';
 
     ALTER TABLE media_assets
       ADD COLUMN IF NOT EXISTS ai_verdict text NOT NULL DEFAULT 'unscanned',

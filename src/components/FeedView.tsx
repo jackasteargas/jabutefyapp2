@@ -567,57 +567,6 @@ export function FeedView({ mode }: { mode: 'home' | 'saved' | 'memories' | 'vide
     <div className="sm:space-y-2.5">
       {mode === 'home' && (
         <>
-          {/* 0. "For you · Trending · Following" bar: slides to top when top icons fade out on scroll down; stays hidden when top icons return on scroll up */}
-          <div
-            aria-hidden={feedTabsHidden}
-            className={`feed-tabs-fade sticky top-[calc(var(--mobile-header-h)+env(safe-area-inset-top,0px))] z-30 border-b border-[var(--fb-border)] bg-[var(--fb-surface)]/95 md:top-14 sm:rounded-xl sm:border sm:fb-card-shadow will-change-transform ${
-              feedTabsHidden
-                ? 'pointer-events-none -translate-y-[calc(100%+var(--mobile-header-h)+env(safe-area-inset-top,0px))] opacity-0 md:-translate-y-[calc(100%+3.5rem)]'
-                : topNavHidden
-                  ? '-translate-y-[var(--mobile-header-h)] opacity-100 md:-translate-y-14'
-                  : 'translate-y-0 opacity-100'
-            }`}
-          >
-            <nav
-              aria-label="Feed feeds"
-              className="flex items-center gap-1 overflow-x-auto px-2 no-scrollbar sm:px-3"
-            >
-              {(
-                [
-                  ['for_you', 'For you'],
-                  ['trending', 'Trending'],
-                  ['following', 'Following'],
-                ] as const
-              ).map(([key, label]) => {
-                const isActive = filter === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => {
-                      setFilter(key);
-                      setSelectedCreatorId(null);
-                      useAppStore.getState().setFeedTabsHidden(false);
-                    }}
-                    className={`relative flex min-h-[44px] flex-1 shrink-0 items-center justify-center whitespace-nowrap px-4 text-[length:var(--apk-post-author-sm-size)] tracking-[-0.01em] transition-colors active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fb-blue)] sm:min-h-[42px] ${isActive
-                        ? 'font-bold text-[var(--fb-blue)]'
-                        : 'font-semibold text-[var(--fb-ink-muted)] hover:text-[var(--fb-ink)]'
-                      }`}
-                  >
-                    <span>{label}</span>
-                    {isActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute bottom-0 left-4 right-4 h-[2.5px] rounded-full bg-[var(--fb-blue)]"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
           {/* TRENDING UNIQUE UI: Ranked Velocity Header & Clickable Topic Bar */}
           {filter === 'trending' && (
             <>

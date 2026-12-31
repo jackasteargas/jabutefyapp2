@@ -881,50 +881,24 @@ export function CommentThread({
             }
             className="min-w-0 flex-1 bg-transparent text-[0.875rem] text-[var(--fb-ink)] placeholder:text-[var(--fb-ink-muted)] focus:outline-none"
           />
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex shrink-0 items-center">
             <button
               type="button"
               title="Add photo"
               aria-label="Add photo to comment"
               onClick={() => photoInputRef.current?.click()}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-button)] hover:text-[var(--fb-blue)]"
+              className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--fb-ink-muted)] transition-colors hover:bg-[var(--fb-button)] hover:text-[var(--fb-blue)]"
             >
-              <ImageIcon className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              title="Add sticker"
-              aria-label="Add sticker to comment"
-              onClick={() => setPickerTab((t) => (t === 'sticker' ? null : 'sticker'))}
-              className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-[var(--fb-button)] ${
-                pickerTab === 'sticker'
-                  ? 'text-[var(--fb-blue)]'
-                  : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-blue)]'
-              }`}
-            >
-              <Smile className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              title="Add GIF"
-              aria-label="Add GIF to comment"
-              onClick={() => setPickerTab((t) => (t === 'gif' ? null : 'gif'))}
-              className={`flex h-6 items-center justify-center rounded px-1.5 text-[0.6875rem] font-extrabold tracking-tight transition-colors hover:bg-[var(--fb-button)] ${
-                pickerTab === 'gif'
-                  ? 'text-[var(--fb-blue)]'
-                  : 'text-[var(--fb-ink-muted)] hover:text-[var(--fb-blue)]'
-              }`}
-            >
-              GIF
+              <ImageIcon className="h-3.5 w-3.5" />
             </button>
           </div>
           <button
             type="submit"
             disabled={isSubmitting || uploadingMedia || (!text.trim() && !pendingMedia)}
             aria-label="Send reply"
-            className="ml-1.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--fb-blue)] text-white transition-[opacity,transform,background-color] duration-150 hover:bg-[var(--fb-blue-hover)] active:scale-95 disabled:opacity-35"
+            className="ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--fb-blue)] text-white transition-[opacity,transform,background-color] duration-150 hover:bg-[var(--fb-blue-hover)] active:scale-95 disabled:opacity-35"
           >
-            <SendHorizontal className="h-3.5 w-3.5" />
+            <SendHorizontal className="h-3 w-3" />
           </button>
         </div>
       </div>
